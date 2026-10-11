@@ -111,7 +111,51 @@ vitesses des bandes, palettes par ligne).
 - Lignes 0-174 : 86 cycles par groupe en plaine (copie 38-41 + aiguillage par tuile ~45),
   140 en foret (feuillage : groupes melanges).
 
-### Plan d'optimisation (budget Quality : ~1.2 VBL pour le decor, le reste pour le heros, les
+### Optimisations (2026-10-11), chaque etape identique au pixel pres (seuil 0)
+| etape | plaine 3136 | foret 576 | pire 14720 |
+|---|---|---|---|
+| assembleur, aiguillage a chaque tuile | 2.48 | 3.74 | 3.98 |
+| decalages des bandes en `divu.w` + plans de rangee (groupes vides consecutifs copies sans aiguillage) | 1.90 | 3.54 | 3.76 |
+| + **tuiles compilees** (code 68000 genere par make_plaine.py, 2863 morceaux uniques, 130 Ko) | 1.72 | 2.54 | 2.90 |
+| + plans refaits seulement quand la fenetre avance d'un groupe | 1.64 | 2.40 | 2.78 |
+| idem, trous figes <= 4 px (PLAINE4.BIN) | 1.70* | 1.92* | 2.36* |
+| idem, trous figes <= 6 px (PLAINE6.BIN) | **1.58** | **1.60** | **1.86** |
+(* avant la mise en cache des plans.) En VBL par image (2 ticks).
+- **Tuiles compilees** : chaque ligne de tuile est un morceau de code (copie, masque + arbre en
+  immediats, `lea` pour les groupes pleins/figes) qui finit par le saut au morceau suivant du plan
+  (`move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp (a5)`) : ni `jsr`/`rts`, ni table de cas. Une
+  paire pleine passe de ~136 a ~46 cycles.
+- **Trous figes** (type 3 des donnees) : composes une seule fois, a l'entree de la colonne dans la
+  fenetre du ruban (`_composer_bord`) ; verifie : apres 45 images de marche en foret (seuil 6),
+  les seuls pixels differents de la reference (1940) sont des trous figes (3188).
+- **Juge a l'oeil (proprietaire, seuil 6, tous trous)** : scintillement du feuillage acceptable,
+  mais beaucoup d'artefacts autour des troncs : les bords de tronc sont des trous **contigus**
+  (bande de ciel le long de l'ecorce) qui, figes, avancent avec le tronc (surtout devant les
+  montagnes). Critere retenu : un groupe n'est fige que si tous ses trous sont **isoles
+  horizontalement** (voisins gauche et droite opaques ; bord de tuile : non isole). Apres 45
+  images en foret : 281 pixels differents (points epars du feuillage) au lieu de 1940 (bandes
+  le long des troncs). Seuils 4 et 6 alors equivalents.
+
+  | trous figes | plaine | foret | pire |
+  |---|---|---|---|
+  | aucun | 1.64 | 2.40 | 2.78 |
+  | <= 6 px, tous (artefacts aux troncs) | 1.58 | 1.60 | 1.86 |
+  | <= 6 px, isoles haut/bas/gauche/droite | 1.64 | 2.24 | 2.72 |
+  | **<= 6 px, isoles gauche/droite (retenu)** | 1.64 | **2.10** | **2.60** |
+- Frais mesures : hors composition 0.00 VBL ; preparation des plans en C 0.10-0.18 (avant cache) ;
+  colonnes du bord 0.06-0.14.
+
+### Suite : afficher directement les bandes du fond (mode B)
+La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
+sans arbre pourraient montrer directement le fond (une copie de la version 0, 320 octets par
+ligne : `LINEWID` tient sur 8 bits) avec le defilement de leur bande : gratuit. Il faut changer
+d'ecran et de decalage fin a chaque limite de bande ET de rangee, en plus des 10 changements de
+couleurs : Nickel ne le permet pas (evenements espaces d'au moins 4 lignes : 22/25, 97/100,
+125/127, 148/150 sont trop proches). Prochaine etape : **notre propre liste d'affichage par
+Timer B** (une interruption aux seules lignes qui changent quelque chose : adresse, `HSCROLL`,
+`LINEWID`, couleurs), qui servira aussi au heros et au mur.
+
+### Plan d'optimisation initial (budget Quality : ~1.2 VBL pour le decor, le reste pour le heros, les
 ennemis, le mur, le son et 2 ticks de logique)
 1. Decalages des bandes en assembleur (`divu.w` : les valeurs tiennent sur 16 bits) : ~-0.3.
 2. Tuiles vides consecutives d'une rangee (la meme pour ses 25 lignes) : copie par `movem` sans

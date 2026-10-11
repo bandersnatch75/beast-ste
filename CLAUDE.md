@@ -33,10 +33,14 @@ ce qui etait impossible avec le Videl du Falcon.
 - Prototype de la plaine (`docs/plaine-ste.md`) : `PLAINE.PRG` (fleches, Echap) ; variantes dans
   `src/var/` (un `.cpp` qui fixe les `-D` puis inclut `plaine.cpp`, liste `PLAINE_VAR` du
   Makefile) : `PLAINET` (marche a droite), `PLAINEB1/2/3` (mesure : plaine 3136, foret 576, pire
-  14720, `scripts/bench.sh`), `PLAINEF1`-`F5` (images figees, a comparer au rendu de reference :
+  14720, `scripts/bench.sh`), `PLAINE4`/`PLAINE6` (trous figes de 4 / 6 px :
+  `PLAINE4.BIN`, `PLAINE6.BIN`), `PLAINEC1-3` / `PLAINED1-3` (mesures avec ces seuils),
+  `PLAINEF1`-`F6` (images figees, a comparer au rendu de reference :
   `make_plaine.py --ref CAMERA ref.png` puis `compare_ref.py capture.png ref.png` ; F1 3136, F2
-  576, F3 3210, F4 666, F5 3054). Options : `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,
-  `FIGE=n`, `COMPO_C` (composition en C), `BENCH_PARTIE` (1 : lignes 0-174 en double, 2 : herbe),
+  576, F3 3210, F4 666, F5 3054 ; F6 = F4 avec PLAINE6.BIN : seuls les trous figes different).
+  Options : `FICHIER` (donnees), `COMPILE=0` (plans avec aiguillage au lieu des tuiles compilees), `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,
+  `FIGE=n`, `COMPO_C` (composition en C), `BENCH_PARTIE` (1 : lignes 0-174 en double, 2 : herbe, 4 : plans, 5 : bord, 9 : sans
+  composition),
   `BENCH_ETAPES` / `BENCH_ETALON` (boucle `dbra` de duree connue : 12 cycles par tour), `MODE200`,
   `SANS_COULEURS`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).

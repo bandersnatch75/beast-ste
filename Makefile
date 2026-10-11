@@ -46,8 +46,9 @@ HD := emu/hd
 IMAGES := ./images
 PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
 # prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
-PLAINE_VAR := PLAINET PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5
-PROGS := $(HD)/BEAST.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN
+PLAINE_VAR := PLAINET PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5 PLAINEF6 \
+	PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 PLAINED3
+PROGS := $(HD)/BEAST.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN
 
 all: $(PROGS)
 .PHONY: all
@@ -73,7 +74,11 @@ $(HD)/PLAINE%.PRG: $(BUILD_DIR)/src/var/PLAINE%.prg
 build/data/PLAINE.BIN build/data/plaine.h: tools-py/make_plaine.py
 	$(PY) tools-py/make_plaine.py build/data
 
-$(HD)/PLAINE.BIN: build/data/PLAINE.BIN
+# trous figes de n pixels au plus (docs/plaine-ste.md)
+build/data/PLAINE%.BIN: tools-py/make_plaine.py
+	$(PY) tools-py/make_plaine.py build/data $*
+
+$(HD)/%.BIN: build/data/%.BIN
 	cp $< $@
 
 $(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.cpp build/data/plaine.h

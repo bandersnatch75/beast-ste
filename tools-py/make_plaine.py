@@ -14,11 +14,12 @@ Format de PLAINE.BIN (gros-boutiste), offsets en tete (mots longs) : voir plaine
 - FOND : [ligne 200][version v 16][groupe j 40][4 plans] : pixels (16 j + v + k) mod 320.
 - PHASES : [ligne 200] (num, P, den) mots.
 - CARTE : [colonne 768][rangee 7] octets (numero de tuile).
-- TTYPES : [tuile][ligne 25][groupe 2] octets : 0 vide, 1 melange, 2 plein.
+- TTYPES : [tuile][ligne 25][groupe 2] octets : 0 vide, 1 melange, 2 plein, 3 fige (melange d'au
+  plus SEUIL pixels transparents : PLAINE<SEUIL>.BIN).
 - TDATA : [tuile][ligne 25][groupe 2] : masque (mot long, 1 = fond garde, 2 fois le mot),
   plans 0-1 (mot long), plans 2-3 (mot long) = 12 octets.
 - PAL : [ligne 200][16] mots STE.
-Usage : python tools-py/make_plaine.py [sortie]   (defaut build/data)
+Usage : python tools-py/make_plaine.py [sortie [seuil]]   (defaut build/data, 0)
         python tools-py/make_plaine.py --ref CAMERA sortie.png   (rendu de reference 320x200)
 """
 import os
@@ -118,7 +119,7 @@ def decalage(ph, base):
     return ((base * num + p) // den) % 320
 
 
-def construire():
+def construire(seuil=0):
     fond, pal_pp, carte, tuiles = charger()
     pal = palettes(fond)
     for f in range(1, 8):
@@ -142,41 +143,115 @@ def construire():
     tt, td = bytearray(), bytearray()
     for k in range(n):
         ti = tile_indices(tuiles, k)
+        isoles = trous_isoles(ti)
         for ly in range(25):
             for g in range(2):
                 f = ti[ly, 16 * g:16 * g + 16].astype(np.uint16)
                 op = int((f != 0).sum())
-                tt.append(0 if op == 0 else 2 if op == 16 else 1)
+                # 3 = fige : melange avec au plus `seuil` pixels transparents, tous isoles
+                # horizontalement (trame du feuillage), compose seulement a son entree dans la fenetre (ses trous gardent le
+                # fond de ce moment). Les bords de tronc (trous contigus) restent composes : figes,
+                # ils se voyaient (bandes de ciel qui avancent avec le tronc).
+                fige = 16 - op <= seuil and isoles[ly, 16 * g:16 * g + 16][f == 0].all()
+                tt.append(0 if op == 0 else 2 if op == 16 else 3 if fige else 1)
                 m = plans((f == 0) * 15)[0]  # 1 = transparent
                 p = plans(np.where(f != 0, f + 8, 0))
                 td += struct.pack(">HHHHHH", m, m, p[0], p[1], p[2], p[3])
     pald = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal[y]]) for y in range(H))
+    code, ctab = tuiles_compilees(tt, td, n)
     blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
-             ("TDATA", bytes(td)), ("PAL", pald)]
+             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab)]
     return blocs, (fond, pal_pp, carte, tuiles, pal)
 
 
-def ecrire(sortie):
-    blocs, _ = construire()
+def trous_isoles(ti):
+    """[25][32] : pixel transparent dont les voisins de gauche et de droite sont des pixels d'arbre
+    (trame du feuillage ; un bord de tronc a des trous contigus) ; au bord de la tuile, le voisin
+    est inconnu : non isole. (Essai avec aussi haut et bas : rien de visible en plus, mais la foret
+    a 2.24 VBL au lieu de 2.10.)"""
+    op = ti != 0
+    p = np.zeros((27, 34), bool)
+    p[1:26, 1:33] = op
+    return ~op & p[1:26, 0:32] & p[1:26, 2:34]
+
+
+# --- tuiles compilees (src/compo.s, _composer_code) ---------------------------------------------
+# Une ligne de tuile = un morceau de code 68000 : a0 = fond, a1 = ruban (avancent de 8 par groupe) ;
+# vide : copie, melange : (fond & masque) | arbre en immediats, plein ou fige : saute (deja dans le
+# ruban). Chaque morceau finit par le saut au morceau suivant du plan : a2 -> plan (pointeurs de
+# tables de 25 adresses, une par ligne de tuile), d6 = ligne * 4.
+OP_COPIE = (0x22D8, 0x22D8)                       # move.l (a0)+,(a1)+ (x2)
+SUITE = (0x2A5A, 0x2A75, 0x6000, 0x4ED5)          # move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp (a5)
+
+
+def morceau(groupes):
+    """groupes : [(type, masque.l, p01.l, p23.l)] -> code (mots)."""
+    mots, saut = [], 0
+
+    def sauter():
+        nonlocal saut
+        if saut:
+            mots.extend([0x41E8, saut, 0x43E9, saut])  # lea saut(a0),a0 ; lea saut(a1),a1
+            saut = 0
+    for ty, m, p01, p23 in groupes:
+        if ty in (2, 3):
+            saut += 8
+            continue
+        sauter()
+        if ty == 0:
+            mots.extend(OP_COPIE)
+        else:
+            for p in (p01, p23):
+                # move.l (a0)+,d0 ; andi.l #m,d0 ; ori.l #p,d0 ; move.l d0,(a1)+
+                mots.extend([0x2018, 0x0280, m >> 16, m & 0xFFFF, 0x0080, p >> 16, p & 0xFFFF, 0x22C0])
+    sauter()
+    mots.extend(SUITE)
+    return struct.pack(f">{len(mots)}H", *mots)
+
+
+def tuiles_compilees(tt, td, n):
+    """CODE : morceaux uniques ; CTAB : [variante 3 (paire, groupe 0, groupe 1)][tuile][ligne 25]
+    offsets dans CODE (u32, transformes en adresses au chargement)."""
+    code, uniques, tab = bytearray(), {}, []
+    for var in range(3):
+        for k in range(n):
+            for ly in range(25):
+                gs = []
+                for g in ((0, 1), (0,), (1,))[var]:
+                    i = (k * 25 + ly) * 2 + g
+                    m, _, p01a, p01b, p23a, p23b = struct.unpack(">6H", td[i * 12:i * 12 + 12])
+                    gs.append((tt[i], (m << 16) | m, (p01a << 16) | p01b, (p23a << 16) | p23b))
+                c = morceau(gs)
+                if c not in uniques:
+                    uniques[c] = len(code)
+                    code += c
+                tab.append(uniques[c])
+    print(f"tuiles compilees : {len(uniques)} morceaux, {len(code)} octets")
+    return bytes(code), struct.pack(f">{len(tab)}L", *tab)
+
+
+def ecrire(sortie, seuil=0):
+    blocs, _ = construire(seuil)
     os.makedirs(sortie, exist_ok=True)
     tete = 4 * len(blocs)
     off, offs = tete, []
     for _, d in blocs:
         offs.append(off)
         off += (len(d) + 3) & ~3
-    with open(os.path.join(sortie, "PLAINE.BIN"), "wb") as f:
+    nom = "PLAINE.BIN" if seuil == 0 else f"PLAINE{seuil}.BIN"
+    with open(os.path.join(sortie, nom), "wb") as f:
         f.write(struct.pack(f">{len(blocs)}L", *offs))
         for _, d in blocs:
             f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
     with open(os.path.join(sortie, "plaine.h"), "w") as f:
         f.write("// genere par tools-py/make_plaine.py\n#pragma once\n")
-        for k, (nom, d) in enumerate(blocs):
-            f.write(f"#define PL_{nom} {k}  // {len(d)} octets\n")
+        for k, (b, d) in enumerate(blocs):
+            f.write(f"#define PL_{b} {k}  // {len(d)} octets\n")
         f.write(f"#define PL_NBLOCS {len(blocs)}\n#define PL_TAILLE {off}\n")
         f.write(f"#define PL_CARTE_COLS {len(blocs[2][1]) // RANGEES}\n")
         f.write(f"#define PL_NTUILES {len(blocs[3][1]) // 50}\n")
         f.write(f"#define PL_BASE_DEPART 0x{BASE_CHARGEMENT:x}\n")
-    print(f"PLAINE.BIN : {off} octets")
+    print(f"{nom} : {off} octets")
 
 
 def reference(camera, png):
@@ -210,4 +285,4 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
         reference(int(sys.argv[2], 0), sys.argv[3])
     else:
-        ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data")
+        ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data", int(sys.argv[2]) if len(sys.argv) > 2 else 0)

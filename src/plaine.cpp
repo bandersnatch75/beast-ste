@@ -62,6 +62,12 @@ AGT_MAIN;
 #ifndef BENCH_DOUBLE
 #define BENCH_DOUBLE 0
 #endif
+#ifndef COMPILE
+#define COMPILE 1
+#endif
+#ifndef FICHIER
+#define FICHIER "PLAINE.BIN"
+#endif
 #ifndef COMPO_C
 #define COMPO_C 0
 #endif
@@ -86,6 +92,7 @@ static const u8 *carte;
 static const u8 *ttypes;
 static const u32 *tdata;
 static const u16 *pal;
+static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 
 // deux rubans (double tampon) et la fenetre (premier groupe) de leur derniere image
 static u8 *ruban[2];
@@ -98,8 +105,11 @@ struct bande_t { s16 n; s16 libre; const u8 *src; };
 struct compo_t { u8 *dst; const u8 *carte; const u32 *tuiles; s16 nb; s16 libre; bande_t b[12]; };
 extern "C"
 {
-	void composer_avant(const compo_t *cfg);
-	void composer_bord(u8 *dst, const u8 *carte, const u32 *tuiles, long groupe);
+	void composer_plan(const compo_t *cfg);
+	void composer_code(const compo_t *cfg);
+	void code_copie();
+	void code_fin_ligne();
+	void composer_bord(u8 *dst, const u8 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8);
 	void copier_lignes(u8 *dst, const u8 *src, long lignes);
 	extern long compo_impair;
 	void boucle_etalon(long n);
@@ -109,6 +119,7 @@ static u8 *recs;								// [tuile][ligne 25] enregistrements
 static u32 tuile_recs[PL_NTUILES];				// tuile -> ses enregistrements
 static u8 *carte_r;								// carte de rendu : tuiles vides -> 0
 static s16 bandes_y0[16], nb_bandes;			// bandes du fond (lignes de meme decalage), y0 et fin (H)
+static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque bande (version 0, groupe 0)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -117,12 +128,15 @@ static bool charger(const char *nom)
 	long f = Fopen(nom, 0);
 	if (f < 0)
 		return false;
-	dat = (u8 *)Malloc(PL_TAILLE);
+	// taille du fichier (variable : le code des tuiles compilees depend du seuil des trous figes)
+	long taille = Fseek(0, (short)f, 2);
+	Fseek(0, (short)f, 0);
+	dat = (u8 *)Malloc(taille);
 	if (!dat)
 		return false;
-	long lu = Fread((short)f, PL_TAILLE, dat);
+	long lu = Fread((short)f, taille, dat);
 	Fclose((short)f);
-	if (lu != PL_TAILLE)
+	if (lu != taille)
 		return false;
 	const u32 *offs = (const u32 *)dat;
 	fond = dat + offs[PL_FOND];
@@ -131,6 +145,10 @@ static bool charger(const char *nom)
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
 	pal = (const u16 *)(dat + offs[PL_PAL]);
+	ctab = (u32 *)(dat + offs[PL_CTAB]);
+	u32 code = (u32)(dat + offs[PL_CODE]);
+	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
+		ctab[i] += code;						// offsets -> adresses
 	return true;
 }
 
@@ -159,7 +177,7 @@ static bool preparer_compo()
 			if (t0 || t1)
 				vide[t] = 0;
 			u8 *r = recs + ((s32)t * 25 + ly) * REC;
-			*(u16 *)r = (u16)((t0 * 3 + t1) * 4);
+			*(u16 *)r = (u16)((t0 * 4 + t1) * 4);
 			r[2] = t0 * 4;
 			r[3] = t1 * 4;
 			u32 *d = (u32 *)(r + 4);
@@ -174,6 +192,8 @@ static bool preparer_compo()
 		if (y == 0 || y == AP_H || !meme_bande(y, y - 1))
 			bandes_y0[nb_bandes++] = y;
 	bandes_y0[nb_bandes] = H;
+	for (s16 k = 0; k < nb_bandes; k++)
+		fond_bandes[k] = fond + (s32)bandes_y0[k] * 16 * NG_SRC * 8;
 	return true;
 }
 
@@ -260,6 +280,108 @@ static void composer(s16 b, s32 camera)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+//	Divisions 16 bits (divu.w) : les valeurs de la plaine tiennent sur 16 bits ; gcc appellerait sa division 32 bits
+//	logicielle (~0.3 VBL par image pour les 11 bandes)
+
+static inline u16 divu16(u32 n, u16 d, u16 *reste)
+{
+	__asm__("divu.w %1,%0" : "+d"(n) : "dm"(d) : "cc");
+	*reste = (u16)(n >> 16);
+	return (u16)n;
+}
+
+static inline u16 decalage16(s16 y, u16 base)
+{
+	const u16 *p = &phases[y * 3];
+	u16 r, q = divu16((u32)base * p[0] + p[1], p[2], &r);
+	divu16(q, 320, &r);
+	return r;
+}
+
+// plans des rangees de tuiles (compo.s, composer_plan) : PLAN_TAILLE octets par rangee
+static const int PLAN_TAILLE = 256;
+enum { P_COPIE = 0, P_PAIRE = 4, P_G0 = 8, P_G1 = 12, P_FIN = 16 };
+static u8 plans[RANGEES * PLAN_TAILLE];
+
+static void preparer_plans(s16 w0)
+{
+	for (s16 rg = 0; rg < RANGEES; rg++)
+	{
+		u16 *e = (u16 *)(plans + rg * PLAN_TAILLE);
+		s16 vides = 0;
+		for (s16 w = w0; w < w0 + NG; )
+		{
+			u8 t = carte_r[(s32)(w >> 1) * RANGEES + rg];
+			s16 n = (w & 1) ? 1 : (w + 1 < w0 + NG ? 2 : 1);	// groupes de cette tuile dans la fenetre
+			if (t == 0)
+				vides += n;
+			else
+			{
+				if (vides)
+				{
+					*e++ = P_COPIE;
+					*e++ = (u16)((NG - vides) * 4);
+					vides = 0;
+				}
+				*e++ = n == 2 ? P_PAIRE : (w & 1) ? P_G1 : P_G0;
+				*(u32 *)e = tuile_recs[t];
+				e += 2;
+			}
+			w += n;
+		}
+		if (vides)
+		{
+			*e++ = P_COPIE;
+			*e++ = (u16)((NG - vides) * 4);
+		}
+		*e = P_FIN;
+	}
+}
+
+// plans pour les tuiles compilees (composer_code) : pointeurs de tables de 25 adresses de code
+static u32 tab_copie[NG + 1][25];				// suite de n groupes vides
+static u32 tab_fin[25];							// fin de ligne
+
+static void preparer_tables_code()
+{
+	for (s16 n = 1; n <= NG; n++)
+		for (s16 ly = 0; ly < 25; ly++)
+			tab_copie[n][ly] = (u32)code_copie + (NG - n) * 4;
+	for (s16 ly = 0; ly < 25; ly++)
+		tab_fin[ly] = (u32)code_fin_ligne;
+}
+
+static void preparer_plans_code(s16 w0)
+{
+	for (s16 rg = 0; rg < RANGEES; rg++)
+	{
+		u32 *e = (u32 *)(plans + rg * PLAN_TAILLE);
+		s16 vides = 0;
+		for (s16 w = w0; w < w0 + NG; )
+		{
+			u8 t = carte_r[(s32)(w >> 1) * RANGEES + rg];
+			s16 n = (w & 1) ? 1 : (w + 1 < w0 + NG ? 2 : 1);
+			if (t == 0)
+				vides += n;
+			else
+			{
+				if (vides)
+				{
+					*e++ = (u32)tab_copie[vides];
+					vides = 0;
+				}
+				s16 var = n == 2 ? 0 : (w & 1) ? 2 : 1;
+				*e++ = (u32)&ctab[((s32)var * PL_NTUILES + t) * 25];
+			}
+			w += n;
+		}
+		if (vides)
+			*e++ = (u32)tab_copie[vides];
+		*e = (u32)tab_fin;
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 //	Meme composition, en assembleur (src/compo.s)
 
 static void composer_asm(s16 b, s32 camera)
@@ -275,17 +397,37 @@ static void composer_asm(s16 b, s32 camera)
 
 	static compo_t cfg;
 	cfg.dst = r + 8 * (s32)w0;
-	cfg.carte = carte_r + (s32)(w0 >> 1) * RANGEES;
+#if COMPILE
+	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
+	static s16 plans_w0 = -1000;
+	if (w0 != plans_w0)
+	{
+		preparer_plans_code(w0);
+		plans_w0 = w0;
+	}
+#if BENCH_PARTIE == 4
+	preparer_plans_code(w0);
+#endif
+#else
+	preparer_plans(w0);
+#endif
+	cfg.carte = plans;
 	cfg.tuiles = tuile_recs;
 	cfg.nb = 0;
 	compo_impair = w0 & 1;
+	u16 c, w0m;
+	divu16((u32)(camera + 19), 320, &c);		// (camera + 19) mod 320
+	divu16((u32)w0, 20, &w0m);					// w0 mod 20
 	for (s16 k = 0; k < nb_bandes; k++)
 	{
 		s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
-		s32 u = ((s32)decalage(y0, base) - camera - 19) % 320;
+		s16 u = (s16)decalage16(y0, (u16)base) - (s16)c;	// (o - camera - 19) mod 320
 		if (u < 0)
 			u += 320;
-		const u8 *src = fond + (((s32)y0 * 16 + (u & 15)) * NG_SRC + (w0 + (u >> 4)) % 20) * 8;
+		s16 j0 = w0m + (u >> 4);
+		if (j0 >= 20)
+			j0 -= 20;
+		const u8 *src = fond_bandes[k] + ((u & 15) * NG_SRC + j0) * 8;
 		if (y0 < AP_H)
 		{
 			cfg.b[cfg.nb].n = y1 - y0;
@@ -300,14 +442,24 @@ static void composer_asm(s16 b, s32 camera)
 #endif
 		}
 	}
-	composer_avant(&cfg);
+#if COMPILE
+	#define COMPOSER_AVANT composer_code
+#else
+	#define COMPOSER_AVANT composer_plan
+#endif
+	COMPOSER_AVANT(&cfg);
 #if BENCH_PARTIE == 1
-	composer_avant(&cfg);
+	COMPOSER_AVANT(&cfg);
 #endif
 	// groupes pleins des colonnes qui n'etaient pas dans la fenetre de ce ruban
+#if BENCH_PARTIE == 5
 	for (s16 w = w0; w < w0 + NG; w++)
 		if (w < pw0 || w >= pw0 + NG)
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1);
+			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, &cfg, 8 * (w - w0));
+#endif
+	for (s16 w = w0; w < w0 + NG; w++)
+		if (w < pw0 || w >= pw0 + NG)
+			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, &cfg, 8 * (w - w0));
 	fenetre_prec[b] = w0;
 }
 
@@ -381,12 +533,13 @@ int AGT_EntryPoint()
 		Crawcin();
 		return -1;
 	}
-	if (!charger("PLAINE.BIN"))
+	if (!charger(FICHIER))
 	{
 		printf("PLAINE.BIN : lecture impossible\r\n");
 		Crawcin();
 		return -1;
 	}
+	preparer_tables_code();
 	if (!preparer_compo())
 	{
 		printf("memoire insuffisante\r\n");
@@ -497,7 +650,9 @@ int AGT_EntryPoint()
 					camera -= 2;
 #endif
 			}
-			composer(b, camera);
+#if BENCH_PARTIE != 9
+			composer(b, camera);		// (9 : mesure des frais hors composition)
+#endif
 #if BENCH_DOUBLE
 			composer(b, camera);		// mesure : cout de la composition = difference avec BENCH seul
 #endif
