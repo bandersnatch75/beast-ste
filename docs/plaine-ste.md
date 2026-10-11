@@ -145,7 +145,74 @@ vitesses des bandes, palettes par ligne).
 - Frais mesures : hors composition 0.00 VBL ; preparation des plans en C 0.10-0.18 (avant cache) ;
   colonnes du bord 0.06-0.14.
 
-### Suite : afficher directement les bandes du fond (mode B)
+### Liste d'affichage par Timer B et mode B (2026-10-11)
+- `src/liste.s` + `preparer_liste` (plaine.cpp) remplacent Nickel. AGT en mode `STLow200` (sans
+  Nickel) regle la ligne 0 au VBL et appelle `VBServiceVec` ($a0) : `_liste_vbl` arme le Timer B
+  (comptage d'evenements, fins de ligne) sur la premiere entree. **Chaque entree est un morceau
+  de code genere** (ecritures immediates : adresse video, HSCROLL, LINEWID, puis couleurs ;
+  rearmement ; vecteur $120 sur l'entree suivante ; rte) : la bordure entre deux lignes ne
+  laisse que ~192 cycles, une routine generique (lecture de table, boucle) ecrivait trop tard.
+- Mesures du Timer B sous Hatari (test synthetique `LISTE_TEST`) : **AER bit 3 = 0** ; arme sur
+  n depuis le VBL, l'interruption suit la ligne n - 1 ; rearmee sur n dans une interruption,
+  elle tombe n lignes plus loin. Exact a la ligne, ecarts de 2 lignes compris (avec bit 3 = 1 :
+  au debut de la partie affichee, couleurs en retard de quelques pixels).
+- **Synchronisation (2026-10-11, apres essai du proprietaire : "image instable, beaucoup de
+  sauts")** : en jeu, la composition tourne pendant l'affichage (instructions longues : `divu`
+  140 cycles, `movem`) et l'interruption commencait parfois apres la bordure ; comme le Timer B
+  etait arrete puis relance dans chaque interruption, le retard decalait toute la suite. Les
+  captures, prises sur des images figees, ne le montraient pas. Corrections :
+  - chaque entree est declenchee **une ligne plus tot** et attend que le compteur d'adresse video
+    (`movep.w` sur $ff8207/$ff8209) atteigne le debut naturel de la ligne de l'entree (~1 ligne
+    d'attente, ~3 % du processeur) ;
+  - le **Timer B n'est jamais arrete** : le MFP recharge le compteur depuis son registre de
+    donnees a chaque interruption ; l'entree k y ecrit l'ecart entre les entrees k+1 et k+2
+    (arreter/ecrire/relancer ne rechargeait pas toujours le compteur sous Hatari : entree en
+    avance de plusieurs lignes, vue avec `LISTE_DUMP`) ;
+  - regles : rien a la ligne 1, entrees espacees de 2 lignes au moins (`espacer_entrees` : une
+    ligne libre qui creerait un conflit repasse en mode A).
+  Verifie : test synthetique exact, F1-F5 identiques, et 6 captures **pendant la marche**
+  (`tools-py/verif_marche.py` : retrouve la camera puis compare) identiques au pixel pres.
+- **Dechirement** (vu par le proprietaire) : apres une image en retard, la suivante dessinait dans
+  le tampon encore affiche jusqu'a la VBL suivante. La boucle attend maintenant que ce tampon ne
+  soit plus arme (`liste_armee`) : une image en retard devient un simple a-coup. Remede de fond :
+  plus de vitesse, ou un troisieme tampon. (Hatari a 50 Hz dans une fenetre d'un ecran a 60 Hz
+  ajoute ses propres a-coups.)
+- Piege : ne pas reecrire le code d'une liste encore armee (mesures sans attente : plantage,
+  instruction illegale en $30) : `liste_armee`, ecrite par le VBL.
+- **Mode B** : une ligne sans pixel d'arbre dans la fenetre montre `fond0` (version 0 du fond,
+  320 octets par ligne : LINEWID 76/80 mots) avec le decalage de sa bande ; elle n'est pas
+  composee. L'herbe (175-199) : toujours en mode B (en attendant le mur).
+- Changements de palette precalcules (une comparaison des 16 couleurs par ligne a chaque image
+  coutait ~0.6 VBL).
+- Identique au pixel pres (F1-F5).
+
+| VBL par image (2 ticks) | plaine 3136 | foret 576 | pire 14720 |
+|---|---|---|---|
+| Nickel, tout compose, trous isoles | 1.64 | 2.10 | 2.60 |
+| liste Timer B + mode B, trous isoles | **1.34** | 2.18 | 2.66 |
+
+**Toute la plaine** (`PLAINET0`/`PLAINET6` : camera 640 -> 24000, 5840 images de 2 ticks) :
+
+| | moyenne | 1 VBL | 2 VBL | 3 VBL | 4 VBL |
+|---|---|---|---|---|---|
+| trous composes (PLAINE.BIN) | 1.41 | 72 % | 15 % | 13 % | 0.7 % |
+| trous isoles figes (PLAINE6.BIN) | 1.36 | 73 % | 18 % | 9 % | 0.1 % |
+(decor seul ; resolution 1 VBL : une image courte compte 1.)
+
+**Boucle Quality reelle** (`PLAINEQ0`/`PLAINEQ6` : 25 img/s, marche automatique sur toute la
+plaine ; duree de chaque image en VBL, 2 = a l'heure) :
+
+| | moyenne | 1 | 2 | 3 | 4 VBL |
+|---|---|---|---|---|---|
+| PLAINE.BIN | 2.17 | 1070 | 2471 | 1640 | 187 |
+| PLAINE6.BIN | 2.13 | 1086 | 2622 | 1650 | 100 |
+| idem, sans dechirement (attente du tampon libere) : PLAINE.BIN | 2.26 | 975 | 2275 | 1465 | 433 |
+| idem : PLAINE6.BIN | 2.23 | 975 | 2339 | 1617 | 291 |
+(une image en retard est suivie d'une image "a 1 VBL" qui rattrape ; ~32 % des images en retard,
+decor seul. Les mesures BENCH sans attente sont desormais arrondies a la VBL : une liste armee ne
+se reecrit pas.)
+
+### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
 sans arbre pourraient montrer directement le fond (une copie de la version 0, 320 octets par
 ligne : `LINEWID` tient sur 8 bits) avec le defilement de leur bande : gratuit. Il faut changer

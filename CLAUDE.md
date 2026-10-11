@@ -38,11 +38,16 @@ ce qui etait impossible avec le Videl du Falcon.
   `PLAINEF1`-`F6` (images figees, a comparer au rendu de reference :
   `make_plaine.py --ref CAMERA ref.png` puis `compare_ref.py capture.png ref.png` ; F1 3136, F2
   576, F3 3210, F4 666, F5 3054 ; F6 = F4 avec PLAINE6.BIN : seuls les trous figes different).
-  Options : `FICHIER` (donnees), `COMPILE=0` (plans avec aiguillage au lieu des tuiles compilees), `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,
-  `FIGE=n`, `COMPO_C` (composition en C), `BENCH_PARTIE` (1 : lignes 0-174 en double, 2 : herbe, 4 : plans, 5 : bord, 9 : sans
-  composition),
-  `BENCH_ETAPES` / `BENCH_ETALON` (boucle `dbra` de duree connue : 12 cycles par tour), `MODE200`,
-  `SANS_COULEURS`.
+  `PLAINET0`/`PLAINET6` : mesure sur toute la plaine (histogramme des images par duree) ;
+  `PLAINEQ0`/`PLAINEQ6` : idem dans la vraie boucle Quality (2 VBL = a l'heure).
+  `tools-py/verif_marche.py capture.png cam_min cam_max` : capture prise pendant la marche
+  (`PLAINET`) comparee au rendu de reference de sa camera.
+  Options : `FICHIER` (donnees), `MODE_B=0` (toutes les lignes composees), `LISTE_TEST=n`
+  (essai du Timer B : la couleur n change a des lignes connues), `LISTE_DUMP` (releve des
+  entrees), `BENCH_TOUR`, `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,
+  `FIGE=n`, `BENCH_PARTIE` (1 : lignes 0-174 en double, 5 : bord en double, 9 : sans composition).
+  Piege : une variante d'essai hors de `PLAINE_VAR` n'a pas la dependance sur `plaine.cpp` :
+  effacer son `.o` avant de recompiler.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 
@@ -62,7 +67,9 @@ ce qui etait impossible avec le Videl du Falcon.
 - Emulateur : `/Applications/Hatari.app` (2.6.1). `scripts/hatari-common.sh` : STE 8 MHz, 4 Mo,
   RGB PAL 50 Hz, Blitter, `--compatible on --cpu-exact on`, EmuTOS 1.4 FR 256 Ko ;
   `MEMSIZE=n`, `MACHINE=st`, `HATARI_EXTRA`.
-- Pieges AGT : `g_vbl` decroit a chaque VBL ; Nickel : evenements espaces d'au moins 4 lignes,
+- Liste d'affichage (plaine) : `src/liste.s`, code genere par entree (Timer B, AER bit 3 = 0,
+  voir docs/plaine-ste.md) ; AGT en `STLow200`, `VBServiceVec` ($a0).
+- Pieges AGT : `g_vbl` decroit a chaque VBL ; Nickel (plus utilise par la plaine) : evenements espaces d'au moins 4 lignes,
   premiere ligne de l'ecran a 28 au plus (au-dela l'affichage ne commence qu'a la zone standard),
   arret a 228 (229 ouvre la bordure basse) ; palette a ecrire apres `shift.init()`.
 - Piege AGT : les scripts de donnees (`assets_*.sh`) testent mal `AGTROOT` vide : l'exporter
