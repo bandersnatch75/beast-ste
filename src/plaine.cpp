@@ -91,8 +91,9 @@ static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adr
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B)
 
 // deux rubans (double tampon) et la fenetre (premier groupe) de leur derniere image
-static u8 *ruban[2];
-static s16 fenetre_prec[2] = { -1000, -1000 };
+static const int NB_TAMPONS = 3;				// triple tampon : affiche, en attente, en cours de dessin
+static u8 *ruban[NB_TAMPONS];
+static s16 fenetre_prec[NB_TAMPONS] = { -1000, -1000, -1000 };
 
 static shifter_ste shift;
 
@@ -108,6 +109,10 @@ extern "C"
 	void liste_vbl();
 	void liste_arret();
 	extern u8 *liste_active;
+	extern u8 * volatile liste_attente;
+	extern u16 liste_rythme;
+	extern u32 liste_hist[8];
+	extern const u16 *liste_pal0;
 	extern u8 * volatile liste_armee;
 }
 static const int REC = 32;						// enregistrement d'une ligne de tuile (composer_bord)
@@ -358,7 +363,7 @@ static void preparer_plans(s16 w0)
 //	par le Timer B a la fin de la ligne qui precede l'entree
 
 static const int LISTE_MOTS = 4096;
-static u16 listes[2][LISTE_MOTS];
+static u16 listes[NB_TAMPONS][LISTE_MOTS];
 
 // generateur de code 68000 (ecritures en adresse courte absolue $ffff8xxx / $fffffaxx)
 struct code_t
@@ -491,7 +496,7 @@ static void preparer_liste(s16 b, s16 w0, s32, const s16 *)
 {
 	u16 *l = listes[b];
 	while (liste_armee == (u8 *)l) { }
-	code_t c = { l + 4, 0 };
+	code_t c = { l + 8, 0 };
 	etat_liste e = { 0, 0, 0, 0 };
 	l[0] = 0;
 	for (s16 i = 0; essai_lignes[i]; i++)
@@ -510,7 +515,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 #if LISTE_DUMP
 	dump_n = b * 32;
 #endif
-	code_t c = { l + 4, 0 };
+	code_t c = { l + 8, 0 };
 	etat_liste e = { 0, 0, 0, 0 };
 	l[0] = 0;
 	for (s16 y = 2; y < H; y++)					// (rien a la ligne 1 : espacer_entrees)
@@ -604,22 +609,35 @@ static void composer(s16 b, s32 camera)
 #endif
 	fenetre_prec[b] = w0;
 
-	// affichage : ligne 0 (AGT, au VBL), puis la liste
-	if (libre[0])
-		shift.setdisplay(0, (u32)fond0, 320, 2 * FOND0_LIGNE, (u16)p0[0], 0, 0);
-	else
-		shift.setdisplay(0, (u32)r, 320, 2 * RUBAN_LIGNE, (u16)(camera + 3), 0, 0);
+	// affichage : la liste, avec les registres de la ligne 0 en tete (ecrits par liste_vbl)
 	preparer_liste(b, w0, camera, p0);
+	affichage_t r0;
+	registres(r0, 0, b, w0, camera, p0);
+	u16 *l = listes[b];
+	*(u32 *)&l[4] = r0.adr;
+	l[6] = (u16)((r0.hs << 8) | r0.lw);
 }
 
-// montre le tampon b : AGT (ligne 0) et notre liste changent a la meme VBL
+// image du tampon b terminee : liste_vbl la montrera (2 VBL au moins apres la precedente). En mesure sans attente
+// (BENCH) : elle remplace celle en attente.
 static void montrer(s16 b)
 {
-	u16 sr;
-	__asm__ volatile("move.w %%sr,%0\n\tmove.w #0x2700,%%sr" : "=d"(sr));
-	liste_active = (u8 *)listes[b];
-	shift.advance(0);
-	__asm__ volatile("move.w %0,%%sr" : : "d"(sr));
+#if !BENCH
+	while (liste_attente) { }
+#endif
+	liste_attente = (u8 *)listes[b];
+}
+
+// tampon libre : ni affiche (arme), ni en attente
+static s16 tampon_libre(s16 b)
+{
+	for (;;)
+	{
+		b = b + 1 == NB_TAMPONS ? 0 : b + 1;
+		u8 *l = (u8 *)listes[b];
+		if (l != liste_armee && l != liste_attente)
+			return b;
+	}
 }
 
 static void palette_ligne0()
@@ -657,7 +675,7 @@ int AGT_EntryPoint()
 		Crawcin();
 		return -1;
 	}
-	for (s16 b = 0; b < 2; b++)
+	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
 		ruban[b] = (u8 *)Malloc(RUBAN_TAILLE);
 		if (!ruban[b])
@@ -686,15 +704,18 @@ int AGT_EntryPoint()
 		shift.set_fieldmode(false);
 		shift.init(STLow200);
 		palette_ligne0();
+		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
 		preparer_palette();
 
-		// premiere image dans les deux tampons
+#if BENCH
+		liste_rythme = 1;
+#endif
+		// premiere image
 		composer(0, camera);
-		montrer(0);
-		composer(1, camera);
+		liste_active = (u8 *)listes[0];
 
-		s16 b = 1;
+		s16 b = 0;
 		s16 vbl_prec = g_vbl;
 		s16 image = 0;
 #if BENCH
@@ -755,12 +776,11 @@ int AGT_EntryPoint()
 					camera -= 2;
 #endif
 			}
-			// ne pas dessiner dans le tampon encore affiche : apres une image en retard, celui-ci reste a l'ecran
-			// jusqu'a la VBL suivante (sinon : dechirement)
-			while (liste_armee == (u8 *)listes[b]) { }
+			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la
+			// suivante ; jamais de dessin dans le tampon affiche : pas de dechirement)
+			b = tampon_libre(b);
 			composer(b, camera);
 			montrer(b);
-			b ^= 1;
 			image++;
 		}
 
@@ -787,6 +807,10 @@ int AGT_EntryPoint()
 			tour_vbl * 100 / n % 100);
 		for (s16 k = 0; k < 8; k++)
 			printf(" %ld", tour_hist[k]);
+		printf("\r\n");
+		printf("BENCH affichage : images par duree a l'ecran (0-7 VBL) :");
+		for (s16 k = 0; k < 8; k++)
+			printf(" %ld", (long)liste_hist[k]);
 		printf("\r\n");
 	}
 #elif BENCH

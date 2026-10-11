@@ -177,6 +177,13 @@ vitesses des bandes, palettes par ligne).
   soit plus arme (`liste_armee`) : une image en retard devient un simple a-coup. Remede de fond :
   plus de vitesse, ou un troisieme tampon. (Hatari a 50 Hz dans une fenetre d'un ecran a 60 Hz
   ajoute ses propres a-coups.)
+- **Triple tampon** (2026-10-11) : affiche (arme), en attente, en cours de dessin. `liste_vbl`
+  montre l'image en attente 2 VBL au moins apres la precedente (`liste_rythme`, Quality), et
+  ecrit lui-meme la palette et les registres video de la ligne 0 (en-tete de la liste : la file
+  d'ecrans d'AGT ne connait que deux tampons). Une image en retard n'empeche plus de commencer la
+  suivante. Duree reelle a l'ecran (`liste_hist`, PLAINEQ6, toute la plaine) : **87 % a 2 VBL**,
+  11 % a 3, 2 % a 4 (double tampon : ~63 / 31 / 6 %). Sans trous figes (PLAINEQ0) : 86 / 10 / 4 %.
+  Memoire : un ruban de plus (46 Ko).
 - Piege : ne pas reecrire le code d'une liste encore armee (mesures sans attente : plantage,
   instruction illegale en $30) : `liste_armee`, ecrite par le VBL.
 - **Mode B** : une ligne sans pixel d'arbre dans la fenetre montre `fond0` (version 0 du fond,

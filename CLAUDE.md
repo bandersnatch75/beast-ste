@@ -39,7 +39,8 @@ ce qui etait impossible avec le Videl du Falcon.
   `make_plaine.py --ref CAMERA ref.png` puis `compare_ref.py capture.png ref.png` ; F1 3136, F2
   576, F3 3210, F4 666, F5 3054 ; F6 = F4 avec PLAINE6.BIN : seuls les trous figes different).
   `PLAINET0`/`PLAINET6` : mesure sur toute la plaine (histogramme des images par duree) ;
-  `PLAINEQ0`/`PLAINEQ6` : idem dans la vraie boucle Quality (2 VBL = a l'heure).
+  `PLAINEQ0`/`PLAINEQ6` : idem dans la vraie boucle Quality, avec la duree reelle a l'ecran de
+  chaque image (`liste_hist` ; 2 VBL = a l'heure). Triple tampon (`NB_TAMPONS`, `liste_attente`).
   `tools-py/verif_marche.py capture.png cam_min cam_max` : capture prise pendant la marche
   (`PLAINET`) comparee au rendu de reference de sa camera.
   Options : `FICHIER` (donnees), `MODE_B=0` (toutes les lignes composees), `LISTE_TEST=n`

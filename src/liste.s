@@ -1,29 +1,38 @@
 *=======================================================*
-*	Liste d'affichage par Timer B (remplace Nickel pour la plaine : voir docs/plaine-ste.md)
+*	Liste d'affichage par Timer B et triple tampon (plaine : voir docs/plaine-ste.md)
 *
-*	Le VBL d'AGT (mode STLow200) regle le haut de l'image (adresse, decalage, palette du tampon),
-*	puis appelle VBServiceVec ($a0) : _liste_vbl arme le Timer B (comptage des fins de ligne
-*	affichees) sur la premiere entree de la liste active.
-*	Chaque entree est un morceau de code genere par plaine.cpp. Il est declenche une ligne plus
-*	tot (fin de la ligne y - 2) et attend que le compteur d'adresse video atteigne le debut de la
-*	ligne y (fin de la ligne y - 1, bordure) : le retard d'une interruption (instruction longue en
-*	cours, autre interruption) est absorbe et ne decale pas la suite. Puis ecritures immediates
-*	(la bordure ne laisse que ~192 cycles) : registres video (adresse, HSCROLL, LINEWID), couleurs ;
-*	rearmement du Timer B, vecteur $120 sur l'entree suivante, fin d'interruption, rte.
+*	Le VBL d'AGT (mode STLow200) appelle VBServiceVec ($a0) : _liste_vbl
+*	- choisit l'image a montrer : celle en attente (_liste_attente), si l'image affichee l'est
+*	  depuis _liste_rythme VBL au moins (Quality : 2) ; sinon la meme ;
+*	- ecrit la palette et les registres video de la ligne 0 de cette image (en-tete de sa liste ;
+*	  ecrase ce qu'AGT vient d'ecrire : sa file ne connait que deux tampons) ;
+*	- arme le Timer B (comptage des fins de ligne affichees) sur la premiere entree.
+*	Chaque entree est un morceau de code genere par plaine.cpp, declenche une ligne plus tot (fin
+*	de la ligne y - 2) : il attend que le compteur d'adresse video atteigne le debut de la ligne y
+*	(fin de la ligne y - 1, bordure ; le retard d'une interruption est absorbe), puis ecritures
+*	immediates (la bordure ne laisse que ~192 cycles) : registres video (adresse, HSCROLL,
+*	LINEWID), couleurs ; ecart suivant dans le registre de donnees du Timer B (comptage jamais
+*	arrete : le MFP recharge le compteur a chaque interruption), vecteur $120 sur l'entree
+*	suivante, fin d'interruption.
 *	Mesure (Hatari, STE) : AER bit 3 = 0 (fin de la partie affichee de la ligne) ; arme sur n
 *	depuis le VBL, l'interruption suit la ligne n - 1 ; avec n dans le registre de donnees, la
 *	suivante tombe n fins de ligne plus loin. Entrees espacees de 2 lignes au moins, rien a la
 *	ligne 1 (declenchement une ligne avant l'entree).
 *
-*	Liste : mot ligne de declenchement de la premiere entree (ligne de l'entree - 1, 0 = aucune),
-*	mot ecart vers la deuxieme, long adresse du code de la premiere, puis le code.
+*	Liste (mots) : +0 ligne de declenchement de la premiere entree (ligne de l'entree - 1, 0 =
+*	aucune) ; +2 ecart vers la deuxieme ; +4 long adresse du code de la premiere ; +8 long
+*	adresse video de la ligne 0 ; +12 octet HSCROLL, +13 octet LINEWID ; +16 le code.
 *-------------------------------------------------------*
 
 	.globl	_liste_vbl
 	.globl	_liste_active
 	.globl	_liste_armee
+	.globl	_liste_attente
+	.globl	_liste_rythme
 	.globl	_liste_arret
 	.globl	_liste_rien
+	.globl	_liste_hist
+	.globl	_liste_pal0
 
 tbcr	=	$fffffa1b
 tbdr	=	$fffffa21
@@ -36,10 +45,37 @@ aer	=	$fffffa03
 ; appelee par le VBL d'AGT (registres sauves par lui)
 _liste_vbl:
 	clr.b	tbcr.w				; Timer B : arret
-	move.l	_liste_active,d0
+	move.l	_liste_pal0,d0			; palette de la ligne 0 (la file d'AGT n'est pas utilisee)
+	beq.s	.pal
+	move.l	d0,a0
+	movem.l	(a0),d0-d7
+	movem.l	d0-d7,$ffff8240.w
+.pal:
+	addq.w	#1,depuis			; VBL depuis le dernier changement d'image
+	move.l	_liste_attente,d0
+	beq.s	.meme
+	move.w	depuis,d1
+	cmp.w	_liste_rythme,d1
+	blo.s	.meme
+	move.l	d0,_liste_active		; image suivante
+	clr.l	_liste_attente
+	cmp.w	#7,d1				; mesure : duree d'affichage de l'image precedente (VBL)
+	bls.s	.h
+	moveq	#7,d1
+.h:	add.w	d1,d1
+	add.w	d1,d1
+	lea	_liste_hist,a0
+	addq.l	#1,(a0,d1.w)
+	clr.w	depuis
+.meme:	move.l	_liste_active,d0
 	move.l	d0,_liste_armee			; (plaine.cpp ne reecrit pas une liste armee)
 	beq.s	.rien
 	move.l	d0,a0
+	move.b	9(a0),$ffff8205.w		; ligne 0
+	move.b	10(a0),$ffff8207.w
+	move.b	11(a0),$ffff8209.w
+	move.b	12(a0),$ffff8265.w
+	move.b	13(a0),$ffff820f.w
 	move.w	(a0),d0				; ligne de la premiere entree
 	beq.s	.rien
 	move.l	4(a0),$120.w
@@ -63,6 +99,13 @@ _liste_arret:
 	bclr	#0,imra.w
 	rts
 
+	.data
+_liste_rythme:	dc.w	2			; VBL au moins par image (Quality : 2)
+
 	.bss
-_liste_active:	ds.l	1			; liste du tampon a montrer (ecrit par plaine.cpp)
+_liste_active:	ds.l	1			; image montree (choisie au VBL)
 _liste_armee:	ds.l	1			; liste en cours d'affichage (armee a la derniere VBL)
+_liste_attente:	ds.l	1			; image terminee, a montrer (ecrit par plaine.cpp)
+_liste_pal0:	ds.l	1			; palette de la ligne 0 (16 mots)
+depuis:		ds.w	1
+_liste_hist:	ds.l	8			; mesure : images par duree d'affichage (VBL, 7 = 7 ou plus)
