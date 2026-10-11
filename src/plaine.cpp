@@ -117,7 +117,6 @@ static shifter_ste shift;
 static const int MUR_W_MAX = (PL_MUR_NUM * 12400L + PL_MUR_P + 320) / 16 + 32;
 static const int MUR_TAILLE = RUBAN_LIGNE * PL_MUR_H + 8 * MUR_W_MAX + 256;
 static u8 *mur_ruban[NB_TAMPONS];
-static s16 mur_prec[NB_TAMPONS] = { -1000, -1000, -1000 };
 static s16 mur_w0, mur_hs;						// fenetre et decalage fin du mur de l'image en cours
 
 // assembleur (src/compo.s, src/liste.s)
@@ -288,11 +287,18 @@ static inline u16 divu16(u32 n, u16 d, u16 *reste)
 	return (u16)n;
 }
 
+static inline u32 mulu16(u16 a, u16 b)			// 16 x 16 -> 32 bits (gcc appelle une routine 32 bits)
+{
+	u32 r = a;
+	__asm__("mulu.w %1,%0" : "+d"(r) : "dm"(b) : "cc");
+	return r;
+}
+
 // decalage o de la bande k (comme l'original : fonction de la base seule)
 static inline u16 decalage16(s16 k, u16 base)
 {
 	const u16 *p = &phases[bandes_y0[k] * 3];
-	u16 r, q = divu16((u32)base * p[0] + p[1], p[2], &r);
+	u16 r, q = divu16(mulu16(base, p[0]) + p[1], p[2], &r);
 	divu16(q, 320, &r);
 	return r;
 }
@@ -829,7 +835,6 @@ static void heros_dessiner(s16 b, s16 w0, s32 camera, const s16 *p0)
 
 #if PROFIL
 static const int NPROF = 10;
-static u32 prof_murcol;
 static u32 prof_appels;
 static const char *const prof_nom[NPROF] = { "effacer heros", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
 	"heros", "liste", "image (total)", "plans (C)", "mur (compo)" };
@@ -892,10 +897,12 @@ static void composer(s16 b, s32 camera)
 	divu16((u32)(camera + 19), 320, &c);		// (camera + 19) mod 320
 	divu16((u32)w0, 20, &w0m);					// w0 mod 20
 	s16 p0[16];									// mode B : premier pixel du fond affiche, par bande
+	s16 dec_bande[16];							// decalage de chaque bande (une fois par image)
 	for (s16 k = 0; k < nb_bandes; k++)
 	{
 		s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
 		s16 o = (s16)decalage16(k, base);
+		dec_bande[k] = o;
 		p0[k] = o >= 16 ? o - 16 : o + 304;		// (o - 16) mod 320
 		if (y0 >= AP_H)
 			continue;
@@ -929,7 +936,8 @@ static void composer(s16 b, s32 camera)
 #endif
 	fenetre_prec[b] = w0;
 
-	// mur (lignes 179-199) : ruban qui defile avec le mur, herbe composee dans ses trous
+	// mur (lignes 179-199) : ruban qui defile avec le mur, entierement recompose a chaque image (herbe dans ses trous,
+	// groupes pleins ecrits par le code de ses tuiles : pas de passe du bord)
 	{
 		u32 mu = (u32)base * PL_MUR_NUM + PL_MUR_P + 304;	// monde du mur au pixel 0 de l'ecran (+ 320 : positif)
 		mur_w0 = (s16)(mu >> 4);
@@ -954,7 +962,7 @@ static void composer(s16 b, s32 camera)
 			s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
 			if (y1 <= PL_MUR_Y)
 				continue;
-			s16 o = (s16)decalage16(k, base);
+			s16 o = dec_bande[k];
 			s16 u = o - (s16)om;					// herbe vue du mur : (o_herbe - o_mur) mod 320
 			if (u < 0)
 				u += 320;
@@ -970,21 +978,7 @@ static void composer(s16 b, s32 camera)
 		PROF(4);
 		composer_code(&cm);
 		PROF(9);
-		s16 pm = mur_prec[b];
-		static u16 col_mur;
-		for (s16 w = mur_w0; w < mur_w0 + NG; w++)
-			if (w < pm || w >= pm + NG)
-			{
-				u16 c10;
-				divu16((u32)(w >> 1), 10, &c10);
-				col_mur = PL_MUR0 + c10;
-#if PROFIL
-				prof_murcol++;
 #endif
-				composer_bord(rm + 8 * (s32)w, &col_mur, tuile_recs, w & 1, &cm, 8 * (w - mur_w0), 1, 0);
-			}
-#endif
-		mur_prec[b] = mur_w0;
 	}
 	PROF(4);
 
@@ -1289,8 +1283,8 @@ int AGT_EntryPoint()
 	printf("\r\n");
 #endif
 #if PROFIL
-	printf("BENCH profil (%ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld ; colonnes du mur : %ld\r\n",
-		(long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels, (long)prof_murcol);
+	printf("BENCH profil (%ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld\r\n",
+		(long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels);
 	for (s16 k = 0; k < NPROF; k++)
 	{
 		long c = (long)(prof[k] * 651 / prof_images * 100 / 160256);	// centiemes de VBL

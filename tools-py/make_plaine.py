@@ -359,19 +359,31 @@ OP_COPIE = (0x22D8, 0x22D8)                       # move.l (a0)+,(a1)+ (x2)
 SUITE = (0x2A5A, 0x2A75, 0x6000, 0x4ED5)          # move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp (a5)
 
 
-def morceau(groupes):
-    """groupes : [(type, masque.l, p01.l, p23.l)] -> code (mots)."""
-    mots, saut = [], 0
+def morceau(groupes, pleins=False):
+    """groupes : [(type, masque.l, p01.l, p23.l)] -> code (mots). pleins : groupes pleins ecrits (mur,
+    recompose a chaque image : pas de passe du bord) au lieu d'etre sautes."""
+    mots, saut0, saut1 = [], 0, 0
 
     def sauter():
-        nonlocal saut
-        if saut:
-            mots.extend([0x41E8, saut, 0x43E9, saut])  # lea saut(a0),a0 ; lea saut(a1),a1
-            saut = 0
+        nonlocal saut0, saut1
+        if saut0:
+            mots.extend([0x41E8, saut0])               # lea saut(a0),a0
+        if saut1:
+            mots.extend([0x43E9, saut1])               # lea saut(a1),a1
+        saut0 = saut1 = 0
     for ty, m, p01, p23 in groupes:
-        if ty in (2, 3):
-            saut += 8
+        if ty in (2, 3) and not pleins:
+            saut0 += 8
+            saut1 += 8
             continue
+        if ty == 2:
+            if saut1:
+                sauter()
+            saut0 += 8
+            for p in (p01, p23):                       # move.l #p,(a1)+
+                mots.extend([0x22FC, p >> 16, p & 0xFFFF])
+            continue
+        assert ty != 3 or not pleins
         sauter()
         if ty == 0:
             mots.extend(OP_COPIE)
@@ -396,7 +408,7 @@ def tuiles_compilees(tt, td, n):
                     i = (k * 25 + ly) * 2 + g
                     m, _, p01a, p01b, p23a, p23b = struct.unpack(">6H", td[i * 12:i * 12 + 12])
                     gs.append((tt[i], (m << 16) | m, (p01a << 16) | p01b, (p23a << 16) | p23b))
-                c = morceau(gs)
+                c = morceau(gs, k >= n - 10)    # 10 dernieres : le mur
                 if c not in uniques:
                     uniques[c] = len(code)
                     code += c

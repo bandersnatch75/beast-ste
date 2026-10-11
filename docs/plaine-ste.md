@@ -319,6 +319,28 @@ Boucle Quality reelle, toute la plaine avec son (PLAINEN8) :
 | avant | 20 % | 50 % | 17 % | 11 % | 3 % | 3.26 VBL |
 | **apres** | **79 %** | 10 % | 9 % | 2 % | 0 | **2.33 VBL** |
 
+Suite (meme jour) :
+- **Mur** : entierement recompose a chaque image (l'herbe derriere defile a une autre vitesse) ; ses
+  groupes pleins sont maintenant ecrits par le code compile de ses tuiles (`move.l #p,(a1)+`,
+  `make_plaine.py`, `morceau(..., pleins)`) au lieu d'une passe du bord (~3 colonnes neuves par
+  image, ~6300 cycles chacune) : compo 0.20 -> 0.24, bord 0.11 -> 0 (sans son).
+- `decalage16` : `mulu.w` (`mulu16`) au lieu de la routine 32 bits de gcc, decalages des bandes
+  calcules une fois par image (gain negligeable).
+- `PLAINEP0` : profil sans son (sans le biais du mixage). Travail moyen par image sans son : ~1.45
+  VBL (arbres 0.48, mur 0.28, heros 0.25, bord 0.11, plans 0.10, liste 0.09, bandes 0.06, effacement
+  0.05) ; le mixage ajoute ~0.37 VBL par image.
+- Boucle Quality avec son (PLAINEN8) : **80 %** a l'heure, 12 % a 3 VBL, 8 % a 4, moyenne 2.30.
+
+Ou sont les images en retard : dans les forets. Modele de cycles des arbres (`make_plaine` +
+carte, camera par pas de 8) : 0 en plaine degagee, ~1.45 VBL dans la foret dense (cameras 13760-
+14720 : 175 lignes composees, 11 entrees par ligne : enchainement 74 000 cycles, groupes melanges
+108 000 (bords de troncs, ~9 par ligne aux lignes 97-174), recopie du ciel 24 000). Le fond n'a
+qu'exceptionnellement une seule couleur par ligne (lignes 21 et 62) : pas de raccourci par la.
+Piste chiffree : plans par ligne (au lieu de par rangee) avec fusion des tuiles qui ne font que
+copier ou sauter sur cette ligne : 1960 -> 1470 entrees de 20 cycles au lieu de 38 (~45 000
+cycles, ~0.28 VBL en foret), mais reconstruction couteuse a chaque avance de la fenetre (~87 000
+cycles sur une image) sauf mise a jour incrementale aux deux bouts.
+
 Verifie : F1-F5 et captures de marche (`verif_marche.py`) identiques. Pistes restantes : la
 composition des arbres (enchainement des tuiles : `move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp
 (a5)` = 38 cycles par tuile et par ligne, recopie du ciel 40 cycles par groupe vide), heros en
