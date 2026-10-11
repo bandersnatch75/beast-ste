@@ -23,6 +23,23 @@ ce qui etait impossible avec le Videl du Falcon.
 - `scripts/keytest.sh PROG.PRG CODE [VBL_A] [VBL_B]` : capture A, puis (des que A existe, donc
   synchronise sur le temps emule) appui de la touche (code ST decimal : 57 Espace, 77 droite,
   75 gauche ; `DUREE=s`, vide = tenue), capture B. Temoin : une touche sans effet (30 = A).
+- `scripts/bench.sh [PROG.PRG] [VBL]` : lance sans fenetre et affiche les lignes `BENCH` ecrites
+  sur la console TOS (Hatari `--conout 2`). `BENCHC.PRG` (`src/benchc.cpp`, `src/compo_bench.s`) :
+  cycles par groupe de 16 px des primitives de composition de la plaine.
+- Analyse de la plaine (`docs/plaine-ste.md`), avec le Python de beast-falcon
+  (`~/Projets/beast-falcon/tools/venv/bin/python`) : `tools-py/couleurs_plaine.py` (couleurs par
+  bande), `tools-py/groupes_plaine.py` (groupes vides/melanges/pleins sur la carte ; `PAR_LIGNE=1`,
+  `HYBRIDE=1` : variantes), `tools-py/trous_plaine.py` (cout selon le seuil des trous figes).
+- Prototype de la plaine (`docs/plaine-ste.md`) : `PLAINE.PRG` (fleches, Echap) ; variantes dans
+  `src/var/` (un `.cpp` qui fixe les `-D` puis inclut `plaine.cpp`, liste `PLAINE_VAR` du
+  Makefile) : `PLAINET` (marche a droite), `PLAINEB1/2/3` (mesure : plaine 3136, foret 576, pire
+  14720, `scripts/bench.sh`), `PLAINEF1`-`F5` (images figees, a comparer au rendu de reference :
+  `make_plaine.py --ref CAMERA ref.png` puis `compare_ref.py capture.png ref.png` ; F1 3136, F2
+  576, F3 3210, F4 666, F5 3054). Options : `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,
+  `FIGE=n`, `COMPO_C` (composition en C), `BENCH_PARTIE` (1 : lignes 0-174 en double, 2 : herbe),
+  `BENCH_ETAPES` / `BENCH_ETALON` (boucle `dbra` de duree connue : 12 cycles par tour), `MODE200`,
+  `SANS_COULEURS`.
+- Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 
 ## Outils
@@ -35,10 +52,15 @@ ce qui etait impossible avec le Videl du Falcon.
   tho-otto.de/crossmint.php), en-tetes MiNTLib + fdlibm ; edition de liens minimale d'AGT
   (`LINK_MINIMAL`, sans MiNTLib). Le Makefile force `TOOLCHAIN_PREFIX` en chemin absolu (GNU
   Make 3.81 de macOS ne suit pas un `PATH` exporte pour les commandes simples).
-- Assembleur : RMAC (fourni par AGT) pour les `.s` ; C++ (`-std=c++0x`, sans exceptions ni RTTI).
+- Assembleur : RMAC (fourni par AGT) pour les `.s` (regle du projet dans le Makefile : AGT n'en a
+  que pour ses sources ; syntaxe `.macro`/`.endm`, `.rept`/`.endr`, `x set n` ; pas d'etiquette
+  locale `.l`/`.w`, prises pour des suffixes de taille) ; C++ (`-std=c++0x`, sans exceptions ni RTTI).
 - Emulateur : `/Applications/Hatari.app` (2.6.1). `scripts/hatari-common.sh` : STE 8 MHz, 4 Mo,
   RGB PAL 50 Hz, Blitter, `--compatible on --cpu-exact on`, EmuTOS 1.4 FR 256 Ko ;
   `MEMSIZE=n`, `MACHINE=st`, `HATARI_EXTRA`.
+- Pieges AGT : `g_vbl` decroit a chaque VBL ; Nickel : evenements espaces d'au moins 4 lignes,
+  premiere ligne de l'ecran a 28 au plus (au-dela l'affichage ne commence qu'a la zone standard),
+  arret a 228 (229 ouvre la bordure basse) ; palette a ecrire apres `shift.init()`.
 - Piege AGT : les scripts de donnees (`assets_*.sh`) testent mal `AGTROOT` vide : l'exporter
   (le Makefile le fait).
 

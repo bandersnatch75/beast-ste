@@ -11,6 +11,6 @@ HATARI_OPTS=(
   --memsize "${MEMSIZE:-4}" --monitor "${MONITOR:-rgb}" --blitter on
   --tos "$ROOT/emu/rom/emutos.img"
   --harddrive "${HD:-$ROOT/emu/hd}" --gemdos-drive C
-  --confirm-quit off --statusbar off --crop on --borders off
+  --confirm-quit off --statusbar off --drive-led off --crop on --borders off
 )
 HATARI_OPTS+=(${HATARI_EXTRA})

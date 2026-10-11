@@ -10,6 +10,7 @@ cache/
 emu/hd/*.PRG
 emu/hd/*.prg
 emu/hd/*.DAT
+emu/hd/*.BIN
 shots/
 # genere par config.sh d AGT
 hostinfo.txt

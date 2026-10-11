@@ -25,10 +25,15 @@ COMPILERDEFS += \
 
 # sources du jeu autres que le programme principal (src/beast.cpp)
 PROJECT_SRC_LIST = \
+		src/compo_bench.s \
+		src/compo.s \
 
 PROJECT_INC_LIST = \
 
 include $(AGTROOT)/makedefs
+
+# en-tetes generes (build/data/plaine.h)
+CCINCLUDES += -Ibuild/data -Isrc
 
 # compilateur installe dans tools/cross-mint (pas dans /opt/cross-mint)
 TOOLCHAIN_INSTALL = $(CROSS)
@@ -39,7 +44,10 @@ TOOLCHAIN_PREFIX = $(CROSS)/bin/m68k-atari-mint-
 HD := emu/hd
 # images disquette (plus tard)
 IMAGES := ./images
-PROGS := $(HD)/BEAST.PRG
+PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
+# prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
+PLAINE_VAR := PLAINET PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5
+PROGS := $(HD)/BEAST.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN
 
 all: $(PROGS)
 .PHONY: all
@@ -47,6 +55,33 @@ all: $(PROGS)
 $(HD)/BEAST.PRG: $(BUILD_DIR)/src/beast.prg
 	@mkdir -p $(HD)
 	cp $< $@
+
+# banc de mesure des primitives de composition (docs/plaine-ste.md)
+$(HD)/BENCHC.PRG: $(BUILD_DIR)/src/benchc.prg
+	@mkdir -p $(HD)
+	cp $< $@
+
+$(HD)/PLAINE.PRG: $(BUILD_DIR)/src/plaine.prg
+	@mkdir -p $(HD)
+	cp $< $@
+
+$(HD)/PLAINE%.PRG: $(BUILD_DIR)/src/var/PLAINE%.prg
+	@mkdir -p $(HD)
+	cp $< $@
+
+# donnees (python de beast-falcon : tools-py/make_plaine.py lit ses etats et fichiers extraits)
+build/data/PLAINE.BIN build/data/plaine.h: tools-py/make_plaine.py
+	$(PY) tools-py/make_plaine.py build/data
+
+$(HD)/PLAINE.BIN: build/data/PLAINE.BIN
+	cp $< $@
+
+$(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.cpp build/data/plaine.h
+
+# sources assembleur du projet (RMAC) ; AGT n'a de regle que pour les siennes
+$(OBJ_DIR)/%.o: %.s
+	@mkdir -p '$(@D)'
+	$(RMAC) $(COMPILERDEFS) -o $@ $<
 
 clean-all: clean
 	rm -rf $(BUILD_DIR) $(CACHE) $(PROGS)
