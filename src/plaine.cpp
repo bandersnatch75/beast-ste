@@ -61,6 +61,15 @@ AGT_MAIN;
 #ifndef LISTE_TEST
 #define LISTE_TEST 0
 #endif
+#ifndef SON
+#define SON 1						// son (docs/son-ste.md) : 0 = muet
+#endif
+#ifndef SON_FREQ
+#define SON_FREQ 0					// 0 = 6258 Hz (choix du proprietaire), 1 = 12517 Hz
+#endif
+#ifndef ETALON_PLAINE
+#define ETALON_PLAINE 0
+#endif
 #ifndef BENCH_TOUR
 #define BENCH_TOUR 0
 #endif
@@ -121,6 +130,13 @@ extern "C"
 	void effacer_heros(u8 * const *dst, long n, long delta);
 	void liste_vbl();
 	void liste_arret();
+	extern void *vbl_suite;
+	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
+	void son_vbl();
+	void son_musique(long n);
+	void son_bruitage(long code);
+	void son_fin();
+	void boucle_etalon(long n);
 	extern u8 *liste_active;
 	extern u8 * volatile liste_attente;
 	extern u16 liste_rythme;
@@ -138,6 +154,37 @@ static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque band
 static s16 bande_de[H];							// ligne -> bande
 
 // ---------------------------------------------------------------------------------------------------------------------
+
+// fichier entier en memoire (taille dans *taille)
+static u8 *lire_fichier(const char *nom, long *taille)
+{
+	long f = Fopen(nom, 0);
+	if (f < 0)
+		return 0;
+	*taille = Fseek(0, (short)f, 2);
+	Fseek(0, (short)f, 0);
+	u8 *d = (u8 *)Malloc(*taille);
+	if (d && Fread((short)f, *taille, d) != *taille)
+		d = 0;
+	Fclose((short)f);
+	return d;
+}
+
+// son de la plaine : lecteur original (SONPLAIN.BIN) et ses corrections (SONPLAIN.COR), voir src/son.s
+static u8 *son_image, *son_corr, *son_tampons;
+static long son_t_corr;
+
+static bool charger_son()
+{
+	long t;
+	son_image = lire_fichier("SONPLAIN.BIN", &t);
+	son_corr = lire_fichier("SONPLAIN.COR", &son_t_corr);
+	son_tampons = (u8 *)Malloc(2 * 2048 * 2 + 65 * 256 + 16);
+	if (!son_image || !son_corr || !son_tampons)
+		return false;
+	son_tampons = (u8 *)(((u32)son_tampons + 1) & ~1);
+	return true;
+}
 
 static bool charger(const char *nom)
 {
@@ -883,6 +930,14 @@ int AGT_EntryPoint()
 		Crawcin();
 		return -1;
 	}
+#if SON
+	if (!charger_son())
+	{
+		printf("SONPLAIN.BIN / .COR : lecture impossible\r\n");
+		Crawcin();
+		return -1;
+	}
+#endif
 	preparer_tables_code();
 	if (!preparer())
 	{
@@ -924,6 +979,7 @@ int AGT_EntryPoint()
 	s32 camera = CAMERA;
 	s16 dir = AUTOTEST == 2 ? -1 : 1;
 	long bench_vbl = 0;
+	static u32 etalon_vbl;
 #if BENCH_TOUR
 	static long tour_hist[8], tour_vbl;
 #endif
@@ -940,6 +996,11 @@ int AGT_EntryPoint()
 		palette_ligne0();
 		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
+#if SON
+		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
+		son_musique(2);								// musique du depart de la plaine
+		vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
+#endif
 		preparer_palette();
 
 #if BENCH
@@ -993,7 +1054,19 @@ int AGT_EntryPoint()
 #if FIGE
 			ticks = 1;
 			if (image >= FIGE)
+			{
+#if ETALON_PLAINE
+				// mesure : part du processeur prise par les interruptions (VBL, liste, son), image figee
+				volatile u32 *vbc = (volatile u32 *)0x462;
+				u32 v = *vbc;
+				while (*vbc == v) { }
+				v = *vbc;
+				boucle_etalon(1000000);			// 12 M cycles = 74.9 VBL sans interruption
+				etalon_vbl = *vbc - v;
+				break;
+#endif
 				continue;
+			}
 #endif
 			for (s16 t = 0; t < ticks; t++)
 			{
@@ -1021,6 +1094,10 @@ int AGT_EntryPoint()
 		}
 
 		*(volatile u32 *)0xa0 = 0;
+		vbl_suite = 0;
+#if SON
+		son_fin();
+#endif
 		liste_arret();
 		shift.restore();
 		AGT_RemoveInputService();
@@ -1033,6 +1110,10 @@ int AGT_EntryPoint()
 	for (s16 i = 0; i < dump_n && i < 30; i++)
 		printf(" %d:%04x:%d:%04x", dump_y[i], dump_cible[i], (s16)dump_reste[i], dump_lu[i]);
 	printf("\r\n");
+#endif
+#if ETALON_PLAINE
+	printf("BENCH etalon %ld VBL (74.9 sans interruption) : interruptions %ld %%\r\n", (long)etalon_vbl,
+		(long)((etalon_vbl * 1000 - 74900) / etalon_vbl / 10));
 #endif
 #if BENCH_TOUR
 	{

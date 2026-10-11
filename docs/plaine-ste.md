@@ -279,6 +279,20 @@ les ennemis et le son restent a loger.
 | + heros | 74.5 % | 16 % | 9 % | 1 % |
 | + trous du mur remplis (groupes d'au plus 8 trous, couleur d'herbe de la ligne ; fichiers remplis) | **77.3 %** | 13 % | 9 % | 1 % |
 
+### Son dans la plaine (2026-10-12)
+Musique du depart (morceau 2) a 6258 Hz, `son_vbl` appele par `liste_vbl` (`vbl_suite`) apres
+l'armement du Timer B. `-DSON=0` : muet. Rendu inchange (F1-F5, marches : identiques).
+- Part du processeur prise par les interruptions, image figee (`-DETALON_PLAINE`, `PLAINEE0/E1`) :
+  **6 % sans son** (VBL d'AGT, liste d'affichage : ~1 ligne d'attente par entree), **23 % avec**.
+- Boucle Quality reelle sur toute la plaine (PLAINEN8 avec son, PLAINEN9 sans) :
+
+| | a l'heure | 3 VBL | 4 | 5 | 6+ | moyenne |
+|---|---|---|---|---|---|---|
+| sans son | 77 % | 13 % | 8 % | 1 % | 0 | 2.34 VBL |
+| **avec son** | **20 %** | 50 % | 17 % | 11 % | 3 % | **3.26 VBL** (~15 img/s) |
+Pas d'interaction cachee : le travail d'une image (~2.2 VBL de processeur sans son) depassait deja
+un peu les 2 VBL ; avec 17 % du processeur en moins, il en faut ~2.7, arrondies a 3 ou plus.
+
 ### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
 sans arbre pourraient montrer directement le fond (une copie de la version 0, 320 octets par
