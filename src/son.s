@@ -38,7 +38,9 @@ VX_POS		=	12		; octet courant, octets avant la fin du segment, position fine
 VX_REM		=	16
 VX_FRAC		=	20
 VX_MUET		=	22		; boucle sur un segment court tout a zero (silence du lecteur)
-VX_TAILLE	=	24
+VX_PER		=	24		; periode du dernier pas calcule, et ce pas (fraction en haut)
+VX_PAS		=	26
+VX_TAILLE	=	30
 
 ; corrections (make_assets.py son de beast-falcon)
 SONP_ABS	=	1
@@ -319,7 +321,10 @@ ET_TAILLE	=	30
 ITER		=	28		; octets d'une iteration de la boucle deroulee (deux voix)
 ITER1		=	14		; une voix (l'autre muette)
 ITER0		=	4		; aucune voix : des zeros
+; (ecriture a deplacement fixe k(a1), k = 2 x rang de l'iteration dans le bloc : a1 recule de
+; 2 x (ITER_MAX - n) avant le saut, puis avance de 2 n apres)
 ITER_MAX	=	256		; trames au plus par morceau
+FIN_DEP		=	(2*ITER_MAX)+2	; a1 apres un bloc (ecritures en k(a1), k = 2, 4...)
 
 son_mixer:
 	moveq	#0,d0				; d0 = trame lue par le DMA
@@ -411,12 +416,22 @@ cote_une:
 	moveq	#0,d7
 	move.w	d6,d1
 	mulu	#ITER1,d1
+	move.w	#ITER_MAX+1,d0			; a1 recule de 2 x (ITER_MAX - n + 1) (ecritures en k(a1),
+	sub.w	d6,d0				;  k = 2, 4... : jamais 0(a1), que RMAC raccourcirait)
+	add.w	d0,d0
+	sub.w	d0,a1
+	moveq	#0,d0
 	lea	boucle1_fin,a0
 	sub.l	d1,a0
 	jmp	(a0)
 cote_zero:
 	move.w	d6,d1
 	mulu	#ITER0,d1
+	move.w	#ITER_MAX+1,d0			; a1 recule de 2 x (ITER_MAX - n + 1) (ecritures en k(a1),
+	sub.w	d6,d0				;  k = 2, 4... : jamais 0(a1), que RMAC raccourcirait)
+	add.w	d0,d0
+	sub.w	d0,a1
+	moveq	#0,d0
 	lea	boucle0_fin,a0
 	sub.l	d1,a0
 	jmp	(a0)
@@ -435,6 +450,11 @@ cote_deux:
 	moveq	#0,d7
 	move.w	d6,d1				; saut dans la boucle deroulee : n iterations avant la fin
 	mulu	#ITER,d1
+	move.w	#ITER_MAX+1,d0			; a1 recule de 2 x (ITER_MAX - n + 1) (ecritures en k(a1),
+	sub.w	d6,d0				;  k = 2, 4... : jamais 0(a1), que RMAC raccourcirait)
+	add.w	d0,d0
+	sub.w	d0,a1
+	moveq	#0,d0
 	lea	boucle_fin,a0
 	sub.l	d1,a0
 	jmp	(a0)
@@ -462,6 +482,7 @@ cote_fini:
 
 ; La boucle deroulee : une trame d'un cote (deux voix)
 boucle_debut:
+k	set	2
 	.rept	ITER_MAX
 	move.b	0(a2,d2.w),d0
 	move.b	0(a4,d0.w),d1
@@ -471,32 +492,37 @@ boucle_debut:
 	add.b	0(a5,d0.w),d1
 	add.l	d5,d3
 	addx.w	d7,d3
-	move.b	d1,(a1)
-	addq.l	#2,a1
+	move.b	d1,k(a1)
+k	set	k+2
 	.endr
 boucle_fin:
+	lea	FIN_DEP(a1),a1
 	bra	cote_retour
 
 ; une voix (l'autre muette)
+k	set	2
 	.rept	ITER_MAX
 	move.b	0(a2,d2.w),d0
-	move.b	0(a4,d0.w),(a1)
+	move.b	0(a4,d0.w),k(a1)
 	add.l	d4,d2
 	addx.w	d7,d2
-	addq.l	#2,a1
+k	set	k+2
 	.endr
 boucle1_fin:
+	lea	FIN_DEP(a1),a1
 	move.l	mx_seule,a0
 	move.l	d2,ET_POS(a0)
 	bsr	voix_avance
 	bra	cote_suite
 
 ; aucune voix
+k	set	2
 	.rept	ITER_MAX
-	clr.b	(a1)
-	addq.l	#2,a1
+	clr.b	k(a1)
+k	set	k+2
 	.endr
 boucle0_fin:
+	lea	FIN_DEP(a1),a1
 	bra	cote_suite
 
 ; d0 = numero de voix, a0 = etat : depart, pas, volume ; voix muette : silence (pas nul)
@@ -543,7 +569,12 @@ voix_prep:
 	cmp.w	#SON_PER_MIN,d3
 	bhs.s	.per
 	move.w	#SON_PER_MIN,d3
-.per:	move.l	son_k,d4
+.per:	cmp.w	VX_PER(a2),d3			; meme periode qu'au mixage precedent : meme pas
+	bne.s	.calc
+	move.l	VX_PAS(a2),ET_PAS(a0)
+	bra.s	.vpas
+.calc:	move.w	d3,VX_PER(a2)
+	move.l	son_k,d4
 	clr.w	d4
 	swap	d4
 	divu.w	d3,d4				; partie entiere (reste en haut)
@@ -553,7 +584,8 @@ voix_prep:
 	swap	d4
 	move.w	d5,d4				; fraction en haut, partie entiere en bas
 	move.l	d4,ET_PAS(a0)
-	moveq	#0,d2				; volume (0-64) -> table de 256 octets
+	move.l	d4,VX_PAS(a2)
+.vpas:	moveq	#0,d2				; volume (0-64) -> table de 256 octets
 	move.w	8(a3),d2
 	cmp.w	#64,d2
 	bls.s	.vol

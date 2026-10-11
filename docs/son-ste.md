@@ -60,12 +60,17 @@ scenes (plaine / souterrains).
 | mixage par voix + tampon | 27.1 % | 27.1 % |
 | boucle deroulee par cote, directe | 27.1 % | 26.4 % |
 | + voix parquees sur le silence = muettes | 20.2 % | 23.4 % |
-| + boucles a une voix / a zero voix | **12.7 %** | **16.6 %** |
-A 12517 Hz : 26.4 % (son complet). Lecteur original (tick) : 2.5 %. Mesures `SONTESTX.PRG`
+| + boucles a une voix / a zero voix | 12.7 % | 16.6 % |
+| + ecritures a deplacement fixe `k(a1)` (sans `addq`), pas garde tant que la periode ne change pas | **11.7 %** | **15.7 %** |
+A 12517 Hz : 25.0 % (son complet). Lecteur original (tick) : 2.5 %. Mesures `SONTESTX.PRG`
 (`-DESSAI` : mixage seul, lecteur seul, morceaux par appel).
 
+- Piege : RMAC (options `+o` d'AGT) raccourcit `0(a1)` en `(a1)` : dans une boucle deroulee a
+  saut calcule, toutes les iterations doivent avoir la meme taille : deplacements k = 2, 4...
+- Essai abandonne : echantillons pre-divises pour se passer de la table de volume au volume 64 :
+  aucune voix active n'est a 64 dans ce morceau (volumes 8, 12, 16, 24, 32 : enveloppes).
+
 ## Pistes
-- Echantillons pre-divises par 2 au chargement : pas de table pour les voix au volume 64.
 - Frequence selon le mode ou la scene (choix du proprietaire : 6258 Hz par defaut).
 - Frequence au choix du joueur (Quality / Performance) ; bruitages seuls dans les passages charges.
 
