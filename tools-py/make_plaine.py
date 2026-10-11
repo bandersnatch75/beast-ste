@@ -356,7 +356,8 @@ def trous_isoles(ti):
 # ruban). Chaque morceau finit par le saut au morceau suivant du plan : a2 -> plan (pointeurs de
 # tables de 25 adresses, une par ligne de tuile), d6 = ligne * 4.
 OP_COPIE = (0x22D8, 0x22D8)                       # move.l (a0)+,(a1)+ (x2)
-SUITE = (0x2A5A, 0x2A75, 0x6000, 0x4ED5)          # move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp (a5)
+SUITE = (0x2A5A, 0x2A75, 0x6000, 0x4ED5)          # move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp (a5) (mur)
+SUITE2 = (0x2A5A, 0x4ED5)                          # move.l (a2)+,a5 ; jmp (a5) (arbres : un plan par ligne)
 
 
 def morceau(groupes, pleins=False):
@@ -392,7 +393,7 @@ def morceau(groupes, pleins=False):
                 # move.l (a0)+,d0 ; andi.l #m,d0 ; ori.l #p,d0 ; move.l d0,(a1)+
                 mots.extend([0x2018, 0x0280, m >> 16, m & 0xFFFF, 0x0080, p >> 16, p & 0xFFFF, 0x22C0])
     sauter()
-    mots.extend(SUITE)
+    mots.extend(SUITE if pleins else SUITE2)
     return struct.pack(f">{len(mots)}H", *mots)
 
 

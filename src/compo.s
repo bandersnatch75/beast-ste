@@ -17,6 +17,7 @@
 	.globl	_composer_bord
 
 RUBAN_LIGNE	=	168
+NG_FEN		=	21	; groupes de la fenetre d un ruban
 FOND_LIGNE	=	16*40*8
 REC		=	32
 TUILE_H		=	25
@@ -83,6 +84,57 @@ _code_fin_ligne:
 .meme_rangee:
 	dbra	d7,cc_ligne
 	dbra	d2,cc_bande
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void composer_lignes(const compo_t *cfg) : lignes 0-174, un plan par ligne (plans du monde, plaine.cpp) :
+;   CF_LIGNES -> [ligne] adresse de la premiere entree de son plan : adresses de code, chaque morceau
+;   enchaine sur le suivant (SUITE2 : move.l (a2)+,a5 ; jmp (a5)) ; recopie de n groupes : _code_copie2 +
+;   (21 - n) * 4 ; fin : _code_fin_ligne2. Registres des morceaux : a0 fond, a1 ruban, a2 plan.
+; --------------------------------------------------------------
+	.globl	_composer_lignes
+	.globl	_code_copie2
+	.globl	_code_fin_ligne2
+
+	.macro	suite2
+	move.l	(a2)+,a5
+	jmp	(a5)
+	.endm
+
+_composer_lignes:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	CF_DST(a6),a3			; a3 = destination de la ligne
+	move.l	CF_LIGNES(a6),d4		; d4 -> plan de la ligne
+	move.w	CF_NBANDES(a6),d2
+	subq.w	#1,d2
+	lea	CF_BANDES(a6),a6
+cl_bande:
+	move.w	(a6),d7
+	subq.w	#1,d7
+	move.l	4(a6),a4			; a4 = source de la ligne
+	addq.l	#8,a6
+cl_ligne:
+	move.l	a4,a0
+	move.l	a3,a1
+	move.l	d4,a2
+	move.l	(a2),a2
+	addq.l	#4,d4
+	suite2
+
+_code_copie2:
+	.rept	21
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	.endr
+	suite2
+
+_code_fin_ligne2:
+	lea	FOND_LIGNE(a4),a4
+	lea	RUBAN_LIGNE(a3),a3
+	dbra	d7,cl_ligne
+	dbra	d2,cl_bande
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
@@ -262,4 +314,179 @@ _restaurer_heros:
 	movem.l	d0-d5,(a1)
 	dbra	d7,.rl
 .fin:	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void retoucher_lignes(long w0, const u8 *mode, ligne_t *lg, u32 *plans, const u16 *code_saut, const u32 *plan_vide,
+;                       long n)
+;   n lignes : une ligne en mode A (0) a son plan retouche pour la fenetre w0 (groupes w0 a w0 + 20) dans son
+;   plan du monde (plaine.cpp, ligne_t, info_t) : mots retouches pour la fenetre precedente remis, curseurs deplaces,
+;   entree de gauche et de droite rognees, fin de ligne apres ; plans[ligne] = premiere entree. Ligne B : plan_vide
+;   (sa retouche reste en place jusqu'a son prochain usage).
+; --------------------------------------------------------------
+	.globl	_retoucher_lignes
+
+LG_PSE	=	0			; u32 * : entree de gauche (dans les adresses de code)
+LG_PSI	=	4			; info_t * : son info
+LG_PEE	=	8			; entree de droite
+LG_PEI	=	12
+LG_SG	=	16			; w : premier groupe de l'entree de gauche
+LG_EG	=	18			; w : premier groupe de l'entree de droite
+LG_V	=	20			; 3 longs : mots d'origine (gauche, droite, apres la droite)
+LG_CT1	=	32			; u32 * : morceaux des demi-tuiles, variante 1 (groupe 0) de cette ligne
+LG_CT2	=	36			; variante 2 (groupe 1)
+LG_RET	=	40			; w : retouche en place
+LG_TAILLE =	44
+; info_t : +0 w groupes, +2 w tuile * 100 (X), +4 octet genre (0 recopie, 1 saut, 2 morceau) ; 8 octets
+
+_retoucher_lignes:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),d7			; d7 = w0
+	move.l	ARGS+4(sp),a5			; a5 = modes
+	move.l	ARGS+8(sp),a6			; a6 = ligne
+	move.l	ARGS+12(sp),a4			; a4 = plans
+	move.l	ARGS+16(sp),d5			; d5 = code_saut
+	moveq	#NG_FEN-1,d6
+	add.w	d7,d6				; d6 = dernier groupe de la fenetre
+	move.l	ARGS+24(sp),d4
+	subq.w	#1,d4
+	bmi	.rl_fin
+.rl_ligne:
+	tst.b	(a5)+
+	beq.s	.rl_a
+	move.l	ARGS+20(sp),(a4)+		; ligne B : plan vide
+	lea	LG_TAILLE(a6),a6
+	dbra	d4,.rl_ligne
+	bra	.rl_fin
+.rl_a:
+	movem.l	(a6),a0-a3			; curseurs
+	movem.w	LG_SG(a6),d0/d2
+.rl_sav:					; gauche : entree qui contient w0 (les curseurs ne lisent que les infos)
+	move.w	(a1),d1
+	add.w	d0,d1
+	cmp.w	d7,d1
+	bgt.s	.rl_sar
+	move.w	d1,d0
+	addq.l	#4,a0
+	addq.l	#8,a1
+	bra.s	.rl_sav
+.rl_sar:
+	cmp.w	d7,d0
+	ble.s	.rl_eav
+	subq.l	#4,a0
+	subq.l	#8,a1
+	sub.w	(a1),d0
+	bra.s	.rl_sar
+.rl_eav:					; droite : entree qui contient w0 + 20
+	move.w	(a3),d1
+	add.w	d2,d1
+	cmp.w	d6,d1
+	bgt.s	.rl_ear
+	move.w	d1,d2
+	addq.l	#4,a2
+	addq.l	#8,a3
+	bra.s	.rl_eav
+.rl_ear:
+	cmp.w	d6,d2
+	ble.s	.rl_eok
+	subq.l	#4,a2
+	subq.l	#8,a3
+	sub.w	(a3),d2
+	bra.s	.rl_ear
+.rl_eok:
+	tst.w	LG_RET(a6)
+	beq.s	.rl_neuf
+	cmp.l	LG_PSE(a6),a0			; memes entrees qu'avant : seules les valeurs rognees changent
+	bne.s	.rl_remet
+	cmp.l	LG_PEE(a6),a2
+	beq.s	.rl_meme
+.rl_remet:					; sinon remettre les mots d'origine des anciennes entrees
+	move.l	a5,d1
+	move.l	LG_PEE(a6),a5
+	move.l	LG_V+8(a6),4(a5)
+	move.l	LG_V+4(a6),(a5)
+	move.l	LG_PSE(a6),a5
+	move.l	LG_V(a6),(a5)
+	move.l	d1,a5
+.rl_neuf:
+	move.l	(a0),LG_V(a6)			; mots d'origine des nouvelles
+	move.l	(a2),LG_V+4(a6)
+	move.l	4(a2),LG_V+8(a6)
+	move.l	#_code_fin_ligne2,4(a2)
+	move.w	#1,LG_RET(a6)
+	movem.l	a0-a3,(a6)
+.rl_meme:
+	movem.w	d0/d2,LG_SG(a6)
+	neg.w	d0
+	add.w	d7,d0				; d0 = groupes rognes a gauche
+	add.w	(a3),d2
+	subq.w	#1,d2
+	sub.w	d6,d2				; d2 = groupes rognes a droite
+	cmp.l	a0,a2
+	bne.s	.rl_deux
+	move.w	(a1),d3				; une seule suite : n - gauche - droite
+	sub.w	d0,d3
+	sub.w	d2,d3
+	move.b	4(a1),d1
+	bsr.s	.rl_adr
+	move.l	d3,(a0)
+	bra.s	.rl_bout
+.rl_deux:
+	move.l	LG_V(a6),d3			; gauche : d'origine, ou rognee
+	tst.w	d0
+	beq.s	.rl_g
+	move.b	4(a1),d1
+	cmp.b	#2,d1
+	bne.s	.rl_gs
+	moveq	#0,d3				; morceau : demi-tuile (groupe 1)
+	move.w	2(a1),d3
+	move.l	LG_CT2(a6),a1
+	move.l	(a1,d3.l),d3
+	bra.s	.rl_g
+.rl_gs:	move.w	(a1),d3
+	sub.w	d0,d3
+	bsr.s	.rl_adr
+.rl_g:	move.l	d3,(a0)
+	move.l	LG_V+4(a6),d3			; droite
+	tst.w	d2
+	beq.s	.rl_d
+	move.b	4(a3),d1
+	cmp.b	#2,d1
+	bne.s	.rl_ds
+	moveq	#0,d3				; morceau : demi-tuile (groupe 0)
+	move.w	2(a3),d3
+	move.l	LG_CT1(a6),a3
+	move.l	(a3,d3.l),d3
+	bra.s	.rl_d
+.rl_ds:	move.w	(a3),d3
+	sub.w	d2,d3
+	bsr.s	.rl_adr
+.rl_d:	move.l	d3,(a2)
+.rl_bout:
+	move.l	a0,(a4)+
+	lea	LG_TAILLE(a6),a6
+	dbra	d4,.rl_ligne
+.rl_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+; adresse d'une suite de d3 groupes (1-21) de genre d1 (0 recopie, 1 saut) -> d3
+.rl_adr:
+	tst.b	d1
+	bne.s	.rl_saut
+	neg.w	d3
+	add.w	#NG_FEN,d3
+	add.w	d3,d3
+	add.w	d3,d3
+	ext.l	d3
+	add.l	#_code_copie2,d3
+	rts
+.rl_saut:
+	subq.w	#1,d3				; (n - 1) * 12
+	move.w	d3,d1
+	add.w	d3,d3
+	add.w	d1,d3
+	add.w	d3,d3
+	add.w	d3,d3
+	ext.l	d3
+	add.l	d5,d3
 	rts

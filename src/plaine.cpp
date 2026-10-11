@@ -65,6 +65,9 @@ AGT_MAIN;
 #ifndef SON
 #define SON 1						// son (docs/son-ste.md) : 0 = muet
 #endif
+#ifndef MUR_FORET
+#define MUR_FORET 1					// mur en foret : 1 visible (comme l'original), 0 cache (touche M : bascule)
+#endif
 #ifndef SON_FREQ
 #define SON_FREQ 0					// 0 = 6258 Hz (choix du proprietaire), 1 = 12517 Hz
 #endif
@@ -127,6 +130,12 @@ extern "C"
 	void composer_code(const compo_t *cfg);
 	void code_copie();
 	void code_fin_ligne();
+	void composer_lignes(const compo_t *cfg);
+	void code_copie2();
+	void code_fin_ligne2();
+	struct ligne_t;
+	void retoucher_lignes(long w0, const u8 *mode, ligne_t *lg, u32 *plans, const u16 *code_saut, const u32 *plan_vide,
+		long n);
 	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8,
 		long rangees, long rang0);
 	void dessiner_heros(const u32 *lignes, long n);
@@ -304,29 +313,133 @@ static inline u16 decalage16(s16 k, u16 base)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//	Plans des rangees (tuiles compilees) : pointeurs de tables de 25 adresses de code ; une table de pointeurs de
-//	plan par ligne (une ligne sans arbre : plan vide, en mode B)
+//	Plans des lignes 0-174 (arbres, src/compo.s : composer_lignes) : pour chaque ligne, la liste des morceaux de code de
+//	toute la largeur du monde (plans du monde, faits au chargement) ; les tuiles qui sur cette ligne ne font que
+//	recopier le fond (E) ou sauter des groupes pleins ou figes (S) sont fusionnees en une entree (n groupes), les autres
+//	(X) ont leur morceau (paire de groupes). Le plan d'une fenetre est une tranche de cette liste : seuls trois mots
+//	sont retouches (entree de gauche et de droite rognees, fin de ligne apres), et remis quand la fenetre bouge.
+//	Mur : plans par rangee (tables de 25 adresses, composer_code).
 
-static const int PLAN_TAILLE = 256;
-static u8 plans[RANGEES * PLAN_TAILLE];
-static u32 tab_copie[NG + 1][25];				// suite de n groupes vides
-static u32 tab_fin[25];							// fin de ligne
-static u32 plan_vide[1];						// ligne en mode B : rien
-static u32 plans_lignes[AP_H];					// ligne -> plan
+static u32 tab_fin[25];							// fin de ligne (mur)
+static u32 plan_vide2[1];						// ligne en mode B : rien
+static u32 plans_lignes[AP_H];					// ligne -> premiere entree de son plan
 // mode de chaque ligne : A = ruban des arbres (compose) ; B = fond0 direct (ligne sans arbre dans la fenetre, herbe
 // 175-178) ; M = ruban du mur (lignes 179-199 : mur compose sur l'herbe)
 enum { LIGNE_A = 0, LIGNE_B = 1, LIGNE_M = 2 };
 static u8 mode_l[H];
 static u16 structure_ver = 1;					// change avec mode_l (liste d'affichage a regenerer)
 
+enum { G_E = 0, G_S = 1, G_X = 2 };				// genre d'une entree : recopie, saut, morceau
+// (structures lues par retoucher_lignes, src/compo.s)
+struct info_t { u16 n, t100; u8 g, libre[3]; };	// entree : groupes, tuile * 100 (X : octets dans ct1/ct2), genre
+struct ligne_t
+{
+	u32 *pse;									// entree de gauche (dans les adresses de code du plan du monde)
+	info_t *psi;								// son info
+	u32 *pee;									// entree de droite
+	info_t *pei;
+	s16 sg, eg;									// leur premier groupe
+	u32 v[3];									// mots d'origine sous les retouches
+	const u32 *ct1, *ct2;						// morceaux des demi-tuiles (variantes 1, 2) de cette ligne
+	s16 retouche, libre;
+};
+static_assert(sizeof(ligne_t) == 44, "ligne_t : voir LG_TAILLE dans compo.s");
+static_assert(sizeof(info_t) == 8, "info_t : 8 octets");
+static ligne_t lg[AP_H];
+static u8 modes_a[AP_H];						// toutes les lignes en mode A (mesure)
+static u32 plans_essai[AP_H];
+static u16 code_saut[NG * 6];					// saut de n groupes : lea 8n(a0),a0 ; lea 8n(a1),a1 ; suite2 (12 octets)
+
 static void preparer_tables_code()
 {
-	for (s16 n = 1; n <= NG; n++)
-		for (s16 ly = 0; ly < 25; ly++)
-			tab_copie[n][ly] = (u32)code_copie + (NG - n) * 4;
 	for (s16 ly = 0; ly < 25; ly++)
 		tab_fin[ly] = (u32)code_fin_ligne;
-	plan_vide[0] = (u32)tab_fin;
+	plan_vide2[0] = (u32)code_fin_ligne2;
+	for (s16 n = 1; n <= NG; n++)
+	{
+		u16 *c = &code_saut[(n - 1) * 6];
+		c[0] = 0x41E8; c[1] = 8 * n; c[2] = 0x43E9; c[3] = 8 * n; c[4] = 0x2A5A; c[5] = 0x4ED5;
+	}
+}
+
+static inline u32 adr_suite(u8 g, s16 n)		// recopie ou saut de n groupes (1-21)
+{
+	return g == G_E ? (u32)code_copie2 + (NG - n) * 4 : (u32)&code_saut[(n - 1) * 6];
+}
+
+// genres des lignes de tuiles (paire de groupes)
+static u8 genres[PL_NTUILES * 25];
+
+static bool preparer_lignes()
+{
+	for (s16 t = 0; t < PL_NTUILES; t++)
+		for (s16 ly = 0; ly < 25; ly++)
+		{
+			s32 i = ((s32)t * 25 + ly) * 2;
+			u8 a = ttypes[i], b = ttypes[i + 1];
+			genres[t * 25 + ly] = (!t || (!a && !b)) ? G_E : (a >= 2 && b >= 2) ? G_S : G_X;
+		}
+	// 1re passe : nombre d'entrees
+	s32 total = 0;
+	for (s16 y = 0; y < AP_H; y++)
+	{
+		const u16 *ct = carte_r + y / 25;
+		s16 ly = y % 25, n = 0;
+		u8 prec = 255;
+		for (s16 c = 0; c < PL_CARTE_COLS; c++, ct += RANGEES)
+		{
+			u8 g = genres[*ct * 25 + ly];
+			if (g == G_X || g != prec)
+				n++;
+			prec = g == G_X ? 255 : g;
+		}
+		total += n + 1;
+	}
+	u8 *m = (u8 *)Malloc(total * (4 + sizeof(info_t)));
+	if (!m)
+		return false;
+	u32 *pe = (u32 *)m;
+	info_t *pi = (info_t *)(pe + total);
+	// 2e passe : entrees
+	for (s16 y = 0; y < AP_H; y++)
+	{
+		ligne_t &L = lg[y];
+		L.pse = L.pee = pe;
+		L.psi = L.pei = pi;
+		const u16 *ct = carte_r + y / 25;
+		s16 ly = y % 25, k = -1;
+		u8 prec = 255;
+		for (s16 c = 0; c < PL_CARTE_COLS; c++, ct += RANGEES)
+		{
+			u16 t = *ct;
+			u8 g = genres[t * 25 + ly];
+			if (g == G_X || g != prec)
+			{
+				k++;
+				pi[k].n = 0;
+				pi[k].g = g;
+				pi[k].t100 = t * 100;
+				pe[k] = g == G_X ? ctab[t * 25 + ly] : 0;
+			}
+			pi[k].n += 2;
+			prec = g == G_X ? 255 : g;
+		}
+		for (s16 i = 0; i <= k; i++)
+			if (pi[i].g != G_X)
+				pe[i] = adr_suite(pi[i].g, pi[i].n < NG ? pi[i].n : NG);	// (> 21 : toujours rognee)
+		k++;
+		pe[k] = (u32)code_fin_ligne2;			// fin du monde (jamais atteinte)
+		pi[k].n = 0x4000;						// (premier groupe + n tient sur 16 bits signes)
+		pi[k].g = G_E;
+		pi[k].t100 = 0;
+		L.sg = L.eg = 0;
+		L.retouche = 0;
+		L.ct1 = ctab + PL_NTUILES * 25 + ly;
+		L.ct2 = ctab + 2 * PL_NTUILES * 25 + ly;
+		pe += k + 1;
+		pi += k + 1;
+	}
+	return true;
 }
 
 // changements de palette (fixes) : premiere et derniere couleur changees a chaque ligne (z < 0 : aucune)
@@ -355,7 +468,6 @@ static void preparer_palette()
 static void mode_a(s16 y)						// ligne y composee (mode A)
 {
 	mode_l[y] = LIGNE_A;
-	plans_lignes[y] = (u32)(plans + (y / 25) * PLAN_TAILLE);
 }
 
 // La liste ne sait pas changer a la ligne 1 ni a deux lignes consecutives (src/liste.s : declenchement une ligne plus
@@ -385,64 +497,42 @@ static void espacer_entrees()
 	}
 }
 
-// pointeurs avances (pas de multiplication par tuile) ; lignes d'arbre : masque decale d'un bit par ligne
+// modes des lignes (une ligne sans pixel d'arbre dans la fenetre : mode B), puis retouches des plans des lignes A
+// mur cache en foret (essai, MUR_FORET = 0 ou touche M) : foret = au moins MUR_SEUIL lignes 0-174 avec un arbre dans
+// la fenetre ; sans mur, les lignes 179-199 montrent l'herbe directement (mode B, comme 175-178)
+static bool mur_foret = MUR_FORET, mur_visible = true, mur_bascule;
+static const s16 MUR_SEUIL = 120;
+
 static void preparer_plans(s16 w0)
 {
 	const u16 *carte0 = carte_r + (s32)(w0 >> 1) * RANGEES;
-	const u32 *ctab1 = ctab + PL_NTUILES * 25, *ctab2 = ctab + 2 * PL_NTUILES * 25;
 	u8 *ml = mode_l;
-	u32 *pl = plans_lignes;
 	for (s16 rg = 0; rg < RANGEES; rg++)
 	{
-		u8 *plan = plans + rg * PLAN_TAILLE;
-		u32 *e = (u32 *)plan;
 		u32 arbre = 0;							// lignes de la rangee avec un pixel d'arbre dans la fenetre
-		s16 vides = 0;
 		const u16 *ct = carte0 + rg;
 		for (s16 w = w0; w < w0 + NG; ct += RANGEES)
 		{
 			u16 t = *ct;
 			s16 n = (w & 1) ? 1 : (w + 1 < w0 + NG ? 2 : 1);	// groupes de cette tuile dans la fenetre
-			if (t == 0)
-				vides += n;
-			else
+			if (t)
 			{
-				if (vides)
-				{
-					*e++ = (u32)tab_copie[vides];
-					vides = 0;
-				}
-				u16 t25 = t * 25;
 				if (n == 2)
-				{
-					*e++ = (u32)&ctab[t25];
 					arbre |= lignes_arbre[t][0] | lignes_arbre[t][1];
-				}
-				else if (w & 1)
-				{
-					*e++ = (u32)&ctab2[t25];
-					arbre |= lignes_arbre[t][1];
-				}
 				else
-				{
-					*e++ = (u32)&ctab1[t25];
-					arbre |= lignes_arbre[t][0];
-				}
+					arbre |= lignes_arbre[t][w & 1];
 			}
 			w += n;
 		}
-		if (vides)
-			*e++ = (u32)tab_copie[vides];
-		*e = (u32)tab_fin;
 		for (s16 ly = 0; ly < 25; ly++, arbre >>= 1)
-		{
-			bool b = MODE_B && !(arbre & 1);
-			*ml++ = b ? LIGNE_B : LIGNE_A;
-			*pl++ = b ? (u32)plan_vide : (u32)plan;
-		}
+			*ml++ = (MODE_B && !(arbre & 1)) ? LIGNE_B : LIGNE_A;
 	}
+	s16 na = 0;
+	for (s16 y = 0; y < AP_H; y++)
+		na += mode_l[y] == LIGNE_A;
+	mur_visible = mur_foret || na < MUR_SEUIL;
 	for (s16 y = AP_H; y < H; y++)
-		mode_l[y] = y < PL_MUR_Y ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
+		mode_l[y] = y < PL_MUR_Y || !mur_visible ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
 	espacer_entrees();
 	static u8 mode_prec[H];						// structure de la liste d'affichage changee ?
 	if (memcmp(mode_prec, mode_l, H))
@@ -453,7 +543,7 @@ static void preparer_plans(s16 w0)
 }
 
 // plan du mur : une seule "rangee" (lignes 179-199), colonne c du monde -> tuile PL_MUR0 + c mod 10 (motif de 320 px)
-static u8 plan_mur[PLAN_TAILLE];
+static u8 plan_mur[256];
 static u32 plans_mur_lignes[PL_MUR_H];
 
 static void preparer_plan_mur(s16 w0)
@@ -834,17 +924,24 @@ static void heros_dessiner(s16 b, s16 w0, s32 camera, const s16 *p0)
 //	par tour compte les tours (src/liste.s, prof_temps). Temps reel (interruptions comprises), par poste.
 
 #if PROFIL
-static const int NPROF = 10;
+static const int NPROF = 11;
 static u32 prof_appels;
 static const char *const prof_nom[NPROF] = { "effacer heros", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
-	"heros", "liste", "image (total)", "plans (C)", "mur (compo)" };
+	"heros", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches" };
 static u32 prof[NPROF], prof_images;
 static u32 prof_t;
 extern "C" { void prof_demarrer(); u32 prof_temps(); }
 
+static u32 prof_essai;
 static void prof_init()
 {
 	prof_demarrer();
+	for (s16 y = 0; y < AP_H; y++)
+		mode_l[y] = LIGNE_A;
+	u32 t0 = prof_temps();
+	for (s16 i = 0; i < 10; i++)
+		retoucher_lignes(40 + i, modes_a, lg, plans_essai, code_saut, plan_vide2, AP_H);
+	prof_essai = prof_temps() - t0;
 	prof_t = prof_temps();
 }
 
@@ -878,9 +975,13 @@ static void composer(s16 b, s32 camera)
 
 	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
 	static s16 plans_w0 = -1000;
-	if (w0 != plans_w0)
+	if (w0 != plans_w0 || mur_bascule)
 	{
+		mur_bascule = false;
 		preparer_plans(w0);
+		PROF(8);
+		retoucher_lignes(w0, mode_l, lg, plans_lignes, code_saut, plan_vide2, AP_H);
+		PROF(10);
 		plans_w0 = w0;
 #if PROFIL
 		prof_appels++;
@@ -918,10 +1019,10 @@ static void composer(s16 b, s32 camera)
 	}
 	PROF(1);
 #if BENCH_PARTIE != 9
-	composer_code(&cfg);
+	composer_lignes(&cfg);
 	PROF(2);
 #if BENCH_PARTIE == 1
-	composer_code(&cfg);
+	composer_lignes(&cfg);
 #endif
 	// groupes pleins et figes des colonnes qui n'etaient pas dans la fenetre de ce ruban
 	for (s16 w = w0; w < w0 + NG; w++)
@@ -938,6 +1039,7 @@ static void composer(s16 b, s32 camera)
 
 	// mur (lignes 179-199) : ruban qui defile avec le mur, entierement recompose a chaque image (herbe dans ses trous,
 	// groupes pleins ecrits par le code de ses tuiles : pas de passe du bord)
+	if (mur_visible)
 	{
 		u32 mu = (u32)base * PL_MUR_NUM + PL_MUR_P + 304;	// monde du mur au pixel 0 de l'ecran (+ 320 : positif)
 		mur_w0 = (s16)(mu >> 4);
@@ -1094,7 +1196,7 @@ int AGT_EntryPoint()
 	}
 #endif
 	preparer_tables_code();
-	if (!preparer())
+	if (!preparer() || !preparer_lignes())
 	{
 		printf("memoire insuffisante\r\n");
 		Crawcin();
@@ -1241,6 +1343,13 @@ int AGT_EntryPoint()
 					d = 1;
 				else if (key_states[0x4b] && camera > 2)	// gauche
 					d = -1;
+				static bool m_prec;
+				if (key_states[0x32] && !m_prec)	// M : mur en foret visible / cache
+				{
+					mur_foret = !mur_foret;
+					mur_bascule = true;
+				}
+				m_prec = key_states[0x32];
 #endif
 				heros_tick(d, camera);
 			}
@@ -1283,8 +1392,8 @@ int AGT_EntryPoint()
 	printf("\r\n");
 #endif
 #if PROFIL
-	printf("BENCH profil (%ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld\r\n",
-		(long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels);
+	printf("BENCH profil (%ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld ; essai %ld tics\r\n",
+		(long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels, (long)prof_essai);
 	for (s16 k = 0; k < NPROF; k++)
 	{
 		long c = (long)(prof[k] * 651 / prof_images * 100 / 160256);	// centiemes de VBL

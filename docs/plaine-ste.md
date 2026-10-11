@@ -346,6 +346,33 @@ composition des arbres (enchainement des tuiles : `move.l (a2)+,a5 ; move.l 0(a5
 (a5)` = 38 cycles par tuile et par ligne, recopie du ciel 40 cycles par groupe vide), heros en
 sprite compile (sauter les mots transparents), multiplication 32 bits de `decalage16`.
 
+### Plans par ligne et mur cache en foret (2026-10-12)
+- **Plans du monde par ligne** (`preparer_lignes`, `composer_lignes`, `retoucher_lignes` en
+  assembleur) : pour chaque ligne 0-174, la liste des morceaux de toute la largeur du monde (19 075
+  entrees en tout, ~150 Ko), les tuiles qui sur cette ligne ne font que recopier (E) ou sauter (S)
+  fusionnees ; enchainement `move.l (a2)+,a5 ; jmp (a5)` (20 cycles au lieu de 38). Le plan d'une
+  fenetre est une tranche : entrees de gauche et de droite rognees et fin de ligne apres (3 mots
+  retouches, remis a la fenetre suivante). Les morceaux du mur gardent l'ancien enchainement.
+  Arbres 0.48 -> 0.36 VBL (sans son). Cout : les retouches, ~530 cycles par ligne (memes entrees :
+  seules les valeurs rognees changent) a ~730 (entrees changees), toutes les lignes A a chaque
+  avance de la fenetre (foret : ~0.6-0.8 VBL sur cette image). En C : ~1700 cycles par ligne.
+- Essai abandonne : deux copies, la suivante preparee par tranches dans l'attente de `montrer`
+  (prevision juste 1460 fois sur 1461) : pas de temps libre en foret (images en retard) et chaque
+  copie avance de 2 groupes (chemin lent) : moins bon.
+- Aucune ligne n'a le meme plan qu'une autre (pas de partage possible).
+- **Mur cache en foret** (essai, `-DMUR_FORET=0`, touche **M** en jeu : bascule) : foret = au
+  moins 120 lignes 0-174 avec un arbre dans la fenetre ; lignes 179-199 en mode B (herbe directe).
+
+Boucle Quality avec son, toute la plaine (PLAINEN8 ; PLAINENM : mur cache en foret) :
+
+| | a l'heure | 3 VBL | 4 | 5 | 6+ | moyenne |
+|---|---|---|---|---|---|---|
+| avant (f02c401) | 80 % | 12 % | 8 % | 1 % | 0 | 2.30 |
+| plans par ligne | 82 % | 10 % | 5 % | 2.6 % | 0.2 % | 2.29 |
+| + mur cache en foret | **84 %** | 9 % | 6 % | 1.1 % | 0 | **2.23** |
+
+Les plans par ligne gagnent en moyenne mais l'image ou la fenetre avance coute plus (pics a 5 VBL).
+
 ### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
 sans arbre pourraient montrer directement le fond (une copie de la version 0, 320 octets par
