@@ -12,7 +12,8 @@
 //
 //	Variantes : -DCAMERA=n (camera de depart, px du premier plan), -DAUTOTEST=1 (marche a droite en continu ; 2 : a
 //	gauche), -DBENCH=n (mesure : n images sans attente, temps par image sur la console), -DFIGE=n (un tick par image,
-//	l'image n reste affichee : captures comparables au pixel pres), -DFICHIER=\"PLAINE6.BIN\" (donnees : trous figes),
+//	l'image n reste affichee : captures comparables au pixel pres), -DFICHIER=\"PLAINE.BIN\" (donnees ; defaut PLAINM8.BIN :
+//	trous remplis, voir docs/plaine-ste.md),
 //	-DMODE_B=0 (toutes les lignes composees), -DBENCH_PARTIE=n (mesure : 1 lignes 0-174 en double, 5 colonnes du bord
 //	en double, 9 sans composition), -DBENCH_TOUR=1 (histogramme de la duree des images, camera jusqu'a 24000),
 //	-DLISTE_TEST=n (essai du Timer B : la couleur n change a des lignes connues), -DLISTE_DUMP=1 (releve des entrees de
@@ -52,7 +53,7 @@ AGT_MAIN;
 #define FIGE 0
 #endif
 #ifndef FICHIER
-#define FICHIER "PLAINE.BIN"
+#define FICHIER "PLAINM8.BIN"		// choix du proprietaire (docs/plaine-ste.md) ; PLAINE.BIN : rendu exact
 #endif
 #ifndef MODE_B
 #define MODE_B 1
@@ -105,7 +106,7 @@ extern "C"
 	void composer_code(const compo_t *cfg);
 	void code_copie();
 	void code_fin_ligne();
-	void composer_bord(u8 *dst, const u8 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8);
+	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8);
 	void liste_vbl();
 	void liste_arret();
 	extern u8 *liste_active;
@@ -118,7 +119,7 @@ extern "C"
 static const int REC = 32;						// enregistrement d'une ligne de tuile (composer_bord)
 static u8 *recs;								// [tuile][ligne 25] enregistrements
 static u32 tuile_recs[PL_NTUILES];				// tuile -> ses enregistrements
-static u8 *carte_r;								// carte de rendu : tuiles vides -> 0
+static const u16 *carte_r;						// carte de rendu (PLAINE.BIN) : tuile de rendu (tuile, rangee), 0 = vide
 static u32 lignes_arbre[PL_NTUILES][2];			// [tuile][groupe] : bit ly = cette ligne a un pixel d'arbre
 static s16 bandes_y0[16], nb_bandes;			// bandes du fond (lignes de meme decalage), y0 et fin (H)
 static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque bande (version 0, groupe 0)
@@ -148,6 +149,7 @@ static bool charger(const char *nom)
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
 	pal = (const u16 *)(dat + offs[PL_PAL]);
+	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
 	u32 code = (u32)(dat + offs[PL_CODE]);
 	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
@@ -165,22 +167,17 @@ static bool meme_bande(s16 a, s16 b)
 static bool preparer()
 {
 	recs = (u8 *)Malloc((s32)PL_NTUILES * 25 * REC);
-	carte_r = (u8 *)Malloc((s32)PL_CARTE_COLS * RANGEES);
 	fond0 = (u8 *)Malloc((s32)H * FOND0_LIGNE);
-	if (!recs || !carte_r || !fond0)
+	if (!recs || !fond0)
 		return false;
-	static u8 vide[PL_NTUILES];
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{
 		tuile_recs[t] = (u32)(recs + (s32)t * 25 * REC);
-		vide[t] = 1;
 		lignes_arbre[t][0] = lignes_arbre[t][1] = 0;
 		for (s16 ly = 0; ly < 25; ly++)
 		{
 			s32 i = ((s32)t * 25 + ly) * 2;
 			u8 t0 = ttypes[i], t1 = ttypes[i + 1];
-			if (t0 || t1)
-				vide[t] = 0;
 			if (t0)
 				lignes_arbre[t][0] |= 1UL << ly;
 			if (t1)
@@ -194,8 +191,6 @@ static bool preparer()
 				d[k] = tdata[i * 3 + k];
 		}
 	}
-	for (s32 i = 0; i < (s32)PL_CARTE_COLS * RANGEES; i++)
-		carte_r[i] = vide[carte[i]] ? 0 : carte[i];
 	nb_bandes = 0;
 	for (s16 y = 0; y < H; y++)
 	{
@@ -323,7 +318,7 @@ static void preparer_plans(s16 w0)
 		s16 vides = 0;
 		for (s16 w = w0; w < w0 + NG; )
 		{
-			u8 t = carte_r[(s32)(w >> 1) * RANGEES + rg];
+			u16 t = carte_r[(s32)(w >> 1) * RANGEES + rg];
 			s16 n = (w & 1) ? 1 : (w + 1 < w0 + NG ? 2 : 1);	// groupes de cette tuile dans la fenetre
 			if (t == 0)
 				vides += n;

@@ -14,13 +14,16 @@ Format de PLAINE.BIN (gros-boutiste), offsets en tete (mots longs) : voir plaine
 - FOND : [ligne 200][version v 16][groupe j 40][4 plans] : pixels (16 j + v + k) mod 320.
 - PHASES : [ligne 200] (num, P, den) mots.
 - CARTE : [colonne 768][rangee 7] octets (numero de tuile).
-- TTYPES : [tuile][ligne 25][groupe 2] octets : 0 vide, 1 melange, 2 plein, 3 fige (melange d'au
+- CARTER : [colonne 768][rangee 7] mots : tuile de rendu (couple tuile, rangee ; 0 = vide).
+- TTYPES : [tuile de rendu][ligne 25][groupe 2] octets : 0 vide, 1 melange, 2 plein, 3 fige (melange d'au
   plus SEUIL pixels transparents : PLAINE<SEUIL>.BIN).
 - TDATA : [tuile][ligne 25][groupe 2] : masque (mot long, 1 = fond garde, 2 fois le mot),
   plans 0-1 (mot long), plans 2-3 (mot long) = 12 octets.
 - PAL : [ligne 200][16] mots STE.
-Usage : python tools-py/make_plaine.py [sortie [seuil]]   (defaut build/data, 0)
-        python tools-py/make_plaine.py --ref CAMERA sortie.png   (rendu de reference 320x200)
+Usage : python tools-py/make_plaine.py [sortie [seuil [remplir [Y]]]]   (defaut build/data 0 0 0 ;
+        PLAINE.BIN, PLAINE<seuil>.BIN, PLAINF<remplir>.BIN ; Y : feuillage seul a partir de la
+        ligne Y : PLAINV<remplir>.BIN (Y = 1), PLAINM<remplir>.BIN (Y = 97, montagnes))
+        python tools-py/make_plaine.py --ref CAMERA sortie.png [remplir [Y]]   (reference)
 """
 import os
 import struct
@@ -119,7 +122,7 @@ def decalage(ph, base):
     return ((base * num + p) // den) % 320
 
 
-def construire(seuil=0):
+def construire(seuil=0, remplir=0, feuilles=0):
     fond, pal_pp, carte, tuiles = charger()
     pal = palettes(fond)
     for f in range(1, 8):
@@ -138,30 +141,94 @@ def construire(seuil=0):
                 fd += struct.pack(">4H", *plans(px))
     ph = phases_lignes()
     phd = b"".join(struct.pack(">3H", *p) for p in ph)
-    # tuiles
-    n = len(tuiles) // 300
-    tt, td = bytearray(), bytearray()
-    for k in range(n):
-        ti = tile_indices(tuiles, k)
+    # tuiles de rendu : une par couple (tuile, rangee) utilise ; 0 = vide
+    paires, carte_r, rendus, tt, td = tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles)
+    n = len(paires)
+    pald = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal[y]]) for y in range(H))
+    code, ctab = tuiles_compilees(tt, td, n)
+    carted = struct.pack(f">{len(carte_r)}H", *carte_r)
+    blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
+             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted)]
+    return blocs, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus)
+
+
+def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0):
+    """Tuiles de rendu : une par couple (tuile, rangee) utilise dans la carte (une tuile peut servir
+    dans plusieurs rangees, donc sur des lignes d'ecran differentes) ; indice 0 = vide.
+    remplir : dans un groupe d'au plus `remplir` pixels transparents, les trous prennent la couleur
+    du fond la plus frequente sur cette ligne de l'ecran (idee du proprietaire) : le groupe devient
+    plein, donc gratuit. Sinon, comme avant : vide, melange, plein, fige (seuil, trous isoles).
+    Retour : paires, carte de rendu (mots), rendus [paire] -> 25 x 32 couleurs $0RGB (-1 :
+    transparent), types, donnees.
+    feuilles (ligne Y, 0 = non) : a partir de la ligne Y, ne remplir que les trous du feuillage
+    (pixels d'arbre les plus proches a gauche et a droite sur la ligne de la tuile : des verts,
+    couleurs 1-4 du premier plan) ; les bords de tronc et de branche (bruns, 5-7) y restent composes
+    (artefacts visibles une fois remplis ou figes, surtout devant les montagnes)."""
+    n0 = len(tuiles) // 300
+    brutes = [tile_indices(tuiles, k) for k in range(n0)]
+    vides = {k for k in range(n0) if not brutes[k].any()}
+    paires = [(0, 0)] + sorted({(t, i % RANGEES) for i, t in enumerate(carte) if t not in vides})
+    num = {pr: i for i, pr in enumerate(paires)}
+    carte_r = [0 if t in vides else num[(t, i % RANGEES)] for i, t in enumerate(carte)]
+    assert len(paires) < 65536
+    # couleur du fond la plus frequente de chaque ligne, et sa place dans la palette de la ligne
+    dom = []
+    for y in range(AP_H):
+        c, k = np.unique(fond[y], return_counts=True)
+        c = int(c[k.argmax()])
+        dom.append((c, [i for i in range(1, 9) if pal[y, i] == c][0]))
+    tt, td, rendus = bytearray(), bytearray(), []
+    for p, (t, r) in enumerate(paires):
+        ti = brutes[t] if p else np.zeros((25, 32), np.uint8)
         isoles = trous_isoles(ti)
+        verts = trous_feuillage(ti)
+        rendu = np.full((25, 32), -1, np.int32)
         for ly in range(25):
+            y = r * 25 + ly
             for g in range(2):
                 f = ti[ly, 16 * g:16 * g + 16].astype(np.uint16)
                 op = int((f != 0).sum())
+                idx = np.where(f != 0, f + 8, 0)
+                # feuilles : devant les montagnes (lignes >= MONTAGNES : fond contraste), seulement
+                # le feuillage ; dans le ciel (fond presque uni), tous les trous
+                if 0 < op < 16 and 16 - op <= remplir and \
+                        (not feuilles or y < feuilles or 16 - op <= BORD_FIN
+                         or verts[ly, 16 * g:16 * g + 16][f == 0].all()):
+                    idx = np.where(f != 0, f + 8, dom[y][1])  # trous remplis : groupe plein
+                    op = 16
                 # 3 = fige : melange avec au plus `seuil` pixels transparents, tous isoles
-                # horizontalement (trame du feuillage), compose seulement a son entree dans la fenetre (ses trous gardent le
-                # fond de ce moment). Les bords de tronc (trous contigus) restent composes : figes,
-                # ils se voyaient (bandes de ciel qui avancent avec le tronc).
+                # horizontalement (trame du feuillage), compose seulement a son entree dans la
+                # fenetre (ses trous gardent le fond de ce moment). Les bords de tronc (trous
+                # contigus) restent composes : figes, ils se voyaient.
                 fige = 16 - op <= seuil and isoles[ly, 16 * g:16 * g + 16][f == 0].all()
                 tt.append(0 if op == 0 else 2 if op == 16 else 3 if fige else 1)
-                m = plans((f == 0) * 15)[0]  # 1 = transparent
-                p = plans(np.where(f != 0, f + 8, 0))
-                td += struct.pack(">HHHHHH", m, m, p[0], p[1], p[2], p[3])
-    pald = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal[y]]) for y in range(H))
-    code, ctab = tuiles_compilees(tt, td, n)
-    blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
-             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab)]
-    return blocs, (fond, pal_pp, carte, tuiles, pal)
+                m = plans((idx == 0) * 15)[0]  # 1 = transparent
+                pl = plans(idx)
+                td += struct.pack(">HHHHHH", m, m, pl[0], pl[1], pl[2], pl[3])
+                for x in range(16):
+                    i = int(idx[x])
+                    rendu[ly, 16 * g + x] = -1 if i == 0 else int(pal[y, i])
+        rendus.append(rendu)
+    print(f"tuiles de rendu : {len(paires)} (tuile, rangee)")
+    return paires, carte_r, rendus, tt, td
+
+
+BORD_FIN = int(os.environ.get("BORD_FIN", 0))  # essai : bords de tronc remplis s'ils ont au plus n trous
+
+
+def trous_feuillage(ti):
+    """[25][32] : pixel transparent dont les pixels d'arbre les plus proches a gauche et a droite
+    (meme ligne de la tuile) sont des verts du feuillage (1-4) ; aucun pixel d'arbre d'un cote : non."""
+    res = np.zeros((25, 32), bool)
+    for ly in range(25):
+        row = ti[ly]
+        for x in range(32):
+            if row[x]:
+                continue
+            g = next((row[i] for i in range(x - 1, -1, -1) if row[i]), 0)
+            d = next((row[i] for i in range(x + 1, 32) if row[i]), 0)
+            res[ly, x] = 1 <= g <= 4 and 1 <= d <= 4
+    return res
 
 
 def trous_isoles(ti):
@@ -230,15 +297,23 @@ def tuiles_compilees(tt, td, n):
     return bytes(code), struct.pack(f">{len(tab)}L", *tab)
 
 
-def ecrire(sortie, seuil=0):
-    blocs, _ = construire(seuil)
+def nom_fichier(seuil, remplir, feuilles=0):
+    if feuilles:
+        # feuillage rempli a partir de la ligne `feuilles` (tout au-dessus) ; trous isoles figes
+        return f"PLAINV{remplir}.BIN" if feuilles == 1 else f"PLAINM{remplir}.BIN"
+    return "PLAINE.BIN" if not seuil and not remplir else f"PLAINE{seuil}.BIN" if not remplir \
+        else f"PLAINF{remplir}.BIN"
+
+
+def ecrire(sortie, seuil=0, remplir=0, feuilles=0):
+    blocs, _ = construire(seuil, remplir, feuilles)
     os.makedirs(sortie, exist_ok=True)
     tete = 4 * len(blocs)
     off, offs = tete, []
     for _, d in blocs:
         offs.append(off)
         off += (len(d) + 3) & ~3
-    nom = "PLAINE.BIN" if seuil == 0 else f"PLAINE{seuil}.BIN"
+    nom = nom_fichier(seuil, remplir, feuilles)
     with open(os.path.join(sortie, nom), "wb") as f:
         f.write(struct.pack(f">{len(blocs)}L", *offs))
         for _, d in blocs:
@@ -254,10 +329,11 @@ def ecrire(sortie, seuil=0):
     print(f"{nom} : {off} octets")
 
 
-def reference(camera, png):
-    """Rendu attendu de l'ecran STE (lignes 0-199) a la camera donnee (base = camera / 2)."""
+def reference(camera, png, remplir=0, feuilles=0):
+    """Rendu attendu de l'ecran STE (lignes 0-199) a la camera donnee (base = camera / 2) ; remplir :
+    trous remplis comme dans PLAINF<remplir>.BIN (les trous figes, eux, montrent le vrai fond)."""
     from PIL import Image
-    _, (fond, pal_pp, carte, tuiles, pal) = construire()
+    _, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus) = construire(0, remplir, feuilles)
     base = camera // 2
     ph = phases_lignes()
     img = np.zeros((H, W), np.int32)
@@ -270,12 +346,9 @@ def reference(camera, png):
             r, ly = divmod(y, 25)
             for x in range(W):
                 m = (camera + x + 3) % larg
-                t = carte[(m // 32) * RANGEES + r]
-                if t not in cache:
-                    cache[t] = tile_indices(tuiles, t)
-                f = cache[t][ly, m % 32]
-                if f:
-                    img[y, x] = pal_pp[f]
+                c = rendus[carte_r[(m // 32) * RANGEES + r]][ly, m % 32]
+                if c >= 0:
+                    img[y, x] = c
     rgb = np.stack([(img >> 8) & 15, (img >> 4) & 15, img & 15], -1).astype(np.uint8) * 17
     Image.fromarray(rgb).save(png)
     print(png)
@@ -283,6 +356,8 @@ def reference(camera, png):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
-        reference(int(sys.argv[2], 0), sys.argv[3])
+        reference(int(sys.argv[2], 0), sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 0,
+                  int(sys.argv[5]) if len(sys.argv) > 5 else 0)
     else:
-        ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data", int(sys.argv[2]) if len(sys.argv) > 2 else 0)
+        a = sys.argv[1:] + ["build/data", "0", "0", "0"][len(sys.argv) - 1:]
+        ecrire(a[0], int(a[1]), int(a[2]), int(a[3]))

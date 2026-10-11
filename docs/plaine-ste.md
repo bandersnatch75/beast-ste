@@ -219,6 +219,32 @@ plaine ; duree de chaque image en VBL, 2 = a l'heure) :
 decor seul. Les mesures BENCH sans attente sont desormais arrondies a la VBL : une liste armee ne
 se reecrit pas.)
 
+### Foret : trous remplis (2026-10-11, idee du proprietaire)
+Les groupes melanges (feuillage, bords de tronc) font le cout de la foret (576 : 1090 par image,
+~0.76 VBL ; 14720 : 2129, ~1.5 VBL). **Remplir les trous** d'un groupe d'au plus N pixels
+transparents avec la couleur du fond la plus frequente de sa ligne d'ecran : le groupe devient
+plein, donc gratuit. La couleur depend de la ligne : une tuile de rendu par couple (tuile,
+rangee) utilise (326 ; carte de rendu `CARTER` en mots). Exact par rapport au rendu de reference
+rempli de meme (`make_plaine.py --ref CAMERA png N Y`). La couleur n'est juste qu'environ 55-60 %
+du temps : liseres de couleur fixe.
+- Feuillage et troncs distingues par la couleur : un trou est "du feuillage" si les pixels
+  d'arbre les plus proches a gauche et a droite sont verts (couleurs 1-4 du premier plan ; troncs
+  et branches : 5-7, bruns et gris).
+- Juge par le proprietaire : feuillage rempli sans artefact visible ; bords de tronc remplis ou
+  figes visibles, surtout devant les montagnes (fond contraste). **Retenu : PLAINM8.BIN**
+  (defaut) : trous remplis (groupes d'au plus 8 trous) dans le ciel (lignes 0-96) ; devant les
+  montagnes, feuillage seul ; trous isoles figes (seuil 6) ; bords de tronc composes.
+
+| donnees (duree a l'ecran, PLAINEQ*/G*/H*/N8, toute la plaine) | a l'heure (2 VBL) |
+|---|---|
+| PLAINE6 (trous isoles figes) | 87 % |
+| PLAINV8 (feuillage rempli, troncs exacts) | 89 % |
+| **PLAINM8** (ciel : tout rempli ; montagnes : feuillage seul) | **90.5 %** |
+| PLAINM8 + bords de tronc d'au plus 3 trous remplis (essai, `BORD_FIN=3`) | 92 % |
+| PLAINF6 / PLAINF8 (tout rempli) | 93 % / 96 % |
+Le cout restant est dans les bords de tronc devant les montagnes. Decor seul : le heros, le mur,
+les ennemis et le son restent a loger.
+
 ### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
 sans arbre pourraient montrer directement le fond (une copie de la version 0, 320 octets par

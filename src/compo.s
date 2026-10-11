@@ -87,7 +87,7 @@ _code_fin_ligne:
 	rts
 
 ; --------------------------------------------------------------
-; void composer_bord(u8 *dst, const u8 *carte, const u32 *tuiles, long groupe, const compo_t *cfg,
+; void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg,
 ;                    long k8)
 ;   colonne (groupe w du monde) qui vient d'entrer dans la fenetre de ce ruban : groupes pleins
 ;   (arbre) et figes (fond masque + arbre, une fois pour toutes) ; dst = ruban + 8 w, carte = carte
@@ -115,8 +115,7 @@ _composer_bord:
 	moveq	#TUILE_H-1,d3			; lignes restantes de la rangee
 	moveq	#7-1,d6				; rangees
 .rang:
-	moveq	#0,d0
-	move.b	(a2)+,d0
+	move.w	(a2)+,d0			; tuile de rendu (0 = vide)
 	beq.s	.rvide
 	add.w	d0,d0
 	add.w	d0,d0

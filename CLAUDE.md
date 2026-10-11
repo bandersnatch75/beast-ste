@@ -30,7 +30,11 @@ ce qui etait impossible avec le Videl du Falcon.
   (`~/Projets/beast-falcon/tools/venv/bin/python`) : `tools-py/couleurs_plaine.py` (couleurs par
   bande), `tools-py/groupes_plaine.py` (groupes vides/melanges/pleins sur la carte ; `PAR_LIGNE=1`,
   `HYBRIDE=1` : variantes), `tools-py/trous_plaine.py` (cout selon le seuil des trous figes).
-- Prototype de la plaine (`docs/plaine-ste.md`) : `PLAINE.PRG` (fleches, Echap) ; variantes dans
+- Prototype de la plaine (`docs/plaine-ste.md`) : `PLAINE.PRG` (fleches, Echap ; donnees `PLAINM8.BIN`,
+  trous remplis ; `PLAINE.BIN` = rendu exact, utilise par les variantes de verification) ;
+  donnees : `make_plaine.py sortie seuil remplir Y` -> `PLAINE<seuil>`, `PLAINF<n>` (tout rempli),
+  `PLAINV<n>` / `PLAINM<n>` (feuillage seul a partir de la ligne 1 / 97) ; variantes de jeu
+  `PLAINER6/8`, `PLAINEV8/12`, `PLAINEM8`, mesures `PLAINEG6/8`, `PLAINEH8/12`, `PLAINEN8` ; variantes dans
   `src/var/` (un `.cpp` qui fixe les `-D` puis inclut `plaine.cpp`, liste `PLAINE_VAR` du
   Makefile) : `PLAINET` (marche a droite), `PLAINEB1/2/3` (mesure : plaine 3136, foret 576, pire
   14720, `scripts/bench.sh`), `PLAINE4`/`PLAINE6` (trous figes de 4 / 6 px :

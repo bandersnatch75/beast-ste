@@ -48,8 +48,8 @@ IMAGES := ./images
 PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
 # prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
 PLAINE_VAR := PLAINET PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5 PLAINEF6 \
-	PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 PLAINED3 PLAINET0 PLAINET6 PLAINEQ0 PLAINEQ6 PLAINETF
-PROGS := $(HD)/BEAST.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN
+	PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 PLAINED3 PLAINET0 PLAINET6 PLAINEQ0 PLAINEQ6 PLAINETF PLAINER6 PLAINER8 PLAINEG6 PLAINEG8 PLAINEFR PLAINEV8 PLAINEV12 PLAINEH8 PLAINEH12 PLAINEM8 PLAINEN8
+PROGS := $(HD)/BEAST.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN
 
 all: $(PROGS)
 .PHONY: all
@@ -77,7 +77,19 @@ build/data/PLAINE.BIN build/data/plaine.h: tools-py/make_plaine.py
 
 # trous figes de n pixels au plus (docs/plaine-ste.md)
 build/data/PLAINE%.BIN: tools-py/make_plaine.py
-	$(PY) tools-py/make_plaine.py build/data $*
+	$(PY) tools-py/make_plaine.py build/data $* 0
+
+# trous remplis (couleur du fond la plus frequente de la ligne) dans les groupes d'au plus n trous
+build/data/PLAINF%.BIN: tools-py/make_plaine.py
+	$(PY) tools-py/make_plaine.py build/data 0 $*
+
+# idem, seulement dans le feuillage (bords de tronc composes ; trous isoles figes, seuil 6)
+build/data/PLAINV%.BIN: tools-py/make_plaine.py
+	$(PY) tools-py/make_plaine.py build/data 6 $* 1
+
+# idem, mais dans le ciel (lignes 0-96) tous les trous ; feuillage seul devant les montagnes
+build/data/PLAINM%.BIN: tools-py/make_plaine.py
+	$(PY) tools-py/make_plaine.py build/data 6 $* 97
 
 $(HD)/%.BIN: build/data/%.BIN
 	cp $< $@

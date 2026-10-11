@@ -2,4 +2,5 @@
 #define FIGE 37
 #define AUTOTEST 1
 #define CAMERA 3136
+#define FICHIER "PLAINE.BIN"	// rendu exact (comparaisons au rendu de reference)
 #include "../plaine.cpp"
