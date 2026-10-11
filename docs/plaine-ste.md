@@ -245,6 +245,34 @@ du temps : liseres de couleur fixe.
 Le cout restant est dans les bords de tronc devant les montagnes. Decor seul : le heros, le mur,
 les ennemis et le son restent a loger.
 
+### Mur et heros (2026-10-11)
+- **Mur** (lignes 179-199, playfield 1 de l'original, motif de 320 px, 7 couleurs dans les places
+  9-15 des lignes >= 175, 7 px par pas : `(base * 7 + 45) mod 320`) : meme technique que les
+  arbres, un **ruban du mur** par tampon qui defile en materiel avec lui ; ses 10 tuiles (colonnes
+  de 32 px du motif) sont compilees comme les arbres, l'herbe est composee dans ses trous ; mode
+  de ligne M dans la liste d'affichage. Exact (pas de trou rempli ni fige).
+- **Heros** (32 x 52, x 140, y 122 : comme beast-falcon) : 16 versions decalees de chaque image
+  (debout, course 1-6, et retournees), masque + 4 plans ; dessine en dernier dans le ruban (lignes
+  en mode A) ou dans une **copie du fond propre au tampon** (`fond0b`, lignes en mode B : le fond
+  original est partage) ; efface a la prochaine image de ce tampon (lignes B : recopie depuis
+  fond0 ; lignes A : recomposees, et la passe du bord reecrit les groupes pleins et figes de ses
+  colonnes, rangees 4-6 seulement). Logique comme beast-falcon (images de course toutes les 5
+  ticks), **sans le demi-tour anime** pour l'instant.
+- Couleurs du heros : ses lignes (montagnes + arbres) ont deja 15 couleurs ; chaque couleur du
+  heros prend la plus proche de la palette de sa ligne (`heros_couleurs`) : silhouette juste,
+  teintes plus olive, ni le rouge (a00) ni le bleu (348). **A ameliorer** (palette commune
+  heros/montagnes/arbres sur ses lignes).
+- Verifie : images figees et marches (F1-F5, avec l'image d'animation attendue du heros) et
+  captures pendant la marche (`verif_marche.py` essaie les 14 images du heros) : identiques.
+- Couts : heros ~0.23 VBL par image (dessin 0.13, effacement 0.05, preparation 0.03 ; mesure
+  `BENCH_PARTIE=7` : 20 dessins de plus par image). Images a l'heure (PLAINEN8, toute la plaine) :
+
+| | a l'heure | 3 VBL | 4 VBL | 5 VBL |
+|---|---|---|---|---|
+| decor seul | 90.5 % | | | |
+| + mur | 85 % | | | |
+| + heros | **74.5 %** | 16 % | 9 % | 1 % |
+
 ### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
 sans arbre pourraient montrer directement le fond (une copie de la version 0, 320 octets par

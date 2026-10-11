@@ -88,7 +88,7 @@ _code_fin_ligne:
 
 ; --------------------------------------------------------------
 ; void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg,
-;                    long k8)
+;                    long k8, long rangees, long rang0)
 ;   colonne (groupe w du monde) qui vient d'entrer dans la fenetre de ce ruban : groupes pleins
 ;   (arbre) et figes (fond masque + arbre, une fois pour toutes) ; dst = ruban + 8 w, carte = carte
 ;   de rendu + (w >> 1) * 7, groupe = w & 1, k8 = 8 (w - w0) : la colonne dans les sources des
@@ -113,7 +113,18 @@ _composer_bord:
 	move.l	4(a6),a0
 	add.l	d1,a0				; a0 = fond de la ligne, a cette colonne
 	moveq	#TUILE_H-1,d3			; lignes restantes de la rangee
-	moveq	#7-1,d6				; rangees
+	move.l	ARGS+24(sp),d6			; rangees (arbres : 7 ; mur : 1)
+	subq.w	#1,d6
+	move.l	ARGS+28(sp),d0			; premiere rangee (heros : seulement ses lignes)
+	beq.s	.r0
+	add.w	d0,d0				; carte : mots
+	add.w	d0,a2
+	move.l	ARGS+28(sp),d0
+	mulu	#TUILE_H,d0
+	subq.w	#1,d0
+.saute:	bsr.s	.suivante			; lignes sautees (destination, fond, bandes)
+	dbra	d0,.saute
+.r0:
 .rang:
 	move.w	(a2)+,d0			; tuile de rendu (0 = vide)
 	beq.s	.rvide
@@ -160,3 +171,48 @@ _composer_bord:
 	add.l	d1,a0
 .sret:	rts
 
+
+; --------------------------------------------------------------
+; void dessiner_heros(const u32 *lignes, long n) : n lignes, chacune (destination, source) ;
+;   source = 3 groupes de (masque, plans 0-3) (make_plaine.py, HEROS), masque 1 = fond garde
+; --------------------------------------------------------------
+	.globl	_dessiner_heros
+_dessiner_heros:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a2
+	move.l	ARGS+4(sp),d7
+	subq.w	#1,d7
+.dl:	move.l	(a2)+,a1
+	move.l	(a2)+,a0
+	.rept	3
+	move.w	(a0)+,d1
+	.rept	4
+	move.w	(a1),d0
+	and.w	d1,d0
+	or.w	(a0)+,d0
+	move.w	d0,(a1)+
+	.endr
+	.endr
+	dbra	d7,.dl
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void effacer_heros(u8 * const *dst, long n, long delta) : remet 3 groupes (24 octets) a chacune des
+;   n adresses, depuis l'adresse + delta (fond0 : l'original de la copie du tampon)
+; --------------------------------------------------------------
+	.globl	_effacer_heros
+_effacer_heros:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a2
+	move.l	ARGS+4(sp),d7
+	move.l	ARGS+8(sp),d6
+	subq.w	#1,d7
+	bmi.s	.fin
+.el:	move.l	(a2)+,a1
+	lea	(a1,d6.l),a0
+	movem.l	(a0),d0-d5
+	movem.l	d0-d5,(a1)
+	dbra	d7,.el
+.fin:	movem.l	(sp)+,d2-d7/a2-a6
+	rts

@@ -23,7 +23,7 @@ Format de PLAINE.BIN (gros-boutiste), offsets en tete (mots longs) : voir plaine
 Usage : python tools-py/make_plaine.py [sortie [seuil [remplir [Y]]]]   (defaut build/data 0 0 0 ;
         PLAINE.BIN, PLAINE<seuil>.BIN, PLAINF<remplir>.BIN ; Y : feuillage seul a partir de la
         ligne Y : PLAINV<remplir>.BIN (Y = 1), PLAINM<remplir>.BIN (Y = 97, montagnes))
-        python tools-py/make_plaine.py --ref CAMERA sortie.png [remplir [Y]]   (reference)
+        python tools-py/make_plaine.py --ref CAMERA sortie.png [remplir [Y [image du heros]]]
 """
 import os
 import struct
@@ -79,6 +79,18 @@ def charger():
     return fond, pal_pp, carte, tuiles
 
 
+MUR_Y, MUR_H = 179, 21  # mur et barriere (playfield 1 de l'original), motif de 320 px
+MUR_VITESSE = (7, 1)    # px par pas de la base (comme les bandes : phase(7, 1))
+
+
+def charger_mur():
+    """Mur : indices 0-7 du playfield 1 (0 = transparent) [21][320] et ses couleurs [21][8]."""
+    mem = open(os.path.join(ETAT, "chip.bin"), "rb").read()
+    pals = line_palettes(mem, 0x1EE66)
+    pf1 = planar_to_indices(mem[0x5BAC0:], 672, 200, 3, plane_stride=0x41A0, row_stride=84)
+    return pf1[MUR_Y:MUR_Y + MUR_H, :320], [pals[MUR_Y + y][:8] for y in range(MUR_H)]
+
+
 ZONES = [(0, 97), (97, 170), (170, 175), (175, 200)]  # ciel, montagnes, herbe haute, herbe basse
 
 
@@ -127,6 +139,10 @@ def construire(seuil=0, remplir=0, feuilles=0):
     pal = palettes(fond)
     for f in range(1, 8):
         pal[:AP_H, 8 + f] = pal_pp[f]
+    mur, mur_pal = charger_mur()
+    for y in range(AP_H, H):                     # places 9-15 : couleurs du mur (pas d'arbres ici)
+        for f in range(1, 8):
+            pal[y, 8 + f] = mur_pal[max(y - MUR_Y, 0)][f]
     # index de chaque pixel du fond (dans la palette de sa ligne)
     fidx = np.zeros((H, W), np.uint8)
     for y in range(H):
@@ -142,24 +158,71 @@ def construire(seuil=0, remplir=0, feuilles=0):
     ph = phases_lignes()
     phd = b"".join(struct.pack(">3H", *p) for p in ph)
     # tuiles de rendu : une par couple (tuile, rangee) utilise ; 0 = vide
-    paires, carte_r, rendus, tt, td = tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles)
+    paires, carte_r, rendus, tt, td = tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles, mur)
     n = len(paires)
     pald = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal[y]]) for y in range(H))
     code, ctab = tuiles_compilees(tt, td, n)
     carted = struct.pack(f">{len(carte_r)}H", *carte_r)
     blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
-             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted)]
+             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted),
+             ("HEROS", heros_donnees(pal))]
     return blocs, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus)
 
 
-def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0):
+HEROS_X, HEROS_Y, HEROS_H = 140, 122, 52     # comme beast-falcon (x ecran 140 = 124 + 16 de centrage)
+HEROS_PAL = [0x000, 0x767, 0x777, 0x545, 0x434, 0x323, 0xA00, 0x656,
+             0xDDD, 0xBBB, 0x999, 0x888, 0x348, 0x000, 0x000, 0x000]
+HEROS_IMAGES = 7                              # 0 debout, 1-6 course ; puis les memes retournees (gauche)
+
+
+def heros_images():
+    """Images du heros (0-6, puis 0-6 retournees) : [14][52][32] indices 0-15 (0 = transparent)."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import heros as h
+    hmem = bytes(0x20000) + open(os.path.join(JEU, "385f0.bin"), "rb").read()
+    im = [h.frame16(hmem, 0x20004 + i * 2 * h.FRAME) for i in range(HEROS_IMAGES)]
+    return im + [np.fliplr(f) for f in im]
+
+
+def heros_couleurs(pal):
+    """Couleur de chaque indice du heros, ligne par ligne : la plus proche de la palette de la ligne
+    (pas de place libre dans les lignes du heros : montagnes + arbres). [52][16] index de palette."""
+    def d(a, b):
+        return sum((((a >> s) & 15) - ((b >> s) & 15)) ** 2 for s in (0, 4, 8))
+    res = []
+    for ly in range(HEROS_H):
+        y = HEROS_Y + ly
+        res.append([min(range(16), key=lambda k: d(int(pal[y, k]), c)) for c in HEROS_PAL])
+    return res
+
+
+def heros_donnees(pal):
+    """HEROS : [image 14][decalage 16][ligne 52][groupe 3] : masque (1 = fond garde), plans 0-3
+    (5 mots) : l'image placee a s px du debut de 3 groupes."""
+    im, coul = heros_images(), heros_couleurs(pal)
+    d = bytearray()
+    for f in im:
+        for sft in range(16):
+            for ly in range(HEROS_H):
+                large = np.zeros(48, np.int32)
+                trans = np.ones(48, bool)
+                large[sft:sft + 32] = [coul[ly][i] if i else 0 for i in f[ly]]
+                trans[sft:sft + 32] = f[ly] == 0
+                for g in range(3):
+                    m = plans(trans[16 * g:16 * g + 16] * 15)[0]
+                    d += struct.pack(">5H", m, *plans(large[16 * g:16 * g + 16]))
+    return bytes(d)
+
+
+def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0, mur=None):
     """Tuiles de rendu : une par couple (tuile, rangee) utilise dans la carte (une tuile peut servir
     dans plusieurs rangees, donc sur des lignes d'ecran differentes) ; indice 0 = vide.
     remplir : dans un groupe d'au plus `remplir` pixels transparents, les trous prennent la couleur
     du fond la plus frequente sur cette ligne de l'ecran (idee du proprietaire) : le groupe devient
     plein, donc gratuit. Sinon, comme avant : vide, melange, plein, fige (seuil, trous isoles).
     Retour : paires, carte de rendu (mots), rendus [paire] -> 25 x 32 couleurs $0RGB (-1 :
-    transparent), types, donnees.
+    transparent), types, donnees. Puis les 10 tuiles du mur (colonnes de 32 px du motif, lignes
+    179-199 ; "rangee" "mur", lignes 21-24 vides), composees comme les arbres (ruban du mur).
     feuilles (ligne Y, 0 = non) : a partir de la ligne Y, ne remplir que les trous du feuillage
     (pixels d'arbre les plus proches a gauche et a droite sur la ligne de la tuile : des verts,
     couleurs 1-4 du premier plan) ; les bords de tronc et de branche (bruns, 5-7) y restent composes
@@ -169,6 +232,7 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0):
     vides = {k for k in range(n0) if not brutes[k].any()}
     paires = [(0, 0)] + sorted({(t, i % RANGEES) for i, t in enumerate(carte) if t not in vides})
     num = {pr: i for i, pr in enumerate(paires)}
+    paires += [(c, "mur") for c in range(10)]
     carte_r = [0 if t in vides else num[(t, i % RANGEES)] for i, t in enumerate(carte)]
     assert len(paires) < 65536
     # couleur du fond la plus frequente de chaque ligne, et sa place dans la palette de la ligne
@@ -179,6 +243,24 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0):
         dom.append((c, [i for i in range(1, 9) if pal[y, i] == c][0]))
     tt, td, rendus = bytearray(), bytearray(), []
     for p, (t, r) in enumerate(paires):
+        if r == "mur":                          # tuile du mur : composee exactement
+            ti = np.zeros((25, 32), np.uint8)
+            ti[:MUR_H] = mur[:, 32 * t:32 * t + 32]
+            rendu = np.full((25, 32), -1, np.int32)
+            for ly in range(25):
+                y = MUR_Y + min(ly, MUR_H - 1)
+                for g in range(2):
+                    f = ti[ly, 16 * g:16 * g + 16].astype(np.uint16)
+                    op = int((f != 0).sum())
+                    idx = np.where(f != 0, f + 8, 0)
+                    tt.append(0 if op == 0 else 2 if op == 16 else 1)
+                    m = plans((idx == 0) * 15)[0]
+                    pl = plans(idx)
+                    td += struct.pack(">HHHHHH", m, m, pl[0], pl[1], pl[2], pl[3])
+                    for x in range(16):
+                        rendu[ly, 16 * g + x] = -1 if not idx[x] else int(pal[y, int(idx[x])])
+            rendus.append(rendu)
+            continue
         ti = brutes[t] if p else np.zeros((25, 32), np.uint8)
         isoles = trous_isoles(ti)
         verts = trous_feuillage(ti)
@@ -209,7 +291,7 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0):
                     i = int(idx[x])
                     rendu[ly, 16 * g + x] = -1 if i == 0 else int(pal[y, i])
         rendus.append(rendu)
-    print(f"tuiles de rendu : {len(paires)} (tuile, rangee)")
+    print(f"tuiles de rendu : {len(paires) - 10} (tuile, rangee) + 10 du mur")
     return paires, carte_r, rendus, tt, td
 
 
@@ -325,11 +407,17 @@ def ecrire(sortie, seuil=0, remplir=0, feuilles=0):
         f.write(f"#define PL_NBLOCS {len(blocs)}\n#define PL_TAILLE {off}\n")
         f.write(f"#define PL_CARTE_COLS {len(blocs[2][1]) // RANGEES}\n")
         f.write(f"#define PL_NTUILES {len(blocs[3][1]) // 50}\n")
+        f.write(f"#define PL_MUR0 {len(blocs[3][1]) // 50 - 10}  // 10 tuiles du mur (colonnes du motif)\n")
+        f.write(f"#define PL_MUR_Y {MUR_Y}\n#define PL_MUR_H {MUR_H}\n")
+        num, pm, den = phase(*MUR_VITESSE)
+        f.write(f"#define PL_HEROS_X {HEROS_X}\n#define PL_HEROS_Y {HEROS_Y}\n#define PL_HEROS_H {HEROS_H}\n")
+        f.write(f"#define PL_HEROS_IMAGES {HEROS_IMAGES}  // puis les memes retournees\n")
+        f.write(f"#define PL_MUR_NUM {num}\n#define PL_MUR_P {pm}  // decalage du mur = (base * NUM + P) mod 320\n")
         f.write(f"#define PL_BASE_DEPART 0x{BASE_CHARGEMENT:x}\n")
     print(f"{nom} : {off} octets")
 
 
-def reference(camera, png, remplir=0, feuilles=0):
+def reference(camera, png, remplir=0, feuilles=0, heros=None):
     """Rendu attendu de l'ecran STE (lignes 0-199) a la camera donnee (base = camera / 2) ; remplir :
     trous remplis comme dans PLAINF<remplir>.BIN (les trous figes, eux, montrent le vrai fond)."""
     from PIL import Image
@@ -349,6 +437,20 @@ def reference(camera, png, remplir=0, feuilles=0):
                 c = rendus[carte_r[(m // 32) * RANGEES + r]][ly, m % 32]
                 if c >= 0:
                     img[y, x] = c
+        if MUR_Y <= y < MUR_Y + MUR_H:
+            num, pm, den = phase(*MUR_VITESSE)
+            om = (base * num + pm) // den % 320
+            for x in range(W):
+                m = (om + x - 16) % 320
+                c = rendus[len(rendus) - 10 + m // 32][y - MUR_Y, m % 32]
+                if c >= 0:
+                    img[y, x] = c
+    if heros is not None:                       # heros (image `heros`), devant les arbres
+        f, coul = heros_images()[heros], heros_couleurs(pal)
+        for ly in range(HEROS_H):
+            for x in range(32):
+                if f[ly, x]:
+                    img[HEROS_Y + ly, HEROS_X + x] = int(pal[HEROS_Y + ly, coul[ly][f[ly, x]]])
     rgb = np.stack([(img >> 8) & 15, (img >> 4) & 15, img & 15], -1).astype(np.uint8) * 17
     Image.fromarray(rgb).save(png)
     print(png)
@@ -357,7 +459,8 @@ def reference(camera, png, remplir=0, feuilles=0):
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
         reference(int(sys.argv[2], 0), sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 0,
-                  int(sys.argv[5]) if len(sys.argv) > 5 else 0)
+                  int(sys.argv[5]) if len(sys.argv) > 5 else 0,
+                  int(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] != "-" else None)
     else:
         a = sys.argv[1:] + ["build/data", "0", "0", "0"][len(sys.argv) - 1:]
         ecrire(a[0], int(a[1]), int(a[2]), int(a[3]))

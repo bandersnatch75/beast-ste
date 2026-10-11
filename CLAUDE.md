@@ -47,10 +47,13 @@ ce qui etait impossible avec le Videl du Falcon.
   chaque image (`liste_hist` ; 2 VBL = a l'heure). Triple tampon (`NB_TAMPONS`, `liste_attente`).
   `tools-py/verif_marche.py capture.png cam_min cam_max` : capture prise pendant la marche
   (`PLAINET`) comparee au rendu de reference de sa camera.
+  Contenu : fond, arbres, mur (ruban du mur), heros (fleches : marche, course, demi-tour
+  immediat). `make_plaine.py --ref CAMERA png remplir Y image_heros` : reference avec le heros.
   Options : `FICHIER` (donnees), `MODE_B=0` (toutes les lignes composees), `LISTE_TEST=n`
   (essai du Timer B : la couleur n change a des lignes connues), `LISTE_DUMP` (releve des
   entrees), `BENCH_TOUR`, `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,
-  `FIGE=n`, `BENCH_PARTIE` (1 : lignes 0-174 en double, 5 : bord en double, 9 : sans composition).
+  `FIGE=n`, `BENCH_PARTIE` (1 : lignes 0-174 en double, 5 : bord en double, 7 : heros 20 fois de plus,
+  9 : sans composition).
   Piege : une variante d'essai hors de `PLAINE_VAR` n'a pas la dependance sur `plaine.cpp` :
   effacer son `.o` avant de recompiler.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
