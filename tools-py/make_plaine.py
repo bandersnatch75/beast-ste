@@ -94,6 +94,20 @@ def charger_mur():
 ZONES = [(0, 97), (97, 170), (170, 175), (175, 200)]  # ciel, montagnes, herbe haute, herbe basse
 
 
+# Palette partagee avec le heros (lignes 122-173 : il n'y avait plus de place) :
+# - montagnes (97-169) : 987 fusionne avec a98 (presque identiques) et 6 places au plus, d'ou 2 places
+#   libres pour le heros (yeux a00, pagne 348 : ce qui le distingue ; 777 prend la plus proche) ;
+# - herbe haute (170-174) : 4 couleurs, 4 places libres (777, 348, a00, ddd) ;
+# - troncs : couleurs d'origine (essais 544/433/322, 554/443/332, 543/432/321 : les troncs
+#   s'eloignaient de l'original ; avec 766/655 dans les montagnes, le heros n'en a plus besoin, seules
+#   ses ombres 434/323 prennent 442/331) ;
+# - montagnes 765 -> 766, 654 -> 655 (un cran de bleu) : partagees avec le heros (767, 656, 777).
+ZONES_MAX = {(97, 170): 6}
+FUSIONS_FOND = {(97, 170): {0x987: 0xA98, 0x765: 0x766, 0x654: 0x655}}
+HEROS_PLACES = {(97, 170): {7: 0xA00, 8: 0x348}, (170, 175): {5: 0x777, 6: 0x348, 7: 0xA00, 8: 0xDDD}}
+TRONCS = {}  # troncs d'origine (553/442/331) : le heros n'en a plus besoin (766, 655)
+
+
 def palettes(fond):
     """Palette de chaque ligne : fond dans 1-8. Par zone, les couleurs qui ne se montrent jamais
     sur les memes lignes partagent une place (ex. le degrade des montagnes) : peu de changements
@@ -108,16 +122,19 @@ def palettes(fond):
         places = []  # [(fin, [(couleur, debut)])]
         for c, (a, b) in sorted(lignes.items(), key=lambda kv: kv[1]):
             libres = [p for p in places if p[0] < a]
-            if libres and len(places) >= 8:  # partager seulement faute de place
+            if libres and len(places) >= ZONES_MAX.get((z0, z1), 8):  # partager seulement faute de place
                 p = min(libres, key=lambda p: p[0])
                 p[0] = b
                 p[1].append((c, a))
             else:
                 places.append([b, [(c, a)]])
-        assert len(places) <= 8, f"zone {z0}-{z1} : {len(places)} places"
+        assert len(places) <= ZONES_MAX.get((z0, z1), 8), f"zone {z0}-{z1} : {len(places)} places"
         for k, (_, suite) in enumerate(places):
             for y in range(z0, z1):
                 pal[y, 1 + k] = [c for c, a in suite if a <= y][-1] if suite[0][1] <= y else suite[0][0]
+        for k, c in HEROS_PLACES.get((z0, z1), {}).items():
+            assert k > len(places), f"zone {z0}-{z1} : place {k} deja prise"
+            pal[z0:z1, k] = c
     return pal
 
 
@@ -136,6 +153,12 @@ def decalage(ph, base):
 
 def construire(seuil=0, remplir=0, feuilles=0):
     fond, pal_pp, carte, tuiles = charger()
+    for (z0, z1), fus in FUSIONS_FOND.items():
+        for a, b in fus.items():
+            fond[z0:z1][fond[z0:z1] == a] = b
+    pal_pp = list(pal_pp)
+    for f, c in TRONCS.items():
+        pal_pp[f] = c
     pal = palettes(fond)
     for f in range(1, 8):
         pal[:AP_H, 8 + f] = pal_pp[f]
@@ -237,14 +260,14 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0, mur=None)
     assert len(paires) < 65536
     # couleur du fond la plus frequente de chaque ligne, et sa place dans la palette de la ligne
     dom = []
-    for y in range(AP_H):
+    for y in range(H):
         c, k = np.unique(fond[y], return_counts=True)
         c = int(c[k.argmax()])
         dom.append((c, [i for i in range(1, 9) if pal[y, i] == c][0]))
     tt, td, rendus = bytearray(), bytearray(), []
-    for p, (t, r) in enumerate(paires):
-        if r == "mur":                          # tuile du mur : composee exactement
-            ti = np.zeros((25, 32), np.uint8)
+    for p, (t, r) in enumerate(paires):  # noqa: B007
+        if r == "mur":                          # tuile du mur (trous remplis comme le feuillage :
+            ti = np.zeros((25, 32), np.uint8)   # il n'y a que de l'herbe derriere)
             ti[:MUR_H] = mur[:, 32 * t:32 * t + 32]
             rendu = np.full((25, 32), -1, np.int32)
             for ly in range(25):
@@ -253,6 +276,9 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0, mur=None)
                     f = ti[ly, 16 * g:16 * g + 16].astype(np.uint16)
                     op = int((f != 0).sum())
                     idx = np.where(f != 0, f + 8, 0)
+                    if ly < MUR_H and 0 < op < 16 and 16 - op <= remplir:
+                        idx = np.where(f != 0, f + 8, dom[y][1])
+                        op = 16
                     tt.append(0 if op == 0 else 2 if op == 16 else 1)
                     m = plans((idx == 0) * 15)[0]
                     pl = plans(idx)

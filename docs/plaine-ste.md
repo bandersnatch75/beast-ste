@@ -258,10 +258,15 @@ les ennemis et le son restent a loger.
   fond0 ; lignes A : recomposees, et la passe du bord reecrit les groupes pleins et figes de ses
   colonnes, rangees 4-6 seulement). Logique comme beast-falcon (images de course toutes les 5
   ticks), **sans le demi-tour anime** pour l'instant.
-- Couleurs du heros : ses lignes (montagnes + arbres) ont deja 15 couleurs ; chaque couleur du
-  heros prend la plus proche de la palette de sa ligne (`heros_couleurs`) : silhouette juste,
-  teintes plus olive, ni le rouge (a00) ni le bleu (348). **A ameliorer** (palette commune
-  heros/montagnes/arbres sur ses lignes).
+- **Couleurs du heros** (2026-10-11) : en marche il utilise 9 couleurs (767 717 px, 545 699, 656
+  697, 434 496, 323 403, 777 307, 348 157, ddd 63, a00 50) ; ses lignes avaient deja 15 couleurs.
+  Palette partagee (`make_plaine.py` : `ZONES_MAX`, `FUSIONS_FOND`, `HEROS_PLACES`, `TRONCS`) :
+  montagnes 987 -> a98 et 6 places au plus (2 places libres : yeux a00, pagne 348), 765 -> 766 et
+  654 -> 655 (partagees avec 767, 656, 545, 777) ; herbe haute (170-174) : 777, 348, a00, ddd.
+  Troncs : couleurs d'origine (essais 544/433/322, 554/443/332, 543/432/321 compares par le
+  proprietaire : l'original prefere ; le heros reste gris-mauve, ses ombres 434/323 prennent les
+  bruns 442/331). Reste : 777 -> 876 et ddd -> ba9 dans les montagnes (reflets un peu beiges).
+  Contrepartie : pitons un cran plus froids, deux beiges fusionnes.
 - Verifie : images figees et marches (F1-F5, avec l'image d'animation attendue du heros) et
   captures pendant la marche (`verif_marche.py` essaie les 14 images du heros) : identiques.
 - Couts : heros ~0.23 VBL par image (dessin 0.13, effacement 0.05, preparation 0.03 ; mesure
@@ -271,7 +276,8 @@ les ennemis et le son restent a loger.
 |---|---|---|---|---|
 | decor seul | 90.5 % | | | |
 | + mur | 85 % | | | |
-| + heros | **74.5 %** | 16 % | 9 % | 1 % |
+| + heros | 74.5 % | 16 % | 9 % | 1 % |
+| + trous du mur remplis (groupes d'au plus 8 trous, couleur d'herbe de la ligne ; fichiers remplis) | **77.3 %** | 13 % | 9 % | 1 % |
 
 ### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes
