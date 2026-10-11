@@ -56,6 +56,10 @@ ce qui etait impossible avec le Videl du Falcon.
   9 : sans composition).
   Piege : une variante d'essai hors de `PLAINE_VAR` n'a pas la dependance sur `plaine.cpp` :
   effacer son `.o` avant de recompiler.
+- Son (`docs/son-ste.md`, `src/son.s`) : `SONTEST.PRG` (12517 Hz), `SONTEST6.PRG` (6258 Hz) :
+  musique de la plaine, part du processeur (`BENCH`) ; `SONTESTL`/`SONTESTM` : 1700 VBL pour
+  l'enregistrement (`scripts/son.sh`, `tools-py/compare_son.py` contre `son.py` de beast-falcon).
+  Options : `FREQ`, `MORCEAU`, `BRUITAGE`, `DUREE`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 
@@ -71,7 +75,8 @@ ce qui etait impossible avec le Videl du Falcon.
   Make 3.81 de macOS ne suit pas un `PATH` exporte pour les commandes simples).
 - Assembleur : RMAC (fourni par AGT) pour les `.s` (regle du projet dans le Makefile : AGT n'en a
   que pour ses sources ; syntaxe `.macro`/`.endm`, `.rept`/`.endr`, `x set n` ; pas d'etiquette
-  locale `.l`/`.w`, prises pour des suffixes de taille) ; C++ (`-std=c++0x`, sans exceptions ni RTTI).
+  locale `.l`/`.w`/`.s`/`.b`/`.q`/`.p`, prises pour des suffixes de taille ; **expressions evaluees
+  de gauche a droite, sans priorite des operateurs** : `a+3*b` = `(a+3)*b`, mettre des parentheses) ; C++ (`-std=c++0x`, sans exceptions ni RTTI).
 - Emulateur : `/Applications/Hatari.app` (2.6.1). `scripts/hatari-common.sh` : STE 8 MHz, 4 Mo,
   RGB PAL 50 Hz, Blitter, `--compatible on --cpu-exact on`, EmuTOS 1.4 FR 256 Ko ;
   `MEMSIZE=n`, `MACHINE=st`, `HATARI_EXTRA`.

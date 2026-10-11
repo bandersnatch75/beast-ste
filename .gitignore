@@ -11,6 +11,8 @@ emu/hd/*.PRG
 emu/hd/*.prg
 emu/hd/*.DAT
 emu/hd/*.BIN
+emu/hd/*.COR
 shots/
 # genere par config.sh d AGT
 hostinfo.txt
+.DS_Store

@@ -216,3 +216,14 @@ _effacer_heros:
 	dbra	d7,.el
 .fin:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
+
+; void boucle_etalon(long n) : n x dbra (12 cycles par tour sur le bus du ST) : mesure de la part
+; du processeur prise par les interruptions (son, liste d'affichage)
+	.globl	_boucle_etalon
+_boucle_etalon:
+	move.l	4(sp),d0
+	move.l	d0,d1
+	swap	d1
+.be:	dbra	d0,.be
+	dbra	d1,.be
+	rts
