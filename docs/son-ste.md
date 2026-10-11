@@ -40,11 +40,33 @@ enveloppes correlees a 0.75 ; niveau ~2.5 fois plus bas (demi-echelle par voix).
 Choix du proprietaire (a l'ecoute) : **6258 Hz** ; frequence a adapter plus tard aux modes ou aux
 scenes (plaine / souterrains).
 
+## Mixeur rapide (2026-10-11)
+- Un cote a la fois (gauche : voix 0 et 3 ; droite : 1 et 2), **ecrit directement dans l'anneau**
+  (plus de tampon intermediaire ni de passe par voix).
+- **Boucle deroulee** (saut calcule dans 256 iterations) ; position et pas d'une voix dans un seul
+  registre, "fraction en haut, entier en bas" : `add.l pas,pos ; addx.w zero,pos` (12 cycles), la
+  partie entiere sert d'index ; pointeur d'echantillon recale a chaque morceau (index 16 bits).
+  ~104 cycles par cote et par trame (deux voix).
+- **Voix parquees sur le silence** : le lecteur met les voix inactives en boucle sur 64 octets nuls ;
+  leur "segment" finissait toutes les 30-40 trames et coupait le mixage en 5,5 morceaux par VBL
+  (~1000 cycles chacun). Une voix qui reboucle sur un segment court (64 octets au plus) tout a zero
+  est muette jusqu'a sa prochaine note (`VX_MUET`) : 2,2 morceaux par VBL.
+- **Boucles a une voix** (l'autre muette, ~54 cycles par trame) **et a zero voix** (des zeros).
+- Fidelite inchangee : enveloppes correlees a **0.975** avec la reference (l'ancien mixeur : 0.75),
+  energie par bande identique a 1 dB pres jusqu'a 2 kHz.
+
+| etape (6258 Hz, morceau 2) | mixage | son complet |
+|---|---|---|
+| mixage par voix + tampon | 27.1 % | 27.1 % |
+| boucle deroulee par cote, directe | 27.1 % | 26.4 % |
+| + voix parquees sur le silence = muettes | 20.2 % | 23.4 % |
+| + boucles a une voix / a zero voix | **12.7 %** | **16.6 %** |
+A 12517 Hz : 26.4 % (son complet). Lecteur original (tick) : 2.5 %. Mesures `SONTESTX.PRG`
+(`-DESSAI` : mixage seul, lecteur seul, morceaux par appel).
+
 ## Pistes
-- **Boucle de mixage unique pour les 4 voix** (deroulee, ecriture directe dans l'anneau : gauche et
-  droite a chaque trame, morceaux limites par la fin de segment la plus proche) : ~170 cycles par
-  trame estimes contre ~350 aujourd'hui (passes par voix, tampon intermediaire, divisions).
-- Volume 64 : sans table (14 cycles de moins par voix et par trame).
+- Echantillons pre-divises par 2 au chargement : pas de table pour les voix au volume 64.
+- Frequence selon le mode ou la scene (choix du proprietaire : 6258 Hz par defaut).
 - Frequence au choix du joueur (Quality / Performance) ; bruitages seuls dans les passages charges.
 
 ## Outils

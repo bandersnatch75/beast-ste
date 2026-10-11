@@ -21,6 +21,7 @@
 	.globl	_son_paula
 	.globl	_son_cycles
 	.globl	_son_masque
+	.globl	_son_essai
 
 SON_NV		=	4		; voix (comme l'Amiga)
 SON_PER_MIN	=	124		; periode minimale de Paula
@@ -36,7 +37,8 @@ VX_LONG		=	8
 VX_POS		=	12		; octet courant, octets avant la fin du segment, position fine
 VX_REM		=	16
 VX_FRAC		=	20
-VX_TAILLE	=	22
+VX_MUET		=	22		; boucle sur un segment court tout a zero (silence du lecteur)
+VX_TAILLE	=	24
 
 ; corrections (make_assets.py son de beast-falcon)
 SONP_ABS	=	1
@@ -68,8 +70,6 @@ _son_init:
 	bsr	son_corriger
 	move.l	ARGS+12(sp),d0			; tampons
 	move.l	d0,son_anneau
-	add.l	#2*ANNEAU,d0
-	move.l	d0,son_mix			; trames mixees (2 octets), avant copie dans l'anneau
 	add.l	#2*ANNEAU,d0
 	move.l	d0,son_vol			; 65 volumes x 256 octets
 	move.l	ARGS+16(sp),d0
@@ -207,6 +207,7 @@ son_dma:
 	bne.s	.sv
 	move.w	#1,VX_ACT(a0)			; comme Paula : part de l'adresse et de la longueur
 	move.w	#1,VX_DEP(a0)			;  de ses registres a cet instant
+	clr.w	VX_MUET(a0)
 	move.l	(a1),VX_DEB(a0)
 	moveq	#0,d2
 	move.w	4(a1),d2
@@ -259,7 +260,11 @@ _son_vbl:
 	movem.l	d2-d7/a2-a6,-(sp)
 	tst.w	son_actif
 	beq.s	.f
+	btst	#0,_son_essai+1			; (essai : 1 = sans le lecteur, 2 = sans le mixage)
+	bne.s	.sl
 	bsr	son_tick
+.sl:	btst	#1,_son_essai+1
+	bne.s	.f
 	bsr	son_mixer
 .f:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
@@ -293,8 +298,29 @@ son_tick:
 	jmp	$e(a0)				; tick du lecteur ($50e)
 
 ; --------------------------------------------------------------
-; Mixage : les trames qui manquent jusqu'a son_avance devant la position de lecture du DMA
+; Mixage : les trames qui manquent jusqu'a son_avance devant la position de lecture du DMA, ecrites
+; directement dans l'anneau, un cote a la fois (gauche : voix 0 et 3 ; droite : voix 1 et 2).
+; Boucle deroulee (saut calcule), deux voix par passe : position et pas au format "fraction en
+; haut, entier en bas" (add.l pas,pos ; addx.w zero,pos : la partie entiere est l'index), pointeur
+; d'echantillon recale a chaque morceau (index sur 16 bits). Morceau = jusqu'a la fin de l'anneau,
+; ou la fin de segment la plus proche des deux voix (a 1/16 de pas pres : un depassement de 1-2
+; octets est rattrape a la boucle, comme Paula).
 ; --------------------------------------------------------------
+; etat d'une voix pendant le mixage
+ET_BASE		=	0		; octet courant (recale a chaque morceau)
+ET_POS		=	4		; fraction en haut, octets avances dans le morceau en bas
+ET_PAS		=	8		; fraction en haut, partie entiere en bas
+ET_VOL		=	12		; table de volume
+ET_REM		=	16		; octets avant la fin du segment
+ET_ACT		=	20		; voix active
+ET_VOIX		=	22		; voix (son_voix)
+ET_REG		=	26		; ses registres (fausse Paula)
+ET_TAILLE	=	30
+ITER		=	28		; octets d'une iteration de la boucle deroulee (deux voix)
+ITER1		=	14		; une voix (l'autre muette)
+ITER0		=	4		; aucune voix : des zeros
+ITER_MAX	=	256		; trames au plus par morceau
+
 son_mixer:
 	moveq	#0,d0				; d0 = trame lue par le DMA
 	move.b	$ffff8909.w,d0
@@ -317,213 +343,340 @@ son_mixer:
 	moveq	#0,d2
 .ok:	sub.l	d2,d3				; d3 = N trames a produire
 	ble	.f
-	move.l	d1,-(sp)			; (debut de l'ecriture)
-	move.l	d3,-(sp)			; (N)
-	; voix 0 (gauche, ecrite), 1 (droite, ecrite), 3 (gauche, ajoutee), 2 (droite, ajoutee)
-	moveq	#0,d0
-	moveq	#1,d1
-	moveq	#3,d2
-	moveq	#2,d3
-	movem.w	d0-d3,ordre
-	lea	ordre,a6
-	moveq	#4-1,d6
-.vx:	move.w	(a6)+,d0
-	move.w	d0,d1
-	mulu	#VX_TAILLE,d1
-	lea	son_voix,a2
-	add.w	d1,a2
-	move.w	d0,d1
-	lsl.w	#4,d1
-	lea	_son_paula+$a0,a3
-	add.w	d1,a3
-	move.l	son_mix,a1
-	cmp.w	#1,d0				; voix 1 et 2 : a droite
-	beq.s	.dr
-	cmp.w	#2,d0
-	bne.s	.g
-.dr:	addq.l	#1,a1
-.g:	moveq	#0,d7				; les deux premieres ecrivent, les deux suivantes ajoutent
-	cmp.w	#2,d6
-	bge.s	.ec
-	moveq	#1,d7
-.ec:	movem.l	d6/a6,-(sp)
-	move.l	8(sp),-(sp)			; N au-dessus de l'adresse de retour
-	bsr	son_voix_mix
-	addq.l	#4,sp
-	movem.l	(sp)+,d6/a6
-	dbra	d6,.vx
-	; copie dans l'anneau (avec le retour au debut)
-	move.l	(sp)+,d3			; N
-	move.l	(sp)+,d1			; ecriture
-	move.l	d1,d0
-	add.l	d3,d0
-	and.l	#ANNEAU-1,d0
-	move.l	d0,son_ecrit
-	move.l	son_mix,a0
-	move.l	son_anneau,a1
-	add.l	d1,a1
-	add.l	d1,a1
-	move.l	#ANNEAU,d2
-	sub.l	d1,d2				; trames avant la fin de l'anneau
-.m:	move.l	d3,d4
-	cmp.l	d2,d4
-	bls.s	.m1
-	move.l	d2,d4
-.m1:	sub.l	d4,d3
-	subq.w	#1,d4
-.e:	move.w	(a0)+,(a1)+
-	dbra	d4,.e
-	move.l	son_anneau,a1			; la suite au debut de l'anneau
-	move.l	#ANNEAU,d2
-	tst.l	d3
-	bne.s	.m
+	move.l	d1,mx_debut
+	move.l	d3,mx_n
+	add.l	d3,_son_cycles			; (essai : trames produites)
+	addq.l	#1,mx_appels
+	add.l	d3,d1
+	and.l	#ANNEAU-1,d1
+	move.l	d1,son_ecrit
+	moveq	#0,d0				; gauche : voix 0 et 3
+	moveq	#3,d1
+	moveq	#0,d2
+	bsr	cote_mix
+	moveq	#1,d0				; droite : voix 1 et 2
+	moveq	#2,d1
+	moveq	#1,d2
+	bsr	cote_mix
 .f:	rts
 
-; Une voix : a2 = voix, a3 = ses registres (adresse.l, longueur.w en mots, periode.w, volume.w),
-; a1 = son cote dans le tampon de mixage (un octet sur deux), d7 = 0 ecrire / 1 ajouter,
-; (sp)+4 = N trames.
-son_voix_mix:
-	move.l	4(sp),d3			; N (apres l'adresse de retour)
-	move.l	a2,d0				; (essai : voix coupee par son_masque)
-	sub.l	#son_voix,d0
-	divu.w	#VX_TAILLE,d0
-	btst	d0,_son_masque+1
+; d0 = voix A, d1 = voix B, d2 = octet du cote (0 gauche, 1 droite)
+cote_mix:
+	move.w	d2,mx_cote
+	lea	etat_a,a0
+	bsr	voix_prep
+	move.w	d1,d0
+	lea	etat_b,a0
+	bsr	voix_prep
+	move.l	mx_debut,d0
+	move.l	son_anneau,a1
+	add.l	d0,a1
+	add.l	d0,a1
+	add.w	mx_cote,a1			; a1 = premiere trame, octet du cote
+	move.l	#ANNEAU,d6
+	sub.l	d0,d6
+	move.l	d6,mx_reste_anneau
+	move.l	mx_n,mx_reste
+cote_morceau:
+	move.l	mx_reste,d6			; n = min(reste, fin de l'anneau, fins de segment, ITER_MAX)
+	beq	cote_fini
+	cmp.l	mx_reste_anneau,d6
+	bls.s	.m1
+	move.l	mx_reste_anneau,d6
+.m1:	cmp.l	#ITER_MAX,d6
+	bls.s	.m2
+	move.l	#ITER_MAX,d6
+.m2:	lea	etat_a,a0
+	bsr	jusqua_fin
+	lea	etat_b,a0
+	bsr	jusqua_fin
+	move.l	d6,mx_morceau
+	addq.l	#1,mx_morceaux			; (essai)
+	tst.w	etat_a+ET_ACT			; voix muettes : boucles plus courtes
+	bne.s	.aa
+	tst.w	etat_b+ET_ACT
+	beq	cote_zero
+	lea	etat_b,a0			; seule B joue : boucle a une voix sur B
+	bra.s	cote_une
+.aa:	tst.w	etat_b+ET_ACT
+	bne.s	cote_deux
+	lea	etat_a,a0			; seule A joue
+cote_une:
+	move.l	a0,mx_seule
+	move.l	ET_BASE(a0),a2
+	move.l	ET_POS(a0),d2
+	move.l	ET_PAS(a0),d4
+	move.l	ET_VOL(a0),a4
+	moveq	#0,d0
+	moveq	#0,d7
+	move.w	d6,d1
+	mulu	#ITER1,d1
+	lea	boucle1_fin,a0
+	sub.l	d1,a0
+	jmp	(a0)
+cote_zero:
+	move.w	d6,d1
+	mulu	#ITER0,d1
+	lea	boucle0_fin,a0
+	sub.l	d1,a0
+	jmp	(a0)
+cote_deux:
+	lea	etat_a,a0			; registres de la boucle
+	move.l	ET_BASE(a0),a2
+	move.l	ET_POS(a0),d2
+	move.l	ET_PAS(a0),d4
+	move.l	ET_VOL(a0),a4
+	lea	etat_b,a0
+	move.l	ET_BASE(a0),a3
+	move.l	ET_POS(a0),d3
+	move.l	ET_PAS(a0),d5
+	move.l	ET_VOL(a0),a5
+	moveq	#0,d0
+	moveq	#0,d7
+	move.w	d6,d1				; saut dans la boucle deroulee : n iterations avant la fin
+	mulu	#ITER,d1
+	lea	boucle_fin,a0
+	sub.l	d1,a0
+	jmp	(a0)
+cote_retour:
+	lea	etat_a,a0			; avance des voix (partie entiere des positions)
+	move.l	d2,ET_POS(a0)
+	bsr	voix_avance
+	lea	etat_b,a0
+	move.l	d3,ET_POS(a0)
+	bsr	voix_avance
+cote_suite:
+	move.l	mx_morceau,d6
+	sub.l	d6,mx_reste
+	sub.l	d6,mx_reste_anneau
+	bne	cote_morceau
+	move.l	son_anneau,a1			; fin de l'anneau : la suite au debut
+	add.w	mx_cote,a1
+	move.l	#ANNEAU,mx_reste_anneau
+	bra	cote_morceau
+cote_fini:
+	lea	etat_a,a0
+	bsr	voix_fin
+	lea	etat_b,a0
+	bra	voix_fin
+
+; La boucle deroulee : une trame d'un cote (deux voix)
+boucle_debut:
+	.rept	ITER_MAX
+	move.b	0(a2,d2.w),d0
+	move.b	0(a4,d0.w),d1
+	add.l	d4,d2
+	addx.w	d7,d2
+	move.b	0(a3,d3.w),d0
+	add.b	0(a5,d0.w),d1
+	add.l	d5,d3
+	addx.w	d7,d3
+	move.b	d1,(a1)
+	addq.l	#2,a1
+	.endr
+boucle_fin:
+	bra	cote_retour
+
+; une voix (l'autre muette)
+	.rept	ITER_MAX
+	move.b	0(a2,d2.w),d0
+	move.b	0(a4,d0.w),(a1)
+	add.l	d4,d2
+	addx.w	d7,d2
+	addq.l	#2,a1
+	.endr
+boucle1_fin:
+	move.l	mx_seule,a0
+	move.l	d2,ET_POS(a0)
+	bsr	voix_avance
+	bra	cote_suite
+
+; aucune voix
+	.rept	ITER_MAX
+	clr.b	(a1)
+	addq.l	#2,a1
+	.endr
+boucle0_fin:
+	bra	cote_suite
+
+; d0 = numero de voix, a0 = etat : depart, pas, volume ; voix muette : silence (pas nul)
+voix_prep:
+	move.w	d0,d2
+	mulu	#VX_TAILLE,d2
+	lea	son_voix,a2
+	add.l	d2,a2
+	move.l	a2,ET_VOIX(a0)
+	move.w	d0,d2
+	lsl.w	#4,d2
+	lea	_son_paula+$a0,a3
+	add.w	d2,a3
+	move.l	a3,ET_REG(a0)
+	clr.w	ET_ACT(a0)
+	btst	d0,_son_masque+1		; (essai : voix coupee)
 	beq.s	.muette
 	tst.w	VX_ACT(a2)
 	beq.s	.muette
-	bra.s	.act
+	tst.w	VX_MUET(a2)			; parquee sur le silence du lecteur : rien a mixer
+	beq.s	.act
 .muette:
-	tst.w	d7				; voix muette : la premiere du cote ecrit des zeros
-	bne	.fin
-	subq.w	#1,d3
-.zero:	clr.b	(a1)
-	addq.l	#2,a1
-	dbra	d3,.zero
+	move.l	#silence,ET_BASE(a0)
+	clr.l	ET_POS(a0)
+	clr.l	ET_PAS(a0)
+	move.l	son_vol,ET_VOL(a0)
+	move.l	#$7fffffff,ET_REM(a0)
 	rts
-.act:	tst.w	VX_DEP(a2)			; depart : du debut (adresse et longueur prises au DMACON)
+.act:	move.w	#1,ET_ACT(a0)
+	tst.w	VX_DEP(a2)			; depart : du debut (adresse et longueur prises au DMACON)
 	beq.s	.pas
 	clr.w	VX_DEP(a2)
 	move.l	VX_DEB(a2),VX_POS(a2)
 	move.l	VX_LONG(a2),VX_REM(a2)
 	clr.w	VX_FRAC(a2)
-.pas:	moveq	#0,d1				; pas 16.16 = K / periode : d4 = partie entiere, d5 = fraction
-	move.w	6(a3),d1
-	cmp.w	#SON_PER_MIN,d1
+.pas:	move.l	VX_POS(a2),ET_BASE(a0)
+	move.l	VX_REM(a2),ET_REM(a0)
+	moveq	#0,d2
+	move.w	VX_FRAC(a2),d2
+	swap	d2				; fraction en haut, 0 octet avance
+	move.l	d2,ET_POS(a0)
+	moveq	#0,d3				; pas = K / periode (division en deux fois : quotient > 16 bits)
+	move.w	6(a3),d3
+	cmp.w	#SON_PER_MIN,d3
 	bhs.s	.per
-	move.w	#SON_PER_MIN,d1
-.per:	move.l	son_k,d0			; division 32/16 en deux fois (quotient > 16 bits)
-	move.l	d0,d4
+	move.w	#SON_PER_MIN,d3
+.per:	move.l	son_k,d4
 	clr.w	d4
 	swap	d4
-	divu.w	d1,d4				; partie haute
-	move.w	d4,d2
-	swap	d2
-	move.w	d0,d4
-	divu.w	d1,d4				; partie basse
-	move.w	d4,d2				; d2 = pas 16.16
-	move.w	d2,d5				; fraction
-	move.l	d2,d4
-	clr.w	d4
-	swap	d4				; partie entiere
-	moveq	#0,d0				; volume (0-64) -> table de 256 octets
-	move.w	8(a3),d0
-	cmp.w	#64,d0
+	divu.w	d3,d4				; partie entiere (reste en haut)
+	move.w	d4,d5				; d5.w = partie entiere
+	move.w	son_k+2,d4
+	divu.w	d3,d4				; d4.w = fraction
+	swap	d4
+	move.w	d5,d4				; fraction en haut, partie entiere en bas
+	move.l	d4,ET_PAS(a0)
+	moveq	#0,d2				; volume (0-64) -> table de 256 octets
+	move.w	8(a3),d2
+	cmp.w	#64,d2
 	bls.s	.vol
-	moveq	#64,d0
-.vol:	lsl.w	#8,d0
-	move.l	son_vol,a5
-	add.l	d0,a5
-	move.l	VX_POS(a2),a4
-	move.l	VX_REM(a2),d0
-	move.l	d0,-(sp)			; (REM)
-	move.w	VX_FRAC(a2),d6
-.seg:	tst.l	d3
-	beq	.fini
-	move.l	d3,d1				; d1 = trames de ce morceau : jusqu'a la fin du segment ou N
-	move.l	(sp),d0
+	moveq	#64,d2
+.vol:	lsl.w	#8,d2
+	add.l	son_vol,d2
+	move.l	d2,ET_VOL(a0)
+	rts
+
+; a0 = etat, d6 = trames du morceau : limite a la fin du segment de la voix (au moins 1)
+jusqua_fin:
+	tst.w	ET_ACT(a0)
+	beq.s	.f
+	move.l	ET_REM(a0),d0
 	cmp.l	#FIN_MAX,d0
-	bhs.s	.k
-	; trames avant la fin ~ (REM x 65536 - fraction) / pas, a 1/16 pres du pas (division 16
-	; bits) : un depassement de 1-2 octets est rattrape a la boucle (.recharge)
+	bhs.s	.f
 	lsl.l	#8,d0
 	lsl.l	#4,d0				; REM x 4096
-	move.w	d6,d2
-	lsr.w	#4,d2
-	sub.l	d2,d0				; - fraction / 16
-	move.l	d4,d2
-	swap	d2
-	move.w	d5,d2
-	lsr.l	#4,d2				; pas / 16
-	beq.s	.k
-	add.l	d2,d0
-	subq.l	#1,d0
-	divu.w	d2,d0
-	bvs.s	.k
-	and.l	#$ffff,d0
-	cmp.l	d0,d1
-	bls.s	.k
-	move.l	d0,d1
-	tst.l	d1
-	bne.s	.k
-	moveq	#1,d1
-.k:	sub.l	d1,d3
-	move.w	d1,d2
-	subq.w	#1,d2
-	moveq	#0,d0				; (index non signe de la table : octet bas seulement)
-	moveq	#0,d1				; octets avances dans le segment
-	tst.w	d7
-	bne.s	.ajout
-.t:	move.b	(a4,d1.l),d0
-	move.b	(a5,d0.w),(a1)
-	addq.l	#2,a1
-	add.w	d5,d6
-	addx.l	d4,d1
-	dbra	d2,.t
-	bra.s	.apres
-.ajout:	move.b	(a4,d1.l),d0
-	move.b	(a5,d0.w),d0
-	add.b	d0,(a1)
-	moveq	#0,d0
-	addq.l	#2,a1
-	add.w	d5,d6
-	addx.l	d4,d1
-	dbra	d2,.ajout
-.apres:	add.l	d1,a4
-	move.l	(sp),d0
+	move.w	ET_POS(a0),d1			; fraction / 16
+	lsr.w	#4,d1
 	sub.l	d1,d0
-	move.l	d0,(sp)
-	bgt	.seg
-.recharge:					; fin du segment : la boucle (registres actuels), avec ce qui
-	neg.l	d0				;  a ete lu au-dela
-	move.l	(a3),a4
-	moveq	#0,d1
-	move.w	4(a3),d1
-	add.l	d1,d1
-	bne.s	.ll
-	moveq	#2,d1
-.ll:	add.l	d0,a4
+	move.l	ET_PAS(a0),d1			; pas / 16 (pas = entier.fraction)
+	swap	d1
+	lsr.l	#4,d1
+	and.l	#$0fffffff,d1
+	beq.s	.f
+	add.l	d1,d0
+	subq.l	#1,d0
+	bmi.s	.un
+	divu.w	d1,d0
+	bvs.s	.f
+	and.l	#$ffff,d0
+	bne.s	.n
+.un:	moveq	#1,d0
+.n:	cmp.l	d0,d6
+	bls.s	.f
+	move.l	d0,d6
+.f:	rts
+
+; a0 = etat : octets avances (mot bas de ET_POS) -> base, reste du segment ; fin : la boucle
+voix_avance:
+	move.w	ET_POS+2(a0),d0
+	ext.l	d0
+	clr.w	ET_POS+2(a0)
+	tst.w	ET_ACT(a0)
+	beq.s	.f
+	add.l	d0,ET_BASE(a0)
+	move.l	ET_REM(a0),d1
 	sub.l	d0,d1
-	move.l	d1,d0
-	move.l	d0,(sp)
-	ble.s	.recharge
-	bra	.seg
-.fini:	move.l	a4,VX_POS(a2)
-	move.l	(sp)+,VX_REM(a2)
-	move.w	d6,VX_FRAC(a2)
-.fin:	rts
+	move.l	d1,ET_REM(a0)
+	bgt.s	.f
+	move.l	ET_REG(a0),a3			; fin du segment : la boucle (registres actuels), avec ce
+.r:	neg.l	d1				;  qui a ete lu au-dela
+	move.l	(a3),a2
+	moveq	#0,d0
+	move.w	4(a3),d0
+	add.l	d0,d0
+	bne.s	.lg
+	moveq	#2,d0
+.lg:	add.l	d1,a2
+	sub.l	d1,d0
+	move.l	d0,d1
+	ble.s	.r
+	move.l	a2,ET_BASE(a0)
+	move.l	d1,ET_REM(a0)
+	moveq	#0,d0				; boucle courte (au plus 64 octets) toute a zero : le silence
+	move.w	4(a3),d0			;  du lecteur ; la voix ne compte plus jusqu'a sa prochaine
+	cmp.w	#32,d0				;  note (des morceaux plus longs, moins de calculs)
+	bhi.s	.f
+	move.l	(a3),a2
+	add.w	d0,d0
+	subq.w	#1,d0
+	bmi.s	.f
+.z:	tst.b	(a2)+
+	bne.s	.f
+	dbra	d0,.z
+	move.l	ET_VOIX(a0),a2
+	move.w	#1,VX_MUET(a2)
+	clr.w	ET_ACT(a0)			; (fin de ce mixage : position telle quelle)
+	move.l	#silence,ET_BASE(a0)
+	clr.l	ET_PAS(a0)
+	move.l	#$7fffffff,ET_REM(a0)
+.f:	rts
+
+; a0 = etat : sauver la voix
+voix_fin:
+	tst.w	ET_ACT(a0)
+	beq.s	.f
+	move.l	ET_VOIX(a0),a2
+	move.l	ET_BASE(a0),VX_POS(a2)
+	move.l	ET_REM(a0),VX_REM(a2)
+	move.w	ET_POS(a0),VX_FRAC(a2)
+.f:	rts
 
 	.data
 _son_masque:	dc.w	$f			; voix mixees (essai : une seule, SONTEST -DSOLO=n)
+_son_essai:	dc.w	0			; essai : 1 sans le lecteur, 2 sans le mixage
 
 	.bss
 son_base:	ds.l	1			; image du lecteur
 son_anneau:	ds.l	1			; anneau DMA
-son_mix:	ds.l	1			; trames mixees avant copie
 son_vol:	ds.l	1			; tables de volume
 son_k:		ds.l	1
 son_ecrit:	ds.l	1			; prochaine trame a ecrire dans l'anneau
 _son_cycles:	ds.l	1
-ordre:		ds.w	4
+etat_a:		ds.b	ET_TAILLE
+etat_b:		ds.b	ET_TAILLE
+	.even
+mx_debut:	ds.l	1
+mx_n:		ds.l	1
+mx_reste:	ds.l	1
+mx_reste_anneau: ds.l	1
+mx_morceau:	ds.l	1
+mx_cote:	ds.w	1
+mx_seule:	ds.l	1			; etat de la seule voix jouee (boucle a une voix)
+	.even
+	.globl	_mx_appels
+	.globl	_mx_morceaux
+_mx_appels:
+mx_appels:	ds.l	1
+_mx_morceaux:
+mx_morceaux:	ds.l	1
+silence:	ds.w	1			; octet nul des voix muettes
 son_freq:	ds.w	1
 son_avance:	ds.w	1
 son_actif:	ds.w	1

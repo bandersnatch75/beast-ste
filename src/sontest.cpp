@@ -46,12 +46,15 @@ extern "C"
 	void son_fin();
 	void boucle_etalon(long n);
 	extern u16 son_masque;
+	extern u16 son_essai;
+	extern u32 son_cycles, mx_appels, mx_morceaux;
 }
 
 static const long SON_TAMPONS = 2 * 2048 * 2 + 65 * 256 + 16;
 static const long ETALON = 1000000;				// 12 M cycles (75 VBL)
 
 static shifter_ste shift;
+static long mesure_mix, mesure_lect;
 
 static u8 *lire(const char *nom, long *taille)
 {
@@ -123,6 +126,16 @@ int AGT_EntryPoint()
 		for (s16 k = 0; k < 25; k++)			// le morceau demarre
 			while (*(volatile u32 *)0x462 % 2) { }
 		avec = etalon();
+#ifdef ESSAI
+		son_essai = 1;					// sans le lecteur : mixage seul
+		long mix = etalon();
+		son_essai = 2;					// sans le mixage : lecteur seul
+		long lect = etalon();
+		son_essai = 0;
+		printf("");
+		mesure_mix = mix;
+		mesure_lect = lect;
+#endif
 
 		u32 v0 = *(volatile u32 *)0x462;
 		for (;;)
@@ -148,6 +161,13 @@ int AGT_EntryPoint()
 	}
 	// part du processeur prise par le son = 1 - sans / avec
 	long p10 = (avec - sans) * 1000 / avec;
+#ifdef ESSAI
+	printf("BENCH appels %ld, trames %ld (%ld par appel), morceaux %ld\r\n", (long)mx_appels, (long)son_cycles,
+		(long)(son_cycles / mx_appels), (long)mx_morceaux);
+	printf("BENCH mixage seul %ld.%ld %%, lecteur seul %ld.%ld %%\r\n", (mesure_mix - sans) * 1000 / mesure_mix / 10,
+		(mesure_mix - sans) * 1000 / mesure_mix % 10, (mesure_lect - sans) * 1000 / mesure_lect / 10,
+		(mesure_lect - sans) * 1000 / mesure_lect % 10);
+#endif
 	printf("BENCH son %ld Hz : etalon %ld VBL sans son, %ld avec : %ld.%ld %% du processeur\r\n",
 		FREQ ? 12517L : 6258L, sans, avec, p10 / 10, p10 % 10);
 	return 0;

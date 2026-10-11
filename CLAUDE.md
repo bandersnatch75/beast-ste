@@ -59,7 +59,8 @@ ce qui etait impossible avec le Videl du Falcon.
 - Son (`docs/son-ste.md`, `src/son.s`) : `SONTEST.PRG` (12517 Hz), `SONTEST6.PRG` (6258 Hz) :
   musique de la plaine, part du processeur (`BENCH`) ; `SONTESTL`/`SONTESTM` : 1700 VBL pour
   l'enregistrement (`scripts/son.sh`, `tools-py/compare_son.py` contre `son.py` de beast-falcon).
-  Options : `FREQ`, `MORCEAU`, `BRUITAGE`, `DUREE`.
+  Options : `FREQ`, `MORCEAU`, `BRUITAGE`, `DUREE`, `SOLO=n` (la voix n seule), `ESSAI` (mixage
+  seul / lecteur seul, morceaux par appel : `SONTESTX.PRG`).
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 
