@@ -255,8 +255,9 @@ les ennemis et le son restent a loger.
   (debout, course 1-6, et retournees), masque + 4 plans ; dessine en dernier dans le ruban (lignes
   en mode A) ou dans une **copie du fond propre au tampon** (`fond0b`, lignes en mode B : le fond
   original est partage) ; efface a la prochaine image de ce tampon (lignes B : recopie depuis
-  fond0 ; lignes A : recomposees, et la passe du bord reecrit les groupes pleins et figes de ses
-  colonnes, rangees 4-6 seulement). Logique comme beast-falcon (images de course toutes les 5
+  fond0 ; lignes A : depuis une copie des 24 octets faite avant le dessin, voir la voie 1
+  ci-dessous ; avant : recomposees, la passe du bord reecrivant les groupes pleins et figes de ses
+  colonnes, rangees 4-6). Logique comme beast-falcon (images de course toutes les 5
   ticks), **sans le demi-tour anime** pour l'instant.
 - **Couleurs du heros** (2026-10-11) : en marche il utilise 9 couleurs (767 717 px, 545 699, 656
   697, 434 496, 323 403, 777 307, 348 157, ddd 63, a00 50) ; ses lignes avaient deja 15 couleurs.
@@ -292,6 +293,36 @@ l'armement du Timer B. `-DSON=0` : muet. Rendu inchange (F1-F5, marches : identi
 | **avec son** | **20 %** | 50 % | 17 % | 11 % | 3 % | **3.26 VBL** (~15 img/s) |
 Pas d'interaction cachee : le travail d'une image (~2.2 VBL de processeur sans son) depassait deja
 un peu les 2 VBL ; avec 17 % du processeur en moins, il en faut ~2.7, arrondies a 3 ou plus.
+
+### Voie 1 : alleger le rendu, resultat identique (2026-10-12)
+Profil par poste (`-DPROFIL=1`, `PLAINEP.PRG` : tour de la plaine dans la vraie boucle Quality avec
+son ; Timer A du MFP en compteur libre, prediviseur 200 = 651 cycles par tic, une interruption par
+tour de 256 tics ; VBL par image, interruptions comprises). Biais : une image commence juste apres
+une VBL (tampon libere), le mixage de la VBL suivante (~0.16 VBL d'un coup) tombe donc surtout sur
+le mur et le heros.
+
+| poste | avant | apres | changement |
+|---|---|---|---|
+| liste d'affichage (C) | 0.73 | 0.12 | code genere une fois par tampon tant que `mode_l` ne change pas (`structure_ver`) ; sinon seules les valeurs variables sont reecrites (`retouches` : cible de l'attente, registres video) ; decalages des lignes en tables (`off_ruban`, `off_fond0`) |
+| plans (C) | 0.30 | 0.13 | pointeurs avances dans la carte ; masque des lignes d'arbre decale d'un bit par ligne (au lieu de `1UL << ly`) ; `espacer_entrees` ne regarde que les lignes ou le mode change |
+| bord | 0.64 | 0.18 | sous le heros (lignes A) : 24 octets par ligne sauves avant son dessin et remis au debut de l'image suivante du tampon (`sauver_heros`/`restaurer_heros`) au lieu de recomposer ses 3 colonnes |
+| arbres | 0.61 | 0.50 | (effet des interruptions mieux reparties) |
+| mur | 0.53 | 0.46 | compo 0.22, reste 0.24 (prep. C, ~3 colonnes neuves par image) |
+| heros | 0.29 | 0.34 | (+ copie ; biais du mixage) |
+| **total** | **3.28** | **2.33** | |
+
+16 entrees de liste par image en moyenne ; plans refaits une image sur trois environ.
+Boucle Quality reelle, toute la plaine avec son (PLAINEN8) :
+
+| | a l'heure | 3 VBL | 4 | 5 | 6+ | moyenne |
+|---|---|---|---|---|---|---|
+| avant | 20 % | 50 % | 17 % | 11 % | 3 % | 3.26 VBL |
+| **apres** | **79 %** | 10 % | 9 % | 2 % | 0 | **2.33 VBL** |
+
+Verifie : F1-F5 et captures de marche (`verif_marche.py`) identiques. Pistes restantes : la
+composition des arbres (enchainement des tuiles : `move.l (a2)+,a5 ; move.l 0(a5,d6.w),a5 ; jmp
+(a5)` = 38 cycles par tuile et par ligne, recopie du ciel 40 cycles par groupe vide), heros en
+sprite compile (sauter les mots transparents), multiplication 32 bits de `decalage16`.
 
 ### Ancienne note : afficher directement les bandes du fond (mode B)
 La plaine degagee reste a ~1.6 VBL : c'est la recopie du ciel (40 cycles par groupe). Les lignes

@@ -116,3 +116,37 @@ _liste_pal0:	ds.l	1			; palette de la ligne 0 (16 mots)
 _vbl_suite:	ds.l	1			; appelee apres liste_vbl (son_vbl)
 depuis:		ds.w	1
 _liste_hist:	ds.l	8			; mesure : images par duree d'affichage (VBL, 7 = 7 ou plus)
+
+	.text
+; --------------------------------------------------------------
+; Profil (plaine.cpp, -DPROFIL) : Timer A en compteur libre (prediviseur 200 : 651 cycles par tic),
+; une interruption par tour de 256 tics compte les tours ; _prof_temps() = tics depuis le debut.
+; --------------------------------------------------------------
+	.globl	_prof_demarrer
+	.globl	_prof_temps
+_prof_demarrer:
+	clr.b	$fffffa19.w			; arret
+	clr.l	prof_tours
+	move.l	#prof_tour,$134.w
+	clr.b	$fffffa1f.w			; 256
+	bset	#5,$fffffa07.w			; interruption autorisee (IERA bit 5)
+	bset	#5,$fffffa13.w			; et non masquee (IMRA bit 5)
+	move.b	#7,$fffffa19.w			; prediviseur 200
+	rts
+prof_tour:
+	addq.l	#1,prof_tours
+	bclr	#5,$fffffa0f.w			; fin d'interruption (ISRA bit 5)
+	rte
+_prof_temps:
+.pt:	move.l	prof_tours,d1
+	moveq	#0,d0
+	move.b	$fffffa1f.w,d0
+	cmp.l	prof_tours,d1			; un tour pendant la lecture : recommencer
+	bne.s	.pt
+	neg.b	d0				; tics ecoules dans le tour : 256 - compteur (0 si 256)
+	lsl.l	#8,d1
+	add.l	d1,d0
+	rts
+	.bss
+prof_tours:	ds.l	1
+	.text

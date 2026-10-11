@@ -49,7 +49,8 @@ ce qui etait impossible avec le Videl du Falcon.
   (`PLAINET`) comparee au rendu de reference de sa camera.
   Contenu : fond, arbres, mur (ruban du mur), heros (fleches : marche, course, demi-tour
   immediat), musique (`SON=0` : muet, `SON_FREQ`). `PLAINEE0`/`PLAINEE1` : part du processeur
-  prise par les interruptions sans / avec son (`ETALON_PLAINE`) ; `PLAINEN9` : PLAINEN8 sans son. `make_plaine.py --ref CAMERA png remplir Y image_heros` : reference avec le heros.
+  prise par les interruptions sans / avec son (`ETALON_PLAINE`) ; `PLAINEN9` : PLAINEN8 sans son ;
+  `PLAINEP` : profil par poste (`-DPROFIL=1`, Timer A ; `NOMAKE=1 scripts/bench.sh PLAINEP.PRG 40000`). `make_plaine.py --ref CAMERA png remplir Y image_heros` : reference avec le heros.
   Options : `FICHIER` (donnees), `MODE_B=0` (toutes les lignes composees), `LISTE_TEST=n`
   (essai du Timer B : la couleur n change a des lignes connues), `LISTE_DUMP` (releve des
   entrees), `BENCH_TOUR`, `CAMERA`, `AUTOTEST` (1 droite, 2 gauche), `BENCH=n`,

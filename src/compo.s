@@ -227,3 +227,39 @@ _boucle_etalon:
 .be:	dbra	d0,.be
 	dbra	d1,.be
 	rts
+
+; --------------------------------------------------------------
+; void sauver_heros(u8 * const *dst, long n, u8 *sauve) : 3 groupes (24 octets) de chacune des n adresses,
+;   copies a la suite dans sauve (lignes en mode A du ruban, avant le dessin du heros)
+; void restaurer_heros(u8 * const *dst, long n, const u8 *sauve) : l'inverse (ruban sans le heros)
+; --------------------------------------------------------------
+	.globl	_sauver_heros
+	.globl	_restaurer_heros
+_sauver_heros:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a2
+	move.l	ARGS+4(sp),d7
+	move.l	ARGS+8(sp),a3
+	subq.w	#1,d7
+	bmi.s	.fin
+.sl:	move.l	(a2)+,a1
+	movem.l	(a1),d0-d5
+	movem.l	d0-d5,(a3)
+	lea	24(a3),a3
+	dbra	d7,.sl
+.fin:	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+_restaurer_heros:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a2
+	move.l	ARGS+4(sp),d7
+	move.l	ARGS+8(sp),a3
+	subq.w	#1,d7
+	bmi.s	.fin
+.rl:	move.l	(a2)+,a1
+	movem.l	(a3)+,d0-d5
+	movem.l	d0-d5,(a1)
+	dbra	d7,.rl
+.fin:	movem.l	(sp)+,d2-d7/a2-a6
+	rts

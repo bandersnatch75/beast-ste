@@ -22,6 +22,7 @@
 
 #include <mint/sysbind.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "agtsys/common_cpp.h"
 #include "agtsys/ealloc.h"
@@ -69,6 +70,9 @@ AGT_MAIN;
 #endif
 #ifndef ETALON_PLAINE
 #define ETALON_PLAINE 0
+#endif
+#ifndef PROFIL
+#define PROFIL 0
 #endif
 #ifndef BENCH_TOUR
 #define BENCH_TOUR 0
@@ -128,6 +132,8 @@ extern "C"
 		long rangees, long rang0);
 	void dessiner_heros(const u32 *lignes, long n);
 	void effacer_heros(u8 * const *dst, long n, long delta);
+	void sauver_heros(u8 * const *dst, long n, u8 *sauve);
+	void restaurer_heros(u8 * const *dst, long n, const u8 *sauve);
 	void liste_vbl();
 	void liste_arret();
 	extern void *vbl_suite;
@@ -305,6 +311,7 @@ static u32 plans_lignes[AP_H];					// ligne -> plan
 // 175-178) ; M = ruban du mur (lignes 179-199 : mur compose sur l'herbe)
 enum { LIGNE_A = 0, LIGNE_B = 1, LIGNE_M = 2 };
 static u8 mode_l[H];
+static u16 structure_ver = 1;					// change avec mode_l (liste d'affichage a regenerer)
 
 static void preparer_tables_code()
 {
@@ -347,41 +354,48 @@ static void mode_a(s16 y)						// ligne y composee (mode A)
 
 // La liste ne sait pas changer a la ligne 1 ni a deux lignes consecutives (src/liste.s : declenchement une ligne plus
 // tot) : une ligne libre qui creerait un tel changement repasse en mode A (lignes 0-174 ; la suite est toujours en B).
+static inline bool evenement(s16 y)				// la ligne y a une entree
+{
+	return mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]) || pal_z[y] >= 0;
+}
+
+// seules les lignes ou le mode change peuvent etre en conflit (les autres entrees sont fixes)
 static void espacer_entrees()
 {
 	for (s16 tour = 0; tour < 4; tour++)
 	{
 		bool change = false;
-		static u8 ev[H + 1];
-		for (s16 y = 1; y < H; y++)
-			ev[y] = mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]) || pal_z[y] >= 0;
-		ev[H] = 0;
+		const u8 *m = mode_l;
 		for (s16 y = 1; y < AP_H; y++)
 		{
-			if (!ev[y] || (y > 1 && !ev[y - 1] && !ev[y + 1]))
+			if (m[y] == m[y - 1] || (y > 1 && !evenement(y - 1) && !evenement(y + 1)))
 				continue;
 			// conflit : changement de mode a la ligne 1 ou a cote d'une autre entree
-			if (mode_l[y] != mode_l[y - 1])
-			{
-				mode_a(mode_l[y] == LIGNE_B ? y : y - 1);
-				change = true;
-			}
+			mode_a(m[y] == LIGNE_B ? y : y - 1);
+			change = true;
 		}
 		if (!change)
 			break;
 	}
 }
 
+// pointeurs avances (pas de multiplication par tuile) ; lignes d'arbre : masque decale d'un bit par ligne
 static void preparer_plans(s16 w0)
 {
+	const u16 *carte0 = carte_r + (s32)(w0 >> 1) * RANGEES;
+	const u32 *ctab1 = ctab + PL_NTUILES * 25, *ctab2 = ctab + 2 * PL_NTUILES * 25;
+	u8 *ml = mode_l;
+	u32 *pl = plans_lignes;
 	for (s16 rg = 0; rg < RANGEES; rg++)
 	{
-		u32 *e = (u32 *)(plans + rg * PLAN_TAILLE);
+		u8 *plan = plans + rg * PLAN_TAILLE;
+		u32 *e = (u32 *)plan;
 		u32 arbre = 0;							// lignes de la rangee avec un pixel d'arbre dans la fenetre
 		s16 vides = 0;
-		for (s16 w = w0; w < w0 + NG; )
+		const u16 *ct = carte0 + rg;
+		for (s16 w = w0; w < w0 + NG; ct += RANGEES)
 		{
-			u16 t = carte_r[(s32)(w >> 1) * RANGEES + rg];
+			u16 t = *ct;
 			s16 n = (w & 1) ? 1 : (w + 1 < w0 + NG ? 2 : 1);	// groupes de cette tuile dans la fenetre
 			if (t == 0)
 				vides += n;
@@ -392,29 +406,44 @@ static void preparer_plans(s16 w0)
 					*e++ = (u32)tab_copie[vides];
 					vides = 0;
 				}
-				s16 var = n == 2 ? 0 : (w & 1) ? 2 : 1;
-				*e++ = (u32)&ctab[((s32)var * PL_NTUILES + t) * 25];
-				if (n == 2 || !(w & 1))
-					arbre |= lignes_arbre[t][0];
-				if (n == 2 || (w & 1))
+				u16 t25 = t * 25;
+				if (n == 2)
+				{
+					*e++ = (u32)&ctab[t25];
+					arbre |= lignes_arbre[t][0] | lignes_arbre[t][1];
+				}
+				else if (w & 1)
+				{
+					*e++ = (u32)&ctab2[t25];
 					arbre |= lignes_arbre[t][1];
+				}
+				else
+				{
+					*e++ = (u32)&ctab1[t25];
+					arbre |= lignes_arbre[t][0];
+				}
 			}
 			w += n;
 		}
 		if (vides)
 			*e++ = (u32)tab_copie[vides];
 		*e = (u32)tab_fin;
-		for (s16 ly = 0; ly < 25; ly++)
+		for (s16 ly = 0; ly < 25; ly++, arbre >>= 1)
 		{
-			s16 y = rg * 25 + ly;
-			bool b = MODE_B && !(arbre & (1UL << ly));
-			mode_l[y] = b ? LIGNE_B : LIGNE_A;
-			plans_lignes[y] = b ? (u32)plan_vide : (u32)(plans + rg * PLAN_TAILLE);
+			bool b = MODE_B && !(arbre & 1);
+			*ml++ = b ? LIGNE_B : LIGNE_A;
+			*pl++ = b ? (u32)plan_vide : (u32)plan;
 		}
 	}
 	for (s16 y = AP_H; y < H; y++)
 		mode_l[y] = y < PL_MUR_Y ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
 	espacer_entrees();
+	static u8 mode_prec[H];						// structure de la liste d'affichage changee ?
+	if (memcmp(mode_prec, mode_l, H))
+	{
+		memcpy(mode_prec, mode_l, H);
+		structure_ver++;
+	}
 }
 
 // plan du mur : une seule "rangee" (lignes 179-199), colonne c du monde -> tuile PL_MUR0 + c mod 10 (motif de 320 px)
@@ -460,25 +489,37 @@ struct code_t
 
 struct affichage_t { u32 adr; u8 hs, lw; };
 
-// registres video d'une ligne : ruban (mode A) ou fond0 avec le decalage de sa bande (mode B)
+// registres video d'une ligne : ruban (mode A) ou fond0 avec le decalage de sa bande (mode B) ; decalages des lignes
+// en tables (gcc appelle une routine lente pour une multiplication 32 bits)
+static u16 off_ruban[H], off_fond0[H];			// 168 y, 320 y (< 65536)
+
+static void preparer_offsets()
+{
+	for (s16 y = 0; y < H; y++)
+	{
+		off_ruban[y] = (u16)(RUBAN_LIGNE * (u16)y);
+		off_fond0[y] = (u16)(FOND0_LIGNE * (u16)y);
+	}
+}
+
 static inline void registres(affichage_t &a, s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	if (mode_l[y] == LIGNE_M)
 	{
-		a.adr = (u32)(mur_ruban[b] + (s32)RUBAN_LIGNE * (y - PL_MUR_Y) + 8 * (s32)mur_w0);
+		a.adr = (u32)mur_ruban[b] + (u16)(off_ruban[y] - off_ruban[PL_MUR_Y]) + 8 * (u32)(u16)mur_w0;
 		a.hs = mur_hs;
 		a.lw = a.hs ? 0 : 4;
 	}
 	else if (mode_l[y] == LIGNE_B)
 	{
 		s16 p = p0[bande_de[y]];
-		a.adr = (u32)(fond0b[b] + (s32)y * FOND0_LIGNE + 8 * (p >> 4));
+		a.adr = (u32)fond0b[b] + off_fond0[y] + 8 * (u32)(u16)(p >> 4);
 		a.hs = p & 15;
 		a.lw = a.hs ? (FOND0_LIGNE - 168) / 2 : (FOND0_LIGNE - 160) / 2;
 	}
 	else
 	{
-		a.adr = (u32)(ruban[b] + (s32)RUBAN_LIGNE * y + 8 * (s32)w0);
+		a.adr = (u32)ruban[b] + off_ruban[y] + 8 * (u32)(u16)w0;
 		a.hs = (camera + 3) & 15;
 		a.lw = a.hs ? 0 : 4;
 	}
@@ -577,6 +618,9 @@ static void couleurs(code_t &c, const u16 *p, s16 a, s16 z)
 	}
 }
 
+#if PROFIL
+static u32 prof_entrees;
+#endif
 #if LISTE_TEST
 // essai du Timer B : la couleur de la place LISTE_TEST (un gris du ciel) change a des lignes connues
 static const s16 essai_lignes[] = { 10, 20, 30, 40, 46, 52, 57, 62, 66, 70, 73, 76, 79, 81, 83, 0 };	// ecarts >= 2
@@ -596,16 +640,66 @@ static void preparer_liste(s16 b, s16 w0, s32, const s16 *)
 	}
 }
 #else
+// Les couleurs sont fixes ; la structure de la liste (lignes des entrees, ecritures) ne depend que de mode_l : elle
+// n'est regeneree que si mode_l change (structure_ver). Sinon seules les valeurs variables sont reecrites : cible de
+// l'attente (fin de la ligne y - 1) et registres video.
+struct retouche_t
+{
+	s16 y;
+	u16 *cible;									// immediat du cmp.w de l'attente
+	u16 *video;									// 0, ou immediat du premier move.b (les suivants : + 3 mots)
+};
+static const int RETOUCHES = 100;
+static retouche_t retouches[NB_TAMPONS][RETOUCHES];
+static s16 nb_retouches[NB_TAMPONS];
+static u16 liste_ver[NB_TAMPONS];
+
+static inline u16 cible_de(s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
+{
+	affichage_t prec;							// ligne y - 1 : son debut + sa longueur = debut naturel de la ligne y
+	registres(prec, y - 1, b, w0, camera, p0);
+	return (u16)(prec.adr + (mode_l[y - 1] == LIGNE_B ? FOND0_LIGNE : RUBAN_LIGNE));
+}
+
+static inline void ecrire_video(u16 *v, const affichage_t &r)
+{
+	v[0] = (u8)(r.adr >> 16);
+	v[3] = (u8)(r.adr >> 8);
+	v[6] = (u8)r.adr;
+	v[9] = r.hs;
+	v[12] = r.lw;
+}
+
 static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	u16 *l = listes[b];
 	while (liste_armee == (u8 *)l) { }			// encore affichee (mesures sans attente) : attendre la VBL
+	retouche_t *rt = retouches[b];
+	if (liste_ver[b] == structure_ver)
+	{
+		for (s16 n = nb_retouches[b]; n > 0; n--, rt++)
+		{
+			*rt->cible = cible_de(rt->y, b, w0, camera, p0);
+			if (rt->video)
+			{
+				affichage_t r;
+				registres(r, rt->y, b, w0, camera, p0);
+				ecrire_video(rt->video, r);
+			}
+#if PROFIL
+			prof_entrees++;
+#endif
+		}
+		return;
+	}
+	liste_ver[b] = structure_ver;
 #if LISTE_DUMP
 	dump_n = b * 32;
 #endif
 	code_t c = { l + 8, 0 };
 	etat_liste e = { 0, 0, 0, 0 };
 	l[0] = 0;
+	s16 n = 0;
 	for (s16 y = 2; y < H; y++)					// (rien a la ligne 1 : espacer_entrees)
 	{
 		bool video = mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]);
@@ -614,13 +708,22 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			continue;
 		const u16 *p = &pal[y * 16];
 		s16 a = pal_a[y];
-		if (c.p > l + LISTE_MOTS - 80)
+		if (c.p > l + LISTE_MOTS - 80 || n == RETOUCHES)
 			break;
-		affichage_t prec;						// ligne y - 1 : son debut + sa longueur = debut naturel de la ligne y
-		registres(prec, y - 1, b, w0, camera, p0);
-		entree(c, l, e, y, (u16)(prec.adr + (mode_l[y - 1] == LIGNE_B ? FOND0_LIGNE : RUBAN_LIGNE)));
+		entree(c, l, e, y, cible_de(y, b, w0, camera, p0));
+		rt->y = y;
+		rt->cible = c.p - 3;					// cmp.w #cible,d0 ; dbeq d1,.w (2 mots)
+		rt->video = 0;
+#if LISTE_DUMP
+		if (dump_n <= 64)
+			rt->cible -= 6;						// (ecritures de mesure apres l'attente)
+#endif
+#if PROFIL
+		prof_entrees++;
+#endif
 		if (video)
 		{
+			rt->video = c.p + 1;
 			affichage_t r;
 			registres(r, y, b, w0, camera, p0);
 			c.octet((u8)(r.adr >> 16), 0x8205);
@@ -632,7 +735,10 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		if (z >= 0)
 			couleurs(c, p, a, z);
 		fin_entree(c, e);
+		rt++;
+		n++;
 	}
+	nb_retouches[b] = n;
 }
 #endif
 
@@ -646,18 +752,25 @@ static const int HEROS_RANG0 = PL_HEROS_Y / 25;	// premiere rangee de tuiles sou
 
 struct heros_trace_t							// ce que le heros a recouvert dans un tampon
 {
-	s16 valide, w_a;							// groupe du ruban (lignes en mode A)
+	s16 valide;
 	s16 nb;										// lignes en mode B : leurs adresses dans fond0b
 	u8 *b_dst[PL_HEROS_H];
+	s16 na;										// lignes en mode A : leurs adresses dans le ruban, et ce qu'il y avait
+	u8 *a_dst[PL_HEROS_H];
+	u8 a_sauve[PL_HEROS_H * 24];
 };
 static heros_trace_t heros_trace[NB_TAMPONS];
 
-// lignes en mode B : remettre le fond sous l'ancien heros (3 groupes par ligne, depuis fond0)
+// remettre ce qu'il y avait sous l'ancien heros : lignes en mode B depuis fond0 (3 groupes par ligne), lignes en mode A
+// depuis la copie faite avant son dessin (le ruban redevient celui de l'image precedente de ce tampon, sans heros)
 static void heros_effacer_b(s16 b)
 {
 	heros_trace_t &t = heros_trace[b];
 	if (t.valide)
+	{
 		effacer_heros(t.b_dst, t.nb, (long)(fond0 - fond0b[b]));
+		restaurer_heros(t.a_dst, t.na, t.a_sauve);
+	}
 }
 
 // pointeurs avances de ligne en ligne (pas de multiplication 32 bits : gcc appelle une routine lente)
@@ -666,11 +779,12 @@ static void heros_dessiner(s16 b, s16 w0, s32 camera, const s16 *p0)
 	static u32 lignes[2 * PL_HEROS_H];
 	heros_trace_t &t = heros_trace[b];
 	s32 fa = camera + 3 + PL_HEROS_X;			// ruban : pixel du monde sous x = 140
-	t.w_a = (s16)(fa >> 4);
+	s16 w_a = (s16)(fa >> 4);
 	t.nb = 0;
+	t.na = 0;
 	const s32 IMAGE = 16L * PL_HEROS_H * HEROS_OCTETS, DECALAGE = (s32)PL_HEROS_H * HEROS_OCTETS;
 	const u8 *im = heros_dat + heros_image * IMAGE;
-	u8 *dst_a = ruban[b] + (s32)RUBAN_LIGNE * PL_HEROS_Y + 8 * (s32)t.w_a;
+	u8 *dst_a = ruban[b] + (s32)RUBAN_LIGNE * PL_HEROS_Y + 8 * (s32)w_a;
 	const u8 *src_a = im + (fa & 15) * DECALAGE;
 	u8 *ligne_b = fond0b[b] + (s32)FOND0_LIGNE * PL_HEROS_Y;
 	s16 bande = -1;
@@ -696,6 +810,7 @@ static void heros_dessiner(s16 b, s16 w0, s32 camera, const s16 *p0)
 		{
 			*l++ = (u32)dst_a;
 			*l++ = (u32)src_a;
+			t.a_dst[t.na++] = dst_a;
 		}
 		dst_a += RUBAN_LIGNE;
 		src_a += HEROS_OCTETS;
@@ -703,9 +818,42 @@ static void heros_dessiner(s16 b, s16 w0, s32 camera, const s16 *p0)
 		dst_b += FOND0_LIGNE;
 		src_b += HEROS_OCTETS;
 	}
+	sauver_heros(t.a_dst, t.na, t.a_sauve);
 	dessiner_heros(lignes, PL_HEROS_H);
 	t.valide = 1;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+//	Profil (-DPROFIL=1) : Timer A du MFP en compteur libre (prediviseur 200 : un tic = 651 cycles), une interruption
+//	par tour compte les tours (src/liste.s, prof_temps). Temps reel (interruptions comprises), par poste.
+
+#if PROFIL
+static const int NPROF = 10;
+static u32 prof_murcol;
+static u32 prof_appels;
+static const char *const prof_nom[NPROF] = { "effacer heros", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
+	"heros", "liste", "image (total)", "plans (C)", "mur (compo)" };
+static u32 prof[NPROF], prof_images;
+static u32 prof_t;
+extern "C" { void prof_demarrer(); u32 prof_temps(); }
+
+static void prof_init()
+{
+	prof_demarrer();
+	prof_t = prof_temps();
+}
+
+static inline u32 prof_lire()					// tics depuis le point precedent
+{
+	u32 t = prof_temps();
+	u32 d = t - prof_t;
+	prof_t = t;
+	return d;
+}
+#define PROF(k) (prof[k] += prof_lire())
+#else
+#define PROF(k)
+#endif
 
 // ---------------------------------------------------------------------------------------------------------------------
 //	Une image dans le tampon b
@@ -717,7 +865,11 @@ static void composer(s16 b, s32 camera)
 	s16 pw0 = fenetre_prec[b];
 	u8 *r = ruban[b];
 
+#if PROFIL
+	prof_lire();
+#endif
 	heros_effacer_b(b);
+	PROF(0);
 
 	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
 	static s16 plans_w0 = -1000;
@@ -725,7 +877,11 @@ static void composer(s16 b, s32 camera)
 	{
 		preparer_plans(w0);
 		plans_w0 = w0;
+#if PROFIL
+		prof_appels++;
+#endif
 	}
+	PROF(8);
 
 	static compo_t cfg;
 	cfg.dst = r + 8 * (s32)w0;
@@ -753,8 +909,10 @@ static void composer(s16 b, s32 camera)
 		cfg.b[cfg.nb].src = fond_bandes[k] + ((u & 15) * NG_SRC + j0) * 8;
 		cfg.nb++;
 	}
+	PROF(1);
 #if BENCH_PARTIE != 9
 	composer_code(&cfg);
+	PROF(2);
 #if BENCH_PARTIE == 1
 	composer_code(&cfg);
 #endif
@@ -767,12 +925,7 @@ static void composer(s16 b, s32 camera)
 			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, &cfg, 8 * (w - w0), RANGEES, 0);
 #endif
 		}
-	// colonnes de l'ancien heros dans ce ruban (lignes en mode A) : groupes pleins et figes a reecrire
-	if (heros_trace[b].valide)
-		for (s16 w = heros_trace[b].w_a; w < heros_trace[b].w_a + 3; w++)
-			if (w >= w0 && w < w0 + NG && w >= pw0 && w < pw0 + NG)
-				composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, &cfg, 8 * (w - w0),
-					RANGEES - HEROS_RANG0, HEROS_RANG0);
+	PROF(3);
 #endif
 	fenetre_prec[b] = w0;
 
@@ -814,7 +967,9 @@ static void composer(s16 b, s32 camera)
 			cm.nb++;
 		}
 #if BENCH_PARTIE != 9
+		PROF(4);
 		composer_code(&cm);
+		PROF(9);
 		s16 pm = mur_prec[b];
 		static u16 col_mur;
 		for (s16 w = mur_w0; w < mur_w0 + NG; w++)
@@ -823,13 +978,18 @@ static void composer(s16 b, s32 camera)
 				u16 c10;
 				divu16((u32)(w >> 1), 10, &c10);
 				col_mur = PL_MUR0 + c10;
+#if PROFIL
+				prof_murcol++;
+#endif
 				composer_bord(rm + 8 * (s32)w, &col_mur, tuile_recs, w & 1, &cm, 8 * (w - mur_w0), 1, 0);
 			}
 #endif
 		mur_prec[b] = mur_w0;
 	}
+	PROF(4);
 
 	heros_dessiner(b, w0, camera, p0);
+	PROF(5);
 #if BENCH_PARTIE == 7
 	for (s16 k = 0; k < 20; k++)				// mesure : cout du heros (effacement + dessin) x 20
 	{
@@ -845,6 +1005,7 @@ static void composer(s16 b, s32 camera)
 	u16 *l = listes[b];
 	*(u32 *)&l[4] = r0.adr;
 	l[6] = (u16)((r0.hs << 8) | r0.lw);
+	PROF(6);
 }
 
 // image du tampon b terminee : liste_vbl la montrera (2 VBL au moins apres la precedente). En mesure sans attente
@@ -1002,9 +1163,13 @@ int AGT_EntryPoint()
 		vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
 #endif
 		preparer_palette();
+		preparer_offsets();
 
 #if BENCH
 		liste_rythme = 1;
+#endif
+#if PROFIL
+		prof_init();
 #endif
 		// premiere image
 		composer(0, camera);
@@ -1091,6 +1256,18 @@ int AGT_EntryPoint()
 			composer(b, camera);
 			montrer(b);
 			image++;
+#if PROFIL
+			{
+				static u32 t0;
+				u32 t = prof_temps();
+				if (image > 1)
+				{
+					prof[7] += t - t0;
+					prof_images++;
+				}
+				t0 = t;
+			}
+#endif
 		}
 
 		*(volatile u32 *)0xa0 = 0;
@@ -1110,6 +1287,15 @@ int AGT_EntryPoint()
 	for (s16 i = 0; i < dump_n && i < 30; i++)
 		printf(" %d:%04x:%d:%04x", dump_y[i], dump_cible[i], (s16)dump_reste[i], dump_lu[i]);
 	printf("\r\n");
+#endif
+#if PROFIL
+	printf("BENCH profil (%ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld ; colonnes du mur : %ld\r\n",
+		(long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels, (long)prof_murcol);
+	for (s16 k = 0; k < NPROF; k++)
+	{
+		long c = (long)(prof[k] * 651 / prof_images * 100 / 160256);	// centiemes de VBL
+		printf("BENCH   %-15s %ld.%02ld\r\n", prof_nom[k], c / 100, c % 100);
+	}
 #endif
 #if ETALON_PLAINE
 	printf("BENCH etalon %ld VBL (74.9 sans interruption) : interruptions %ld %%\r\n", (long)etalon_vbl,
