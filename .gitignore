@@ -1,0 +1,15 @@
+# donnees de l'original et derivees : jamais dans le depot
+orig/
+assets/extracted/
+# outils installes par scripts/setup-tools.sh
+tools/
+emu/rom/
+# produits de compilation
+build/
+cache/
+emu/hd/*.PRG
+emu/hd/*.prg
+emu/hd/*.DAT
+shots/
+# genere par config.sh d AGT
+hostinfo.txt
