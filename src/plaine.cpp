@@ -69,8 +69,12 @@ AGT_MAIN;
 #ifndef SON
 #define SON 1						// son (docs/son-ste.md) : 0 = muet
 #endif
-#ifndef MUR_FORET
-#define MUR_FORET 1					// mur en foret : 1 visible (comme l'original), 0 cache (touche M : bascule)
+#ifndef MUR_FORET							// mur en foret : 1 visible (comme l'original), 0 cache (defaut depuis le 2026-10-13,
+#if FIGE || ((AUTOTEST == 1 || AUTOTEST == 2) && !BENCH_TOUR)	//  choix du proprietaire ; touche M : bascule) ; visible
+#define MUR_FORET 1							//  dans les variantes comparees au rendu de reference
+#else
+#define MUR_FORET 0
+#endif
 #endif
 #ifndef SON_FREQ
 #define SON_FREQ 0					// 0 = 6258 Hz (choix du proprietaire), 1 = 12517 Hz
@@ -158,7 +162,7 @@ extern "C"
 	void code_copie2();
 	void code_fin_ligne2();
 	struct ligne_t;
-	void retoucher_lignes(long w0, const u8 *mode, ligne_t *lg, u32 *plans, const u16 *code_saut, const u32 *plan_vide,
+	void retoucher_lignes(long w0, const u8 *mode, ligne_t *lg, u32 *plans, const u32 *suites, const u32 *plan_vide,
 		long n);
 	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8,
 		long rangees, long rang0);
@@ -409,6 +413,17 @@ static void preparer_tables_code()
 static inline u32 adr_suite(u8 g, s16 n)		// recopie ou saut de n groupes (1-21)
 {
 	return g == G_E ? (u32)code_copie2 + (NG - n) * 4 : (u32)&code_saut[(n - 1) * 6];
+}
+
+static u32 suites[NG + 1][2];					// [n][genre E, S] : adresse_suite (retoucher_lignes)
+
+static void preparer_suites()
+{
+	for (s16 n = 1; n <= NG; n++)
+	{
+		suites[n][G_E] = adr_suite(G_E, n);
+		suites[n][G_S] = adr_suite(G_S, n);
+	}
 }
 
 // genres des lignes de tuiles (paire de groupes)
@@ -939,7 +954,7 @@ static void prof_init()
 		mode_l[y] = LIGNE_A;
 	u32 t0 = prof_temps();
 	for (s16 i = 0; i < 10; i++)
-		retoucher_lignes(40 + i, modes_a, lg, plans_essai, code_saut, plan_vide2, AP_H);
+		retoucher_lignes(40 + i, modes_a, lg, plans_essai, &suites[0][0], plan_vide2, AP_H);
 	prof_essai = prof_temps() - t0;
 	t0 = prof_temps();
 	for (s16 i = 0; i < 10; i++)
@@ -1292,7 +1307,7 @@ static void composer(s16 b, s32 camera)
 		mur_bascule = false;
 		preparer_plans(w0);
 		PROF(8);
-		retoucher_lignes(w0, mode_l, lg, plans_lignes, code_saut, plan_vide2, AP_H);
+		retoucher_lignes(w0, mode_l, lg, plans_lignes, &suites[0][0], plan_vide2, AP_H);
 		PROF(10);
 		plans_w0 = w0;
 #if PROFIL
@@ -1533,6 +1548,7 @@ int AGT_EntryPoint()
 		return -1;
 	}
 	preparer_tables_code();
+	preparer_suites();
 	if (!preparer() || !preparer_lignes())
 	{
 		printf("memoire insuffisante\r\n");

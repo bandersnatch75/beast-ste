@@ -258,13 +258,25 @@ LG_RET	=	40			; w : retouche en place
 LG_TAILLE =	44
 ; info_t : +0 w groupes, +2 w tuile * 100 (X), +4 octet genre (0 recopie, 1 saut, 2 morceau) ; 8 octets
 
+; adresse d'une suite de d3 groupes (1-21) de genre d1.b (0 recopie, 1 saut) -> d3, par la table d5 (sans
+; branchement : ~35 cycles de moins qu'un sous-programme) ; \1 : registre d'adresse libre
+	.macro	adr_suite
+	lsl.w	#3,d3
+	and.w	#1,d1
+	add.w	d1,d1
+	add.w	d1,d1
+	add.w	d1,d3
+	move.l	d5,\1
+	move.l	(\1,d3.w),d3
+	.endm
+
 _retoucher_lignes:
 	movem.l	d2-d7/a2-a6,-(sp)
 	move.l	ARGS(sp),d7			; d7 = w0
 	move.l	ARGS+4(sp),a5			; a5 = modes
 	move.l	ARGS+8(sp),a6			; a6 = ligne
 	move.l	ARGS+12(sp),a4			; a4 = plans
-	move.l	ARGS+16(sp),d5			; d5 = code_saut
+	move.l	ARGS+16(sp),d5			; d5 = table des suites : [n 0-21][genre 0 recopie, 1 saut] adresses
 	moveq	#NG_FEN-1,d6
 	add.w	d7,d6				; d6 = dernier groupe de la fenetre
 	move.l	ARGS+24(sp),d4
@@ -347,7 +359,7 @@ _retoucher_lignes:
 	sub.w	d0,d3
 	sub.w	d2,d3
 	move.b	4(a1),d1
-	bsr.s	.rl_adr
+	adr_suite	a1
 	move.l	d3,(a0)
 	bra.s	.rl_bout
 .rl_deux:
@@ -364,7 +376,7 @@ _retoucher_lignes:
 	bra.s	.rl_g
 .rl_gs:	move.w	(a1),d3
 	sub.w	d0,d3
-	bsr.s	.rl_adr
+	adr_suite	a1
 .rl_g:	move.l	d3,(a0)
 	move.l	LG_V+4(a6),d3			; droite
 	tst.w	d2
@@ -379,7 +391,7 @@ _retoucher_lignes:
 	bra.s	.rl_d
 .rl_ds:	move.w	(a3),d3
 	sub.w	d2,d3
-	bsr.s	.rl_adr
+	adr_suite	a3
 .rl_d:	move.l	d3,(a2)
 .rl_bout:
 	move.l	a0,(a4)+
@@ -387,25 +399,4 @@ _retoucher_lignes:
 	dbra	d4,.rl_ligne
 .rl_fin:
 	movem.l	(sp)+,d2-d7/a2-a6
-	rts
-; adresse d'une suite de d3 groupes (1-21) de genre d1 (0 recopie, 1 saut) -> d3
-.rl_adr:
-	tst.b	d1
-	bne.s	.rl_saut
-	neg.w	d3
-	add.w	#NG_FEN,d3
-	add.w	d3,d3
-	add.w	d3,d3
-	ext.l	d3
-	add.l	#_code_copie2,d3
-	rts
-.rl_saut:
-	subq.w	#1,d3				; (n - 1) * 12
-	move.w	d3,d1
-	add.w	d3,d3
-	add.w	d1,d3
-	add.w	d3,d3
-	add.w	d3,d3
-	ext.l	d3
-	add.l	d5,d3
 	rts

@@ -393,3 +393,30 @@ ennemis, le mur, le son et 2 ticks de logique)
    plus) : une rangee sans ou avec peu d'arbres montre les tampons des bandes du fond (defilement
    materiel) et les arbres y sont dessines puis effaces.
 Ensuite : mur (lignes 179-199), heros, couleurs du heros (zone 97-174 deja a 15 couleurs).
+
+### Foret avec les ennemis (2026-10-13)
+Profil de la foret dense seule (`PLAINEPF` avec son, `PLAINEPG` sans ; cameras 13400-15200, ennemis,
+heros invincible ; postes separes pour les images ou la fenetre avance d'un groupe : `prof_av`).
+Sans son : 3.1 VBL par image en moyenne, arbres 1.17 ; sur les images ou la fenetre avance (39 % a
+cette lenteur) : retouches +0.86 (127 000 cycles, ~700 par ligne), plans (C) +0.38.
+- **Plans** : `preparer_plans` compare d'abord les masques des lignes d'arbre de chaque rangee a ceux de
+  la fenetre precedente ; s'ils n'ont pas change (foret dense : presque toujours), modes, espacement
+  des entrees et liste restent les memes. Comparaison des modes en mots longs (`memcmp`/`memcpy` de la
+  bibliotheque d'AGT : octet par octet). Plans sur ces images : 0.38 -> 0.14 VBL.
+- **Retouches** : adresses des suites par une table (`suites`, sans sous-programme) : -3 % seulement ;
+  le cout est reparti sur beaucoup de branchements.
+- **Essai abandonne : cohortes** (lignes composees sur 22 groupes a partir de W = w0 ou w0 - 1 selon la
+  parite de la rangee de tuiles, fond a 41 groupes : seule la moitie des lignes est retouchee a chaque
+  avance). Exact (F1-F5, marches), retouches sur ces images 0.86 -> 0.65 (les lignes retouchees
+  avancent de 2 groupes : entrees changees plus souvent), mais le groupe compose en plus coute a chaque
+  image (+0.08 VBL d'arbres) : toute la plaine 70.8 % -> 69.7 % a l'heure, images de 4 VBL 839 -> 1117.
+- **Mur cache en foret par defaut** (`MUR_FORET=0`, choix du proprietaire ; touche M ; visible dans les
+  variantes comparees au rendu de reference).
+
+| boucle Quality, son, ennemis | a l'heure | 3 VBL | 4 | 5+ | moyenne |
+|---|---|---|---|---|---|
+| toute la plaine (PLAINEKP), avant | 70.1 % | 19.8 % | 6.9 % | 3.1 % | 2.43 |
+| + plans (masques par rangee) | 70.8 % | 19.9 % | 6.8 % | 2.6 % | 2.41 |
+| + mur cache en foret | **71.2 %** | 23.0 % | **4.4 %** | 1.4 % | **2.36** |
+| foret dense (PLAINEPF), avant | 3 % | 33 % | 25 % | 39 % | 4.13 |
+| + plans, mur cache | 9 % | 46 % | 26 % | 19 % | **3.58** |
