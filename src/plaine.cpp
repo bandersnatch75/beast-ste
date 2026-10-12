@@ -890,6 +890,47 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 #endif
 
 // ---------------------------------------------------------------------------------------------------------------------
+//	Profil (-DPROFIL=1) : Timer A du MFP en compteur libre (prediviseur 200 : un tic = 651 cycles), une interruption
+//	par tour compte les tours (src/liste.s, prof_temps). Temps reel (interruptions comprises), par poste.
+
+extern "C" { void prof_demarrer(); u32 prof_temps(); }
+#if BENCH_PARTIE == 7
+u32 essai_t[5];
+#endif
+#if PROFIL
+static const int NPROF = 13;
+static u32 prof_appels;
+static const char *const prof_nom[NPROF] = { "effacer objets", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
+	"objets", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches", "ennemis", "heros" };
+static u32 prof[NPROF], prof_images;
+static u32 prof_t;
+
+static u32 prof_essai;
+static void prof_init()
+{
+	prof_demarrer();
+	for (s16 y = 0; y < AP_H; y++)
+		mode_l[y] = LIGNE_A;
+	u32 t0 = prof_temps();
+	for (s16 i = 0; i < 10; i++)
+		retoucher_lignes(40 + i, modes_a, lg, plans_essai, code_saut, plan_vide2, AP_H);
+	prof_essai = prof_temps() - t0;
+	prof_t = prof_temps();
+}
+
+static inline u32 prof_lire()					// tics depuis le point precedent
+{
+	u32 t = prof_temps();
+	u32 d = t - prof_t;
+	prof_t = t;
+	return d;
+}
+#define PROF(k) (prof[k] += prof_lire())
+#else
+#define PROF(k)
+#endif
+
+// ---------------------------------------------------------------------------------------------------------------------
 //	Objets (heros, ennemis, creatures, pieges, energie : src/objets.s, tools-py/make_objets.py), dessines en dernier, par
 //	le Blitter, dans le ruban (lignes en mode A) ou dans la copie du fond du tampon (mode B), comme l'etait le heros.
 //	Un objet est coupe en passes : lignes consecutives de meme destination (mode, bande en mode B), donc de meme decalage
@@ -907,9 +948,14 @@ struct passe_t
 	const u8 *msk;								// masque : idem
 	s16 mpas, skew;
 	u16 *tampon;								// masque decale
-	s16 coul, libre;							// flash : couleur (sinon -1)
+	s16 coul;									// flash : couleur (sinon -1)
+	s16 debut;									// 1 : le premier mot dessine est le mot 0 de l'objet
 };
 static_assert(sizeof(passe_t) == 32, "passe_t : voir src/objets.s");
+#if BENCH_PARTIE == 7
+static passe_t essai_passe;
+static u32 essai_n[2];
+#endif
 
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis fond0)
 static const int TRACES = 200, SAUVE_TAILLE = 16000;
@@ -1044,6 +1090,7 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 			p.skew = s;
 			p.tampon = masque_tampon;
 			p.coul = flash ? flash_z[z] : -1;
+			p.debut = i0 == 0;
 			trace_t &t = tr[ntr];
 			t.dst = p.dst;
 			t.pas = pas;
@@ -1058,7 +1105,13 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 					ok = false;
 				else
 				{
+#if BENCH_PARTIE == 7
+					u32 e0 = prof_temps();
+#endif
 					copie_rect(p.dst, pas, d_sauve, 8 * p.mots, t.nlongs, n);
+#if BENCH_PARTIE == 7
+					essai_t[2] += prof_temps() - e0;
+#endif
 					t.sauve = d_sauve;
 					d_sauve += taille;
 				}
@@ -1066,8 +1119,15 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 			if (ok && (u32)p.mots * n <= sizeof(masque_tampon) / 2)
 			{
 				ntr++;
-#ifndef ESSAI_SANS_BLIT
+#if BENCH_PARTIE == 7
+				u32 e0 = prof_temps();
+#endif
 				objet_passe(&p);
+#if BENCH_PARTIE == 7
+				essai_t[3] += prof_temps() - e0;
+				essai_t[4] += n;
+				if (n > essai_passe.n)
+					essai_passe = p;
 #endif
 			}
 		}
@@ -1120,6 +1180,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	if (fosse)
 		objet(OB_FOSSE + fosse_img, 2 * 0x88 - 128, 0xd9 - M_VSTART);
 #endif
+	PROF(11);
 	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
@@ -1131,6 +1192,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 			objet(OB_EXT + ext + (direction < 0 ? OB_EXT_NB : 0), direction < 0 ? HEROS_X - 16 : HEROS_X + 32,
 				heros_y, heros_ligne0, heros_haut, AP_H, flash != 0);
 	}
+	PROF(12);
 	if (welcome)
 		objet(OB_WELCOME, WELCOME_X, WELCOME_Y);
 	// energie : coeur, puis (energie - 8) sur deux chiffres (pas dans les variantes comparees au rendu de reference)
@@ -1172,47 +1234,6 @@ static void preparer_palettes_objets()
 			pal0_pp[i][k] = k >= 9 ? pp[7 * i + k - 9] : pal[k];
 	}
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-//	Profil (-DPROFIL=1) : Timer A du MFP en compteur libre (prediviseur 200 : un tic = 651 cycles), une interruption
-//	par tour compte les tours (src/liste.s, prof_temps). Temps reel (interruptions comprises), par poste.
-
-extern "C" { void prof_demarrer(); u32 prof_temps(); }
-#if BENCH_PARTIE == 7
-u32 essai_t[2];
-#endif
-#if PROFIL
-static const int NPROF = 11;
-static u32 prof_appels;
-static const char *const prof_nom[NPROF] = { "effacer objets", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
-	"objets", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches" };
-static u32 prof[NPROF], prof_images;
-static u32 prof_t;
-
-static u32 prof_essai;
-static void prof_init()
-{
-	prof_demarrer();
-	for (s16 y = 0; y < AP_H; y++)
-		mode_l[y] = LIGNE_A;
-	u32 t0 = prof_temps();
-	for (s16 i = 0; i < 10; i++)
-		retoucher_lignes(40 + i, modes_a, lg, plans_essai, code_saut, plan_vide2, AP_H);
-	prof_essai = prof_temps() - t0;
-	prof_t = prof_temps();
-}
-
-static inline u32 prof_lire()					// tics depuis le point precedent
-{
-	u32 t = prof_temps();
-	u32 d = t - prof_t;
-	prof_t = t;
-	return d;
-}
-#define PROF(k) (prof[k] += prof_lire())
-#else
-#define PROF(k)
-#endif
 
 // ---------------------------------------------------------------------------------------------------------------------
 //	Une image dans le tampon b
@@ -1344,7 +1365,7 @@ static void composer(s16 b, s32 camera)
 	dessiner_objets(b, w0, camera, p0);
 	PROF(5);
 #if BENCH_PARTIE == 7
-	extern u32 essai_t[2];
+	extern u32 essai_t[5];
 	for (s16 k = 0; k < 20; k++)				// mesure : cout des objets (effacement + dessin) x 20, en tics du
 	{											// Timer A (651 cycles)
 		u32 t0 = prof_temps();
@@ -1353,6 +1374,18 @@ static void composer(s16 b, s32 camera)
 		dessiner_objets(b, w0, camera, p0);
 		essai_t[0] += t1 - t0;
 		essai_t[1] += prof_temps() - t1;
+	}
+	if (essai_passe.n >= 40)
+	{
+		passe_t q = essai_passe;
+		for (s16 k = 0; k < 2; k++)
+		{
+			q.n = k ? 40 : 1;
+			u32 t0 = prof_temps();
+			for (s16 i = 0; i < 200; i++)
+				objet_passe(&q);
+			essai_n[k] += prof_temps() - t0;
+		}
 	}
 #endif
 
@@ -1706,6 +1739,10 @@ int AGT_EntryPoint()
 	}
 #elif BENCH
 #if BENCH_PARTIE == 7
+	printf("BENCH passe du heros (%d mots) : 1 ligne %ld cycles, 40 lignes %ld cycles\r\n", essai_passe.mots,
+		(long)(essai_n[0] * 651 / 200), (long)(essai_n[1] * 651 / 200));
+	printf("BENCH dont copies %ld, objet_passe %ld cycles (lignes %ld)\r\n", (long)(essai_t[2] * 651 / (20L * BENCH)),
+		(long)(essai_t[3] * 651 / (20L * BENCH)), (long)(essai_t[4] / (20L * BENCH)));
 	printf("BENCH objets : effacer %ld, dessiner %ld cycles ; passes %d, sauve %ld octets\r\n",
 		(long)(essai_t[0] * 651 / (20L * BENCH)), (long)(essai_t[1] * 651 / (20L * BENCH)), nb_traces[0],
 		(long)(d_sauve - sauve_pool[d_b]));

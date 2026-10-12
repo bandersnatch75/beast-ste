@@ -46,6 +46,7 @@ P_MPAS	=	20	; w : octets par ligne du masque (2 (w + 2))
 P_SKEW	=	22	; w : decalage fin s
 P_TAMPON =	24	; l : tampon du masque decale (n mots par ligne)
 P_COUL	=	28	; w : -1, ou couleur du flash (demi-teinte)
+P_DEBUT	=	30	; w : 1 si le premier mot dessine est le mot 0 de l'objet (premiere colonne sans FXSR)
 
 ARGS	=	4+44
 MASQUE_MOTS =	20			; mots au plus par transfert du masque (~170 cycles)
@@ -139,6 +140,16 @@ _objet_passe:
 	move.w	d7,BLT_DYI.w
 	move.l	P_SRC(a6),a0
 	add.w	d2,a0
+	move.w	P_SKEW(a6),d7			; FXSR, sauf pour la colonne du mot 0 de l'objet (le mot
+	tst.w	d2				;  lu d'avance serait le groupe vide, et le masque y est a 0 :
+	bne.s	.fx				;  4 acces de moins par ligne)
+	tst.w	P_DEBUT(a6)
+	beq.s	.fx
+	addq.l	#8,a0				; source : n lectures, Y = 2 - 8 (n - 1)
+	move.w	BLT_DYI.w,BLT_SYI.w
+	bra.s	.sk
+.fx:	or.w	#$80,d7
+.sk:	move.b	d7,BLT_SKEW.w
 	move.l	P_DST(a6),d7
 	add.w	d2,d7
 	move.l	d7,a6				; (a6 : destination ; la passe est relue par la pile)
