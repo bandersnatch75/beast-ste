@@ -110,6 +110,15 @@ AGT_MAIN;
 #ifndef FEU_DUREE
 #define FEU_DUREE 10
 #endif
+#ifndef BANDEAU								// lignes 0 a BANDEAU - 1 : bandeau noir fixe avec le compteur d'energie (comme le
+#define BANDEAU (ENNEMIS ? 22 : 0)			//  mode Performance de beast-falcon) ; 0 : ciel et compteur dessine chaque image
+#endif
+#ifndef COMPTEUR_ANIME
+#define COMPTEUR_ANIME 0						// bandeau : 1 = cadran anime (redessine a chaque image du cadran)
+#endif
+#ifndef COMPTEUR_IMAGE
+#define COMPTEUR_IMAGE 4						// image du cadran fixe : la trace magenta vive au milieu (choix du proprietaire)
+#endif
 #ifndef ENERGIE_DEPART
 #define ENERGIE_DEPART 20						// $382d6 ; 8 : mort au premier coup (test)
 #endif
@@ -190,6 +199,7 @@ static u8 *recs;								// [tuile][ligne 25] enregistrements
 static u32 tuile_recs[PL_NTUILES];				// tuile -> ses enregistrements
 static const u16 *carte_r;						// carte de rendu (PLAINE.BIN) : tuile de rendu (tuile, rangee), 0 = vide
 static u32 lignes_arbre[PL_NTUILES][2];			// [tuile][groupe] : bit ly = cette ligne a un pixel d'arbre
+static u8 arbre_groupe[2 * PL_CARTE_COLS + NG];	// groupe du monde -> lignes avec un pixel d'arbre (sous le bandeau)
 static s16 bandes_y0[16], nb_bandes;			// bandes du fond (lignes de meme decalage), y0 et fin (H)
 static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque bande (version 0, groupe 0)
 static s16 bande_de[H];							// ligne -> bande
@@ -313,6 +323,20 @@ static bool preparer()
 				d[k] = tdata[i * 3 + k];
 		}
 	}
+	// densite d'arbres par groupe du monde (mur cache en foret) : lignes avec un pixel d'arbre, sous le bandeau
+	for (s16 w = 0; w < 2 * PL_CARTE_COLS; w++)
+	{
+		s16 n = 0;
+		for (s16 rg = 0; rg < RANGEES; rg++)
+		{
+			u32 m = lignes_arbre[carte_r[(w >> 1) * RANGEES + rg]][w & 1];
+			if (rg == 0 && BANDEAU > 0)
+				m &= ~((1UL << BANDEAU) - 1);
+			for (; m; m >>= 1)
+				n += m & 1;
+		}
+		arbre_groupe[w] = (u8)n;
+	}
 	nb_bandes = 0;
 	for (s16 y = 0; y < H; y++)
 	{
@@ -373,7 +397,7 @@ static u32 plan_vide2[1];						// ligne en mode B : rien
 static u32 plans_lignes[AP_H];					// ligne -> premiere entree de son plan
 // mode de chaque ligne : A = ruban des arbres (compose) ; B = fond0 direct (ligne sans arbre dans la fenetre, herbe
 // 175-178) ; M = ruban du mur (lignes 179-199 : mur compose sur l'herbe)
-enum { LIGNE_A = 0, LIGNE_B = 1, LIGNE_M = 2 };
+enum { LIGNE_A = 0, LIGNE_B = 1, LIGNE_M = 2, LIGNE_H = 3 };	// H : bandeau (tampon fixe, BANDEAU)
 static u8 mode_l[H];							// (adresse paire : lue en mots longs)
 static u16 structure_ver = 1;					// change avec mode_l (liste d'affichage a regenerer)
 
@@ -518,6 +542,12 @@ static void preparer_palette()
 					a = k;
 				z = k;
 			}
+		if (BANDEAU && y == BANDEAU)			// fin du bandeau : les couleurs des arbres (9-15) toujours ecrites
+		{									//  (reecrites a chaque image : couleurs_arbres)
+			if (a > 9)
+				a = 9;
+			z = 15;
+		}
 		pal_a[y] = (s8)a;
 		pal_z[y] = (s8)z;
 		bande_debut[y] = bande_de[y] != bande_de[y - 1];
@@ -557,10 +587,18 @@ static void espacer_entrees()
 }
 
 // modes des lignes (une ligne sans pixel d'arbre dans la fenetre : mode B), puis retouches des plans des lignes A
-// mur cache en foret (essai, MUR_FORET = 0 ou touche M) : foret = au moins MUR_SEUIL lignes 0-174 avec un arbre dans
-// la fenetre ; sans mur, les lignes 179-199 montrent l'herbe directement (mode B, comme 175-178)
+// Mur absent en foret (MUR_FORET = 0 ou touche M) : des trous dans le mur, dans ses propres coordonnees (il defile
+// 3.5 fois plus vite que les arbres), un par foret. Foret = bases ou la densite (groupes de 16 px avec un pixel
+// d'arbre, ligne par ligne, dans la fenetre, lignes BANDEAU-174) depasse MUR_DENSITE ; clairieres de moins de
+// MUR_CLAIRIERE pas fusionnees. Entree dans la foret (base Bs) : la fin du mur est au bord droit de l'ecran, puis
+// defile jusqu'a disparaitre ; sortie (base Be) : son debut entre par la droite (et l'inverse en marchant a gauche).
+// Densites : depart 710, 150 px a gauche 1945, foret dense 2600-2900. (Avant : au moins 120 lignes avec un arbre :
+// le grand arbre du depart cachait le mur.) Ecran entierement dans un trou : lignes 179-199 en herbe directe (mode B).
 static bool mur_foret = MUR_FORET, mur_visible = true, mur_bascule;
-static const s16 MUR_SEUIL = 120;
+static const s16 MUR_DENSITE = 1500, MUR_CLAIRIERE = 46;
+static const int MUR_TROUS_MAX = 32;
+static s16 mur_trous[MUR_TROUS_MAX][2], nb_mur_trous;	// [G1, G2[ en groupes du monde du mur
+static s16 plan_mur_w0 = -1000;
 
 static void preparer_plans(s16 w0)
 {
@@ -569,8 +607,9 @@ static void preparer_plans(s16 w0)
 	// toujours), les modes, l'espacement des entrees et la liste restent les memes (~40 000 cycles de moins)
 	u32 masques[RANGEES];
 	static u32 masques_prec[RANGEES];
-	static bool mur_prec, deja;
-	bool pareil = deja && mur_prec == mur_foret;
+	static bool deja, mur_modes;
+	bool pareil = deja && mur_modes == mur_visible;
+	mur_modes = mur_visible;
 	for (s16 rg = 0; rg < RANGEES; rg++)
 	{
 		u32 arbre = 0;
@@ -592,7 +631,6 @@ static void preparer_plans(s16 w0)
 		pareil &= arbre == masques_prec[rg];
 		masques_prec[rg] = arbre;
 	}
-	mur_prec = mur_foret;
 	deja = true;
 	if (pareil)
 		return;
@@ -603,10 +641,8 @@ static void preparer_plans(s16 w0)
 		for (s16 ly = 0; ly < 25; ly++, arbre >>= 1)
 			*ml++ = (MODE_B && !(arbre & 1)) ? LIGNE_B : LIGNE_A;
 	}
-	s16 na = 0;
-	for (s16 y = 0; y < AP_H; y++)
-		na += mode_l[y] == LIGNE_A;
-	mur_visible = mur_foret || na < MUR_SEUIL;
+	for (s16 y = 0; y < BANDEAU; y++)
+		mode_l[y] = LIGNE_H;
 	for (s16 y = AP_H; y < H; y++)
 		mode_l[y] = y < PL_MUR_Y || !mur_visible ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
 	espacer_entrees();
@@ -627,6 +663,103 @@ static void preparer_plans(s16 w0)
 static u8 plan_mur[256];
 static u32 plans_mur_lignes[PL_MUR_H];
 
+static u32 tab_herbe[2][25];					// groupes du mur dans un trou : herbe recopiee (1 ou 2 groupes)
+
+static inline bool dans_trou(s16 w)
+{
+	if (mur_foret)
+		return false;
+	for (s16 i = 0; i < nb_mur_trous; i++)
+		if (w >= mur_trous[i][0] && w < mur_trous[i][1])
+			return true;
+	return false;
+}
+
+// au moins un groupe du mur visible dans la fenetre du mur (groupes mw0 a mw0 + 20, ou 19 sans decalage fin) ?
+static bool mur_present(s16 mw0, s16 hs)
+{
+	if (mur_foret)
+		return true;
+	s16 fin = mw0 + (hs ? NG : NG - 1);
+	for (s16 i = 0; i < nb_mur_trous; i++)
+		if (mw0 >= mur_trous[i][0] && fin <= mur_trous[i][1])
+			return false;
+	return true;
+}
+
+// Bords des trous cales sur des colonnes vides du motif du mur (320 px, colonnes de 16 px 2, 3 et 19 : rien ;
+// signale par le proprietaire : la coupe tombait au milieu de la barriere) : la fin du mur avant une colonne vide
+// (premier groupe du trou en colonne 2 ou 19), sa reprise juste apres (colonne 4 ou 0) ; le plus proche.
+static const s16 coupe_fin[2] = { 2, 19 }, coupe_debut[2] = { 4, 0 };
+
+static s16 caler_trou(s16 g, const s16 *col, s16 n)
+{
+	for (s16 d = 0; d < 10; d++)
+		for (s16 sgn = -1; sgn <= 1; sgn += 2)
+		{
+			s16 h = g + sgn * d;
+			u16 c;
+			divu16((u32)(u16)h, 20, &c);
+			for (s16 k = 0; k < n; k++)
+				if (c == col[k])
+					return h;
+		}
+	return g;
+}
+
+static void preparer_trous_mur()
+{
+	for (s16 ly = 0; ly < 25; ly++)
+	{
+		tab_herbe[0][ly] = (u32)code_copie + (NG - 1) * 4;
+		tab_herbe[1][ly] = (u32)code_copie + (NG - 2) * 4;
+	}
+	// forets : bases ou la densite de la fenetre des arbres (w0 = (2 base + 3) / 16) depasse MUR_DENSITE
+	static s16 foret[64][2];
+	s16 nf = 0, bs = -1, wd = -1, densite = 0;
+	const s16 BASE_MAX = (s16)((2L * PL_CARTE_COLS * 16 - 340) / 2);
+	for (s16 b = 0; b <= BASE_MAX + 1; b++)
+	{
+		bool f = false;
+		if (b <= BASE_MAX)
+		{
+			s16 w0 = (s16)((2 * b + 3) >> 4);
+			if (w0 != wd)
+			{
+				densite = 0;
+				for (s16 w = w0; w < w0 + NG; w++)
+					densite += arbre_groupe[w];
+				wd = w0;
+			}
+			f = densite > MUR_DENSITE;
+		}
+		if (f && bs < 0)
+			bs = b;
+		else if (!f && bs >= 0)
+		{
+			if (nf > 0 && bs - foret[nf - 1][1] < MUR_CLAIRIERE)
+				foret[nf - 1][1] = b;			// clairiere courte : la foret precedente continue
+			else if (nf < 64)
+			{
+				foret[nf][0] = bs;
+				foret[nf][1] = b;
+				nf++;
+			}
+			bs = -1;
+		}
+	}
+	// trous du mur : [mu(Bs) + 320, mu(Be) + 320[ (mu : pixel du monde du mur au bord gauche de l'ecran)
+	nb_mur_trous = 0;
+	for (s16 i = 0; i < nf && nb_mur_trous < MUR_TROUS_MAX; i++)
+	{
+		s32 m1 = (s32)foret[i][0] * PL_MUR_NUM + PL_MUR_P + 304 + 320;
+		s32 m2 = (s32)foret[i][1] * PL_MUR_NUM + PL_MUR_P + 304 + 320;
+		mur_trous[nb_mur_trous][0] = caler_trou((s16)((m1 + 8) >> 4), coupe_fin, 2);
+		mur_trous[nb_mur_trous][1] = caler_trou((s16)((m2 + 8) >> 4), coupe_debut, 2);
+		nb_mur_trous++;
+	}
+}
+
 static void preparer_plan_mur(s16 w0)
 {
 	u32 *e = (u32 *)plan_mur;
@@ -634,11 +767,15 @@ static void preparer_plan_mur(s16 w0)
 	divu16((u32)(w0 >> 1), 10, &c10);			// colonne mod 10
 	for (s16 w = w0; w < w0 + NG; )
 	{
-		s16 n = (w & 1) ? 1 : (w + 1 < w0 + NG ? 2 : 1);
+		bool trou = dans_trou(w);
+		s16 n = (!(w & 1) && w + 1 < w0 + NG && dans_trou(w + 1) == trou) ? 2 : 1;	// (bord d'un trou : demi-tuile)
 		s16 var = n == 2 ? 0 : (w & 1) ? 2 : 1;
-		*e++ = (u32)&ctab[((s32)var * PL_NTUILES + PL_MUR0 + c10) * 25];
+		if (trou)
+			*e++ = (u32)tab_herbe[n - 1];
+		else
+			*e++ = (u32)&ctab[((s32)var * PL_NTUILES + PL_MUR0 + c10) * 25];
 		w += n;
-		if (++c10 == 10)
+		if (!(w & 1) && ++c10 == 10)			// tuile suivante
 			c10 = 0;
 	}
 	*e = (u32)tab_fin;
@@ -680,9 +817,18 @@ static void preparer_offsets()
 	}
 }
 
+static u8 *bandeau[NB_TAMPONS];					// bandeau fixe (BANDEAU lignes de 160 octets)
+static const int BANDEAU_LIGNE = 160;
+
 static inline void registres(affichage_t &a, s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
 {
-	if (mode_l[y] == LIGNE_M)
+	if (mode_l[y] == LIGNE_H)
+	{
+		a.adr = (u32)bandeau[b] + (u16)(BANDEAU_LIGNE * y);
+		a.hs = 0;
+		a.lw = 0;
+	}
+	else if (mode_l[y] == LIGNE_M)
 	{
 		a.adr = (u32)mur_ruban[b] + (u16)(off_ruban[y] - off_ruban[PL_MUR_Y]) + 8 * (u32)(u16)mur_w0;
 		a.hs = mur_hs;
@@ -785,12 +931,23 @@ static void fin_entree(code_t &c, etat_liste &e)
 static const s16 FLASH_LIGNE = 97, FLASH_PLACE = 8;
 static u16 *flash_imm[NB_TAMPONS];
 
-static void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0)
+// bandeau : les places 9-15 y servent au degrade des chiffres ; a la ligne BANDEAU, la liste ecrit les couleurs des
+// arbres, qui changent (position, eclair, explosion) : immediats de ces ecritures par tampon, reecrits a chaque image
+static u16 *arbres_imm[NB_TAMPONS][7];
+
+static void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0)
 {
 	for (s16 i = a; i <= z; )
 	{
 		if (flash && (i == FLASH_PLACE || (i + 1 == FLASH_PLACE && i < z)))
 			*flash = c.p + (i == FLASH_PLACE ? 1 : 2);	// (move.w #v,adr / move.l #(v1:v2),adr)
+		if (arbres)
+		{
+			if (i >= 9)
+				arbres[i - 9] = c.p + 1;
+			if (i < z && i + 1 >= 9)
+				arbres[i + 1 - 9] = c.p + 2;
+		}
 		if (i < z)
 		{
 			c.long_(((u32)p[i] << 16) | p[i + 1], (u16)(0x8240 + 2 * i));
@@ -844,7 +1001,8 @@ static inline u16 cible_de(s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	affichage_t prec;							// ligne y - 1 : son debut + sa longueur = debut naturel de la ligne y
 	registres(prec, y - 1, b, w0, camera, p0);
-	return (u16)(prec.adr + (mode_l[y - 1] == LIGNE_B ? FOND0_LIGNE : RUBAN_LIGNE));
+	u8 m = mode_l[y - 1];
+	return (u16)(prec.adr + (m == LIGNE_B ? FOND0_LIGNE : m == LIGNE_H ? BANDEAU_LIGNE : RUBAN_LIGNE));
 }
 
 static inline void ecrire_video(u16 *v, const affichage_t &r)
@@ -880,6 +1038,8 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	}
 	liste_ver[b] = structure_ver;
 	flash_imm[b] = 0;
+	for (s16 k = 0; k < 7; k++)
+		arbres_imm[b][k] = 0;
 #if LISTE_DUMP
 	dump_n = b * 32;
 #endif
@@ -920,7 +1080,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			c.octet(r.lw, 0x820F);
 		}
 		if (z >= 0)
-			couleurs(c, p, a, z, y == FLASH_LIGNE ? &flash_imm[b] : 0);
+			couleurs(c, p, a, z, y == FLASH_LIGNE ? &flash_imm[b] : 0, BANDEAU && y == BANDEAU ? arbres_imm[b] : 0);
 		fin_entree(c, e);
 		rt++;
 		n++;
@@ -1075,7 +1235,7 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 	s16 w = lw(e);
 	if (h < 0)
 		h = lw(e + 2) - l0;
-	s16 y0 = y < 0 ? 0 : y, y1 = y + h;
+	s16 y0 = y < BANDEAU ? BANDEAU : y, y1 = y + h;	// (cache par le bandeau)
 	if (bas > AP_H)
 		bas = AP_H;
 	if (y1 > bas)
@@ -1180,6 +1340,53 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 	}
 }
 
+// image fixe img au pixel x de la ligne y d'un tampon lineaire (bandeau : lignes de 160 octets), une variante
+static void objet_fixe(u8 *tampon, s16 pas, s16 img, s16 x, s16 y)
+{
+	const u8 *e = ob_img + 24 * img;
+	s16 w = lw(e), h = lw(e + 2), s = x & 15;
+	passe_t p;
+	p.dst = tampon + mulu16(y, pas) + 8 * (x >> 4);
+	p.dpas = pas;
+	p.n = h;
+	p.src = ob_data + ll(e + 8);
+	p.spas = 8 * (w + 2);
+	p.mots = s ? w + 1 : w;
+	p.msk = ob_data + ll(e + 4);
+	p.mpas = 2 * (w + 2);
+	p.skew = s;
+	p.tampon = masque_tampon;
+	p.coul = -1;
+	p.debut = 1;
+	objet_passe(&p);
+}
+
+// n groupes du bandeau a la couleur de son fond (BANDEAU_FOND : bleu du ciel)
+static void remplir_bandeau(u8 *d, s16 n)
+{
+	u16 *m = (u16 *)d;
+	for (s16 g = 0; g < n; g++)
+		for (s16 p = 0; p < 4; p++)
+			*m++ = (BANDEAU_FOND >> p) & 1 ? 0xffff : 0;
+}
+
+// bandeau du tampon b : compteur redessine seulement s'il a change depuis la derniere image de ce tampon (zone du
+// compteur remise au noir : groupes 1-4, lignes 0-15)
+static void dessiner_bandeau(s16 b, s16 coeur, s16 dz, s16 u)
+{
+	static s16 sig[NB_TAMPONS] = { -1, -1, -1 };
+	s16 g = (s16)((coeur << 8) | (dz << 4) | u);
+	if (sig[b] == g)
+		return;
+	sig[b] = g;
+	u8 *t = bandeau[b];
+	for (s16 y = 0; y < 16; y++)
+		remplir_bandeau(t + BANDEAU_LIGNE * y + 8, 4);
+	objet_fixe(t, BANDEAU_LIGNE, OB_BCOEUR + coeur, HUD_COEUR_X, 0);
+	objet_fixe(t, BANDEAU_LIGNE, OB_BCHIFFRES + dz, HUD_DIZ_X, HUD_CHIFFRES_Y);
+	objet_fixe(t, BANDEAU_LIGNE, OB_BCHIFFRES + u, HUD_UNI_X, HUD_CHIFFRES_Y);
+}
+
 static inline s16 img_enb(s16 i) { return (s16)ll(enb_entete(i) + 8); }	// image du systeme B / A -> rang dans IMG
 static u16 image_compte;						// images composees (clignotement du heros)
 
@@ -1243,7 +1450,6 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	// energie : coeur, puis (energie - 8) sur deux chiffres (pas dans les variantes comparees au rendu de reference)
 	if (!ENNEMIS)
 		return;
-	objet(OB_COEUR + coeur_img, HUD_COEUR_X, 0);
 	s16 e = energie - ENERGIE_MORT;
 	if (e < 0)
 		e = 0;
@@ -1251,21 +1457,31 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		e = 99;
 	u16 u;
 	u16 dz = divu16((u32)e, 10, &u);
+#if BANDEAU
+	dessiner_bandeau(b, COMPTEUR_ANIME ? coeur_img : COMPTEUR_IMAGE, dz, u);
+#else
+	objet(OB_COEUR + coeur_img, HUD_COEUR_X, 0);
 	objet(OB_CHIFFRES + dz, HUD_DIZ_X, HUD_CHIFFRES_Y);
 	objet(OB_CHIFFRES + u, HUD_UNI_X, HUD_CHIFFRES_Y);
+#endif
 }
 
 // palette de la ligne 0 de l'image (couleurs 9-15 : celles des arbres et des objets A et B sur les lignes 0-174) :
 // celle de la position (pp_courante), ou l'eclair (obstacle touche), ou l'explosion du gobelin
 static const int PP_MAX = 16;
 static u16 pal0_eclair[16], pal0_expl[16], pal0_pp[PP_MAX][16];
-static const u16 *palette_image()
+static const u16 *palette_arbres()				// (places 9-15 : couleurs des arbres de l'image)
 {
 	if (en_explosion)
 		return pal0_expl;
 	if (eclair)
 		return pal0_eclair;
 	return pal0_pp[pp_courante];
+}
+
+static const u16 *palette_image()				// ligne 0 : avec le bandeau, la sienne (arbres : ligne BANDEAU)
+{
+	return BANDEAU ? pal : palette_arbres();
 }
 
 static void preparer_palettes_objets()
@@ -1300,6 +1516,16 @@ static void composer(s16 b, s32 camera)
 	objets_effacer(b);
 	PROF(0);
 
+	// mur : visible si un de ses groupes affiches n'est pas dans un trou (forets) ; sinon herbe directe (modes)
+	{
+		u32 mu = (u32)base * PL_MUR_NUM + PL_MUR_P + 304;
+		bool mv = mur_present((s16)(mu >> 4), (s16)(mu & 15));
+		if (mv != mur_visible)
+		{
+			mur_visible = mv;
+			mur_bascule = true;
+		}
+	}
 	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
 	static s16 plans_w0 = -1000;
 	if (w0 != plans_w0 || mur_bascule)
@@ -1377,7 +1603,6 @@ static void composer(s16 b, s32 camera)
 		u16 om, mw0m;
 		divu16(mu + 16, 320, &om);				// decalage du mur o = (base * 7 + 45) mod 320
 		divu16((u32)mur_w0, 20, &mw0m);
-		static s16 plan_mur_w0 = -1000;
 		if (mur_w0 != plan_mur_w0)
 		{
 			preparer_plan_mur(mur_w0);
@@ -1445,6 +1670,14 @@ static void composer(s16 b, s32 camera)
 	preparer_liste(b, w0, camera, p0);
 	if (flash_imm[b])
 		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
+#if BANDEAU
+	{
+		const u16 *pa = palette_arbres();
+		for (s16 k = 0; k < 7; k++)
+			if (arbres_imm[b][k])
+				*arbres_imm[b][k] = pa[9 + k];
+	}
+#endif
 	affichage_t r0;
 	registres(r0, 0, b, w0, camera, p0);
 	u16 *l = listes[b];
@@ -1555,6 +1788,7 @@ int AGT_EntryPoint()
 		Crawcin();
 		return -1;
 	}
+	preparer_trous_mur();
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
 		ruban[b] = (u8 *)Malloc(RUBAN_TAILLE);
@@ -1574,6 +1808,14 @@ int AGT_EntryPoint()
 		}
 		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
 		fond0b[b] = (u8 *)Malloc((s32)H * FOND0_LIGNE);
+		bandeau[b] = (u8 *)Malloc(BANDEAU * BANDEAU_LIGNE + 2);
+		if (!bandeau[b])
+		{
+			printf("memoire insuffisante\r\n");
+			Crawcin();
+			return -1;
+		}
+		remplir_bandeau(bandeau[b], BANDEAU * BANDEAU_LIGNE / 8);
 		sauve_pool[b] = (u8 *)Malloc(SAUVE_TAILLE);
 		if (!fond0b[b] || !sauve_pool[b])
 		{
@@ -1617,6 +1859,19 @@ int AGT_EntryPoint()
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
 		son_musique(2);								// musique du depart de la plaine
 		vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
+#endif
+#if BANDEAU
+		{										// palette du bandeau (places 1-7, puis degrade des chiffres 8-15)
+			static const u16 pb[7] = BANDEAU_PAL, pd[8] = BANDEAU_DEGRADE;
+			u16 *pw = (u16 *)pal;
+			for (s16 y = 0; y < BANDEAU; y++)
+			{
+				for (s16 k = 0; k < 7; k++)
+					pw[y * 16 + 1 + k] = pb[k];
+				for (s16 k = 0; k < 8; k++)
+					pw[y * 16 + 8 + k] = pd[k];
+			}
+		}
 #endif
 		preparer_palette();
 		preparer_offsets();
@@ -1721,6 +1976,7 @@ int AGT_EntryPoint()
 				{
 					mur_foret = !mur_foret;
 					mur_bascule = true;
+					plan_mur_w0 = -1000;		// (trous du mur)
 				}
 				m_prec = key_states[0x32];
 				if (key_states[0x20] && !d_prec)	// D : coup recu (test)

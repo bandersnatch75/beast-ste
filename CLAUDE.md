@@ -66,9 +66,9 @@ ce qui etait impossible avec le Videl du Falcon.
   objets dessines par le Blitter (`src/objets.s`, decalage au dessin), donnees `OBJETS.BIN`
   (`tools-py/make_objets.py`). Commandes : fleches ou joystick, Espace/feu = coup, haut = saut, bas =
   accroupi, D = coup recu (test). Variantes : `PLAINEK` (combat au depart), `PLAINEKC` (cairns),
-  `PLAINEKS` (statue), `PLAINEKA` (actions du heros), `PLAINEKF` (fosse), `PLAINEKP` (profil avec
+  `PLAINEKS` (statue), `PLAINEKA` (actions du heros), `PLAINEKF` (fosse), `PLAINEKL` (gauche depuis le depart : transition du mur), `PLAINEKP` (profil avec
   ennemis, `-DINVINCIBLE`), `PLAINEME` (memoire libre) ; `-DENNEMIS=0` (defaut des variantes de
-  verification et de mesure du decor), `-DENERGIE_DEPART=n`. `scripts/serie.sh PROG VBL N PAS
+  verification et de mesure du decor), `-DENERGIE_DEPART=n`, `-DBANDEAU=22` (bandeau noir fixe des lignes 0-21 avec le compteur, defaut du jeu ; 0 : ciel), `-DCOMPTEUR_ANIME=1`, `-DMUR_FORET=1` (mur visible en foret). `scripts/serie.sh PROG VBL N PAS
   [dossier]` (captures en un lancement) puis `tools-py/planche.py sortie.png captures...`.
 - Son (`docs/son-ste.md`, `src/son.s`) : `SONTEST.PRG` (12517 Hz), `SONTEST6.PRG` (6258 Hz) :
   musique de la plaine, part du processeur (`BENCH`) ; `SONTESTL`/`SONTESTM` : 1700 VBL pour

@@ -420,3 +420,42 @@ cette lenteur) : retouches +0.86 (127 000 cycles, ~700 par ligne), plans (C) +0.
 | + mur cache en foret | **71.2 %** | 23.0 % | **4.4 %** | 1.4 % | **2.36** |
 | foret dense (PLAINEPF), avant | 3 % | 33 % | 25 % | 39 % | 4.13 |
 | + plans, mur cache | 9 % | 46 % | 26 % | 19 % | **3.58** |
+
+### Bandeau noir fixe en haut (2026-10-13, idee du proprietaire, comme le mode Performance de beast-falcon)
+`-DBANDEAU=22` (defaut du jeu ; 0 dans les variantes comparees au rendu de reference) : les lignes 0-21
+sont un mode de ligne de plus (H) qui montre un petit tampon fixe par image (`bandeau`, 22 x 160
+octets, rempli du bleu du ciel) : ni ciel ni arbres a composer, objets coupes a la ligne 22. Le compteur d'energie y est dessine
+seulement quand il change (`dessiner_bandeau`, signature par tampon), en image fixe (image 4 du cadran,
+`COMPTEUR_IMAGE` : la trace magenta vive au milieu, choix du proprietaire ; `COMPTEUR_ANIME=1` : cadran
+anime) ; sa propre palette (places 1-8 : fond du cadran 005, contour 660, fond du bandeau 678 (ciel),
+aiguille 66b, trace b0b/606, points c00 ; chiffres : degrade de 8 bruns (places 8-15, une toutes les 2
+lignes : 321 a a98), suggestion du proprietaire (le bandeau ne montre pas d'arbres : leurs places 9-15 y
+sont libres). La ligne 0 recoit la palette du bandeau ; les couleurs des arbres (9-15, qui changent :
+position, eclair, explosion) sont ecrites par l'entree de la liste a la ligne 22, ses immediats reecrits a
+chaque image (`arbres_imm`). Plus de changement de couleur a la ligne 8 (une entree de moins).
+Nuages en 2 couleurs (autre idee de Performance) : aucun gain sur STE (4 plans toujours, ciel sans arbre
+affiche directement).
+
+| boucle Quality, son, ennemis | a l'heure | 3 VBL | 4+ | moyenne |
+|---|---|---|---|---|
+| toute la plaine (PLAINEKP), mur cache en foret | 71.2 % | 23.0 % | 5.8 % | 2.36 |
+| + bandeau | **82.3 %** | 15.1 % | **2.6 %** | **2.20** |
+| foret dense (PLAINEPF), mur cache | 9 % | 46 % | 45 % | 3.58 |
+| + bandeau | 31 % | 43 % | 25 % | **2.99** |
+
+Mur absent en foret, transition (2026-10-13, demandes du proprietaire : pas de mur au depart, puis il
+apparaissait d'un coup ; "faire defiler le mur jusqu'a ce qu'il disparaisse") : le grand arbre du depart
+couvre presque toutes les lignes (151 sur 153), d'ou l'ancien critere (lignes avec un arbre) trompait.
+Densite = groupes de 16 px avec un arbre, ligne par ligne, dans la fenetre (`arbre_groupe`) : depart 710,
+150 px a gauche 1945, foret dense 2600-2900, foret de la camera 576 ~3000. Au chargement
+(`preparer_trous_mur`) : forets = bases ou la densite depasse 1500 (clairieres de moins de 46 pas
+fusionnees) ; pour chacune, un **trou dans le mur**, dans ses coordonnees (il defile 3.5 fois plus vite que
+les arbres) : [mu(Bs) + 320, mu(Be) + 320[ (mu : pixel du mur au bord gauche de l'ecran). En entrant dans la
+foret, la fin du mur est au bord droit puis defile jusqu'a disparaitre (~46 pas) ; en sortant, son debut
+entre par la droite ; l'inverse en marchant a gauche. Groupes du trou : herbe recopiee (`tab_herbe`, au
+groupe de 16 px pres) ; ecran entierement dans un trou : lignes du mur en herbe directe (mode B, gratuit).
+Bords des trous cales sur des colonnes vides du motif du mur (colonnes de 16 px 2, 3 et 19 du motif de
+320 px ; la coupe tombait au milieu de la barriere) : fin du mur avant une colonne vide, reprise juste
+apres. Variante `PLAINEKL` : gauche depuis le depart.
+Bandeau couleur du ciel (678, demande du proprietaire ; les deux bleus de l'aiguille en un) ; chiffres en
+bruns (les bleus de l'original se confondaient avec le ciel).

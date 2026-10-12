@@ -193,6 +193,16 @@ def heros(imgs, cst):
 # --- affichage de l'energie --------------------------------------------------------------------
 
 
+# places 0-7 du bandeau : noir, fond du cadran, contour, fond du bandeau (bleu du ciel, demande du proprietaire),
+# aiguille, trace (2 magentas), points rouges
+BANDEAU_PAL = [0x000, 0x005, 0x660, 0x678, 0x66B, 0xB0B, 0x606, 0xC00]
+BANDEAU_FOND = 3
+# places 8-15 du bandeau : degrade des chiffres (une place toutes les 2 lignes ; 9-15 sont celles des arbres sur les
+# lignes suivantes, reecrites a la ligne 22 : plaine.cpp) ; bruns du fonce au clair (lisibles sur le ciel ; l'original :
+# du bleu au brun, une couleur par ligne)
+BANDEAU_DEGRADE = [0x321, 0x432, 0x543, 0x654, 0x765, 0x876, 0x987, 0xA98]
+
+
 def hud(imgs, cst):
     e5 = open(os.path.join(ETAT, "etat5.bin"), "rb").read()
     pal5 = mp.line_palettes(e5, 0x1EE66)
@@ -225,6 +235,31 @@ def hud(imgs, cst):
     cst["OB_COEUR_NB"] = ma.HUD_COEUR_IMAGES
     cst["HUD_DIZ_X"], cst["HUD_UNI_X"], cst["HUD_COEUR_X"] = ma.HUD_DIZ_X, ma.HUD_UNI_X, ma.HUD_COEUR_X
     cst["HUD_CHIFFRES_Y"] = 1
+    # bandeau fixe (plaine.cpp, BANDEAU) : sa palette (places 1-8 ; 9-15 : celles des arbres, ecrites
+    # par la ligne 0) et le compteur dans ces couleurs : fond du cadran, contour, aiguille (les 2 bleus
+    # de l'original en un), trace (2 magentas), points rouges, chiffres (degrade en deux tons : place 8)
+    places_b = {k: c for k, c in enumerate(BANDEAU_PAL) if k != BANDEAU_FOND}
+    deg = np.array([8 + (ly * len(BANDEAU_DEGRADE)) // 14 for ly in range(14)], np.uint8)[:, None]
+    for u in range(10):
+        ind = bits(0x594F0 + u * 0x40, 14)
+        r = imgs.ajouter_indices([np.where(ind > 0, deg, 0).astype(np.uint8)], ind > 0)
+        if u == 0:
+            cst["OB_BCHIFFRES"] = r
+
+    def image_b(ind):
+        mots = np.zeros(ind.shape, np.int32)
+        for y in range(ind.shape[0]):
+            for x in range(16):
+                if ind[y, x]:
+                    mots[y, x] = pal5[y][16 + ind[y, x]]
+        return imgs.ajouter_couleurs(mots, ind > 0, places_b)
+    cst["OB_BCOEUR"] = image_b(bits(ma.HUD_COEUR, 15) | (bits(ma.HUD_COEUR + 0x44, 15) << 2))
+    for k in range(1, ma.HUD_COEUR_IMAGES):
+        a2 = ma.HUD_COEUR + k * 0x88
+        image_b(bits(a2, 15) | (bits(a2 + 0x44, 15) << 2))
+    cst["BANDEAU_PAL"] = "{ " + ", ".join(f"0x{mp.ste(c):03x}" for c in BANDEAU_PAL[1:]) + " }"
+    cst["BANDEAU_DEGRADE"] = "{ " + ", ".join(f"0x{mp.ste(c):03x}" for c in BANDEAU_DEGRADE) + " }"
+    cst["BANDEAU_FOND"] = BANDEAU_FOND
 
 
 # --- message WELCOME ---------------------------------------------------------------------------
