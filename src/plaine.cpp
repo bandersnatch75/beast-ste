@@ -81,6 +81,9 @@ AGT_MAIN;
 #ifndef PROFIL
 #define PROFIL 0
 #endif
+#ifndef BENCH_FIN
+#define BENCH_FIN 24000							// BENCH_TOUR : fin du parcours (camera)
+#endif
 #ifndef BENCH_TOUR
 #define BENCH_TOUR 0
 #endif
@@ -367,7 +370,7 @@ static u32 plans_lignes[AP_H];					// ligne -> premiere entree de son plan
 // mode de chaque ligne : A = ruban des arbres (compose) ; B = fond0 direct (ligne sans arbre dans la fenetre, herbe
 // 175-178) ; M = ruban du mur (lignes 179-199 : mur compose sur l'herbe)
 enum { LIGNE_A = 0, LIGNE_B = 1, LIGNE_M = 2 };
-static u8 mode_l[H];
+static u8 mode_l[H];							// (adresse paire : lue en mots longs)
 static u16 structure_ver = 1;					// change avec mode_l (liste d'affichage a regenerer)
 
 enum { G_E = 0, G_S = 1, G_X = 2 };				// genre d'une entree : recopie, saut, morceau
@@ -547,10 +550,15 @@ static const s16 MUR_SEUIL = 120;
 static void preparer_plans(s16 w0)
 {
 	const u16 *carte0 = carte_r + (s32)(w0 >> 1) * RANGEES;
-	u8 *ml = mode_l;
+	// lignes de chaque rangee avec un pixel d'arbre dans la fenetre : si rien n'a change (foret dense : presque
+	// toujours), les modes, l'espacement des entrees et la liste restent les memes (~40 000 cycles de moins)
+	u32 masques[RANGEES];
+	static u32 masques_prec[RANGEES];
+	static bool mur_prec, deja;
+	bool pareil = deja && mur_prec == mur_foret;
 	for (s16 rg = 0; rg < RANGEES; rg++)
 	{
-		u32 arbre = 0;							// lignes de la rangee avec un pixel d'arbre dans la fenetre
+		u32 arbre = 0;
 		const u16 *ct = carte0 + rg;
 		for (s16 w = w0; w < w0 + NG; ct += RANGEES)
 		{
@@ -565,6 +573,18 @@ static void preparer_plans(s16 w0)
 			}
 			w += n;
 		}
+		masques[rg] = arbre;
+		pareil &= arbre == masques_prec[rg];
+		masques_prec[rg] = arbre;
+	}
+	mur_prec = mur_foret;
+	deja = true;
+	if (pareil)
+		return;
+	u8 *ml = mode_l;
+	for (s16 rg = 0; rg < RANGEES; rg++)
+	{
+		u32 arbre = masques[rg];
 		for (s16 ly = 0; ly < 25; ly++, arbre >>= 1)
 			*ml++ = (MODE_B && !(arbre & 1)) ? LIGNE_B : LIGNE_A;
 	}
@@ -575,12 +595,17 @@ static void preparer_plans(s16 w0)
 	for (s16 y = AP_H; y < H; y++)
 		mode_l[y] = y < PL_MUR_Y || !mur_visible ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
 	espacer_entrees();
-	static u8 mode_prec[H];						// structure de la liste d'affichage changee ?
-	if (memcmp(mode_prec, mode_l, H))
-	{
-		memcpy(mode_prec, mode_l, H);
+	static u32 mode_prec[H / 4];				// structure de la liste d'affichage changee ? (mots longs : memcmp et
+	const u32 *ml4 = (const u32 *)mode_l;		//  memcpy de la bibliotheque d'AGT vont octet par octet)
+	bool change = false;
+	for (s16 k = 0; k < H / 4; k++)
+		if (mode_prec[k] != ml4[k])
+		{
+			mode_prec[k] = ml4[k];
+			change = true;
+		}
+	if (change)
 		structure_ver++;
-	}
 }
 
 // plan du mur : une seule "rangee" (lignes 179-199), colonne c du monde -> tuile PL_MUR0 + c mod 10 (motif de 320 px)
@@ -903,9 +928,10 @@ static u32 prof_appels;
 static const char *const prof_nom[NPROF] = { "effacer objets", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
 	"objets", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches", "ennemis", "heros" };
 static u32 prof[NPROF], prof_images;
+static u32 prof_av[NPROF], prof_nav;			// images ou la fenetre avance (plans refaits)
 static u32 prof_t;
 
-static u32 prof_essai;
+static u32 prof_essai, prof_essai2;
 static void prof_init()
 {
 	prof_demarrer();
@@ -915,6 +941,10 @@ static void prof_init()
 	for (s16 i = 0; i < 10; i++)
 		retoucher_lignes(40 + i, modes_a, lg, plans_essai, code_saut, plan_vide2, AP_H);
 	prof_essai = prof_temps() - t0;
+	t0 = prof_temps();
+	for (s16 i = 0; i < 10; i++)
+		preparer_plans(13760 / 16 + i);
+	prof_essai2 = prof_temps() - t0;
 	prof_t = prof_temps();
 }
 
@@ -1247,6 +1277,10 @@ static void composer(s16 b, s32 camera)
 
 #if PROFIL
 	prof_lire();
+	u32 prof_snap[NPROF];
+	for (s16 k = 0; k < NPROF; k++)
+		prof_snap[k] = prof[k];
+	bool prof_avance = w0 != fenetre_prec[b] && false;
 #endif
 	objets_effacer(b);
 	PROF(0);
@@ -1261,6 +1295,9 @@ static void composer(s16 b, s32 camera)
 		retoucher_lignes(w0, mode_l, lg, plans_lignes, code_saut, plan_vide2, AP_H);
 		PROF(10);
 		plans_w0 = w0;
+#if PROFIL
+		prof_avance = true;
+#endif
 #if PROFIL
 		prof_appels++;
 #endif
@@ -1400,6 +1437,14 @@ static void composer(s16 b, s32 camera)
 	l[6] = (u16)((r0.hs << 8) | r0.lw);
 	*(const u16 **)&l[8] = palette_image();
 	PROF(6);
+#if PROFIL
+	if (prof_avance)
+	{
+		for (s16 k = 0; k < NPROF; k++)
+			prof_av[k] += prof[k] - prof_snap[k];
+		prof_nav++;
+	}
+#endif
 }
 
 // image du tampon b terminee : liste_vbl la montrera (2 VBL au moins apres la precedente). En mesure sans attente
@@ -1595,7 +1640,7 @@ int AGT_EntryPoint()
 					tour_vbl += d;
 				}
 				v_prec = g_vbl;
-				if (camera >= 24000)
+				if (camera >= BENCH_FIN)
 					break;
 			}
 #endif
@@ -1710,13 +1755,18 @@ int AGT_EntryPoint()
 	printf("\r\n");
 #endif
 #if PROFIL
-	printf("BENCH profil (%ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld ; essai %ld tics\r\n",
-		(long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels, (long)prof_essai);
+	printf("BENCH profil (SON %d, %ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld ; essai %ld tics\r\n",
+		SON, (long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels, (long)prof_essai);
+	printf("BENCH essais (10 appels, cycles par appel) : retoucher_lignes %ld, preparer_plans %ld\r\n",
+		(long)(prof_essai * 651 / 10), (long)(prof_essai2 * 651 / 10));
 	for (s16 k = 0; k < NPROF; k++)
 	{
 		long c = (long)(prof[k] * 651 / prof_images * 100 / 160256);	// centiemes de VBL
-		printf("BENCH   %-15s %ld.%02ld\r\n", prof_nom[k], c / 100, c % 100);
+		long c2 = prof_nav ? (long)(prof_av[k] * 651 / prof_nav * 100 / 160256) : 0;	// images ou la fenetre avance
+		printf("BENCH   %-15s %ld.%02ld   (fenetre qui avance : %ld.%02ld)\r\n", prof_nom[k], c / 100, c % 100, c2 / 100,
+			c2 % 100);
 	}
+	printf("BENCH   (%ld images ou la fenetre avance)\r\n", (long)prof_nav);
 #endif
 #if ETALON_PLAINE
 	printf("BENCH etalon %ld VBL (74.9 sans interruption) : interruptions %ld %%\r\n", (long)etalon_vbl,

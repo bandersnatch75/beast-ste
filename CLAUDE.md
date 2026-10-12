@@ -77,6 +77,8 @@ ce qui etait impossible avec le Videl du Falcon.
   seul / lecteur seul, morceaux par appel : `SONTESTX.PRG`).
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
+- Piege : noms de fichiers du TOS en 8.3 : une variante de plus de 8 caracteres (`PLAINEH12.PRG`) est lancee
+  comme `PLAINEH1.PRG` par Hatari (GEMDOS) : garder les noms des variantes a 8 caracteres au plus.
 
 ## Outils
 - AGT : `~/Projets/agtools` (depot bitbucket.org/d_m_l/agtools, partage, ne pas y modifier de
