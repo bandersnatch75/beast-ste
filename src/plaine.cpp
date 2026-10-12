@@ -85,6 +85,9 @@ AGT_MAIN;
 #ifndef PROFIL
 #define PROFIL 0
 #endif
+#ifndef BENCH_DEBUT
+#define BENCH_DEBUT -1							// BENCH_TOUR : fin du parcours en marchant a gauche (camera)
+#endif
 #ifndef BENCH_FIN
 #define BENCH_FIN 24000							// BENCH_TOUR : fin du parcours (camera)
 #endif
@@ -1911,7 +1914,7 @@ int AGT_EntryPoint()
 					tour_vbl += d;
 				}
 				v_prec = g_vbl;
-				if (camera >= BENCH_FIN)
+				if (camera >= BENCH_FIN || camera <= BENCH_DEBUT)
 					break;
 			}
 #endif

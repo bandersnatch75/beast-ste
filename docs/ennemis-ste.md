@@ -116,3 +116,7 @@ par le Blitter.
 Zone 4 (fin de la plaine), ecran de fin de partie (apres la mort : nouvelle partie directement),
 arbre mort, lune et
 dirigeables (decor), entree du puits.
+
+Mesures a jour : voir docs/plaine-ste.md ("Correction des mesures", 2026-10-13) : zone 0 seule (PLAINEKZ),
+67.5 % d'images a l'heure avec son, ennemis et bandeau ; les chiffres "toute la plaine" plus haut incluent la
+zone 4 (tuiles pas portees) et l'au-dela du niveau.

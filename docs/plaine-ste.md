@@ -459,3 +459,23 @@ Bords des trous cales sur des colonnes vides du motif du mur (colonnes de 16 px 
 apres. Variante `PLAINEKL` : gauche depuis le depart.
 Bandeau couleur du ciel (678, demande du proprietaire ; les deux bleus de l'aiguille en un) ; chiffres en
 bruns (les bleus de l'original se confondaient avec le ciel).
+
+### Correction des mesures (2026-10-13) : la "foret dense" n'en etait pas une
+Les cameras 13760-14720 (`PLAINEPF`, et la fin des tours de `PLAINEKP`/`PLAINEN8`) sont dans la **zone 4**
+(au-dela de la base `$13de`, camera ~10170) : l'original y recharge les tuiles 101-200 (fin de la plaine,
+abords du chateau, beast-falcon `ZONE4_TUILES`) ; le prototype STE garde celles de la zone 0, d'ou une
+grille de tuiles repetees (tuile 107, troncs) sans logique de decor. L'original s'arrete d'ailleurs au
+chateau (base `$1c86`, camera ~14600) ; les tours a 24000 vont au-dela du niveau (zone peu couteuse : la
+moyenne de toute la plaine en etait flattee). **Zone 4 a porter** (avec le chateau).
+Vraies forets de la zone 0 (densite > 1500) : cameras 0-2976 (a gauche du depart, jusqu'a la fosse :
+feuillage en toit continu) et 6032-6800 (moyenne). Mesures sur le vrai niveau (son, ennemis, bandeau) :
+
+| | a l'heure | 3 VBL | 4+ | moyenne |
+|---|---|---|---|---|
+| zone 0, cameras 640-10100 (`PLAINEKZ`, droite + coups) | **67.5 %** | 27.8 % | 4.6 % | 2.38 |
+| foret de gauche, 2900 -> 400 (`PLAINEPL`, marche a gauche) | 25 % | 49 % | 26 % | 3.05 |
+Foret de gauche : arbres 1.31 VBL, retouches +0.87 sur les images ou la fenetre avance. Modele de cout des
+lignes d'arbres : lignes de ciel ~0.01 VBL (toit continu : rien a gagner a densifier le feuillage) ; lignes
+des troncs devant les montagnes ~0.76 VBL (828 groupes melanges : bords de troncs et de feuillage, 125
+vides). Piste notee (a revoir plus tard, proprietaire) : moins de troncs (~-0.06 VBL par tronc a l'ecran).
+`BENCH_DEBUT` : fin d'un tour en marchant a gauche.
