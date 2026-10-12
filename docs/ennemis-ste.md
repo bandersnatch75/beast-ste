@@ -114,8 +114,10 @@ par le Blitter.
 
 ## Non portes / provisoire
 Zone 4 (fin de la plaine), ecran de fin de partie (apres la mort : nouvelle partie directement),
-arbre mort, lune et
-dirigeables (decor), entree du puits.
+arbre mort, entree du puits.
+Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget deja trop juste : estimes
+~0.3-0.4 VBL pour la lune, ~0.2 pour les dirigeables, derriere les nuages et les arbres, sans sprites ; et
+8 couleurs de plus dans le ciel, deja presque plein). A integrer a l'ecran titre.
 
 Mesures a jour : voir docs/plaine-ste.md ("Correction des mesures", 2026-10-13) : zone 0 seule (PLAINEKZ),
 67.5 % d'images a l'heure avec son, ennemis et bandeau ; les chiffres "toute la plaine" plus haut incluent la
