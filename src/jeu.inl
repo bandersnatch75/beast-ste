@@ -354,9 +354,28 @@ static void obstacles_logique()
 	}
 }
 
-// la marche (sens d) est-elle bloquee par un obstacle ? ($2f7ae, $2ef4c)
+// --- zones (boucle principale $31f8e / $31fa2) ------------------------------------------------------------------------
+// Au passage exact de la base ZONE4_DEBUT en zone 0 : zone 4 (fin de la plaine, chateau : loc_31176, musique 3 ; ses
+// tuiles sont choisies par colonne, make_plaine.py) ; au passage de ZONE0_RETOUR en zone 4 : retour en zone 0 (loc_314b4).
+static const s16 ZONE4_DEBUT = 0x13de, ZONE0_RETOUR = 0x13a6;
+static const s16 ZONE4_FIN = 0x1c86;			// zone 4 : plus de pas a droite ($2f602 : le heros contre la tour)
+static s16 zone;								// 0 ou 4
+static s16 musique = -1;						// morceau a lancer (pris par la boucle de plaine.cpp) ; -1 : rien
+
+static void zones_logique()
+{
+	s16 base = base_monde();
+	if (!zone && base == ZONE4_DEBUT)
+		zone = 4, musique = 3;
+	else if (zone && base == ZONE0_RETOUR)
+		zone = 0, musique = 2;
+}
+
+// la marche (sens d) est-elle bloquee par un obstacle ? ($2f7ae, $2ef4c) ; ou par le chateau
 static bool obstacle_bloque(s16 d)
 {
+	if (zone == 4 && d > 0 && base_monde() == ZONE4_FIN)
+		return true;
 	s16 camera = 2 * base_monde();
 	for (s16 i = 0; i < EA_NB; i++)
 	{
@@ -1091,6 +1110,8 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	coeur_cpt = 1;
 	coeur_img = 0;
 	pp_depart();
+	zone = base_monde() >= ZONE4_DEBUT ? 4 : 0;	// (variantes de test placees en zone 4)
+	musique = zone ? 3 : 2;
 }
 
 // --- un tick ------------------------------------------------------------------------------------------------------------
@@ -1195,6 +1216,7 @@ static void logique(u8 j)
 	}
 fin:
 	passages_pp();
+	zones_logique();
 #if ENNEMIS
 	ennemis_logique();
 	obstacles_logique();

@@ -432,9 +432,10 @@ def construire():
     jeu = open(os.path.join(FALCON, "assets", "extracted", "mem_jeu.bin"), "rb").read()
     pals = b"".join(struct.pack(">7H", *[mp.ste(int.from_bytes(jeu[a + 2 * i:a + 2 * i + 2], "big"))
                                          for i in range(7)]) for a in (ma.PP_ECLAIR, ma.PP_EXPLOSION))
-    # palettes du premier plan selon la position (zone 0, loc_36e0e : 11 passages) : en passant par
-    # la base d'un passage, palette de droite ou de gauche selon le sens
-    passages = ma.PP_PASSAGES[:11]
+    # palettes du premier plan selon la position (zone 0, loc_36e0e : 11 passages ; zone 4, loc_36daa :
+    # 4, leurs bases ne recoupent pas celles de la zone 0) : en passant par la base d'un passage,
+    # palette de droite ou de gauche selon le sens
+    passages = ma.PP_PASSAGES
     adrs = sorted({ma.PP_DEPART} | {x for _, d_, g in passages for x in (d_, g)})
     pp = struct.pack(">HHH", len(adrs), len(passages), adrs.index(ma.PP_DEPART))
     for a in adrs:

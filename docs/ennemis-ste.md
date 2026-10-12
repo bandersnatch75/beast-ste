@@ -113,7 +113,7 @@ par le Blitter.
 - Verification : `scripts/serie.sh PROG VBL N PAS [dossier]` puis `tools-py/planche.py`.
 
 ## Non portes / provisoire
-Zone 4 (fin de la plaine), ecran de fin de partie (apres la mort : nouvelle partie directement),
+Ennemis et creatures de la zone 4 (decor, palettes, musique et fin du chemin portes : docs/plaine-ste.md), ecran de fin de partie (apres la mort : nouvelle partie directement),
 arbre mort, entree du puits.
 Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget deja trop juste : estimes
 ~0.3-0.4 VBL pour la lune, ~0.2 pour les dirigeables, derriere les nuages et les arbres, sans sprites ; et

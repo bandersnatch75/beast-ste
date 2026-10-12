@@ -66,7 +66,7 @@ ce qui etait impossible avec le Videl du Falcon.
   objets dessines par le Blitter (`src/objets.s`, decalage au dessin), donnees `OBJETS.BIN`
   (`tools-py/make_objets.py`). Commandes : fleches ou joystick, Espace/feu = coup, haut = saut, bas =
   accroupi, D = coup recu (test). Variantes : `PLAINEK` (combat au depart), `PLAINEKC` (cairns),
-  `PLAINEKS` (statue), `PLAINEKA` (actions du heros), `PLAINEKF` (fosse), `PLAINEKL` (gauche depuis le depart : transition du mur), `PLAINEKZ` (profil de la zone 0, cameras 640-10100 : la reference ; au-dela, zone 4 pas portee), `PLAINEPL` (profil de la foret de gauche), `PLAINEKP` (profil avec
+  `PLAINEKS` (statue), `PLAINEKA` (actions du heros), `PLAINEKF` (fosse), `PLAINEKL` (gauche depuis le depart : transition du mur), `PLAINEKZ` (profil de la zone 0, cameras 640-10100 : la reference), `PLAINEK4` (profil de la zone 4, 10200 au chateau), `PLAINEKH` (devant le chateau : le heros s'arrete contre la tour), `PLAINETZ` (marche de 10000 au chateau et retour, `verif_marche.py`), `PLAINEF7`/`PLAINEF8` (images figees en zone 4 : 12544, 14560), `PLAINEJ4` (jeu depuis 10000, juste avant la zone 4), `PLAINEPL` (profil de la foret de gauche), `PLAINEKP` (profil avec
   ennemis, `-DINVINCIBLE`), `PLAINEME` (memoire libre) ; `-DENNEMIS=0` (defaut des variantes de
   verification et de mesure du decor), `-DENERGIE_DEPART=n`, `-DBANDEAU=22` (bandeau noir fixe des lignes 0-21 avec le compteur, defaut du jeu ; 0 : ciel), `-DCOMPTEUR_ANIME=1`, `-DMUR_FORET=1` (mur visible en foret). `scripts/serie.sh PROG VBL N PAS
   [dossier]` (captures en un lancement) puis `tools-py/planche.py sortie.png captures...`.

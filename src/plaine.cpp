@@ -18,7 +18,7 @@
 //	l'image n reste affichee : captures comparables au pixel pres), -DFICHIER=\"PLAINE.BIN\" (donnees ; defaut PLAINM8.BIN :
 //	trous remplis, voir docs/plaine-ste.md),
 //	-DMODE_B=0 (toutes les lignes composees), -DBENCH_PARTIE=n (mesure : 1 lignes 0-174 en double, 5 colonnes du bord
-//	en double, 9 sans composition), -DBENCH_TOUR=1 (histogramme de la duree des images, camera jusqu'a 24000),
+//	en double, 9 sans composition), -DBENCH_TOUR=1 (histogramme de la duree des images, camera jusqu'au chateau),
 //	-DLISTE_TEST=n (essai du Timer B : la couleur n change a des lignes connues), -DLISTE_DUMP=1 (releve des entrees de
 //	la liste : ligne, cible du compteur video, attente restante).
 //======================================================================================================================
@@ -89,7 +89,7 @@ AGT_MAIN;
 #define BENCH_DEBUT -1							// BENCH_TOUR : fin du parcours en marchant a gauche (camera)
 #endif
 #ifndef BENCH_FIN
-#define BENCH_FIN 24000							// BENCH_TOUR : fin du parcours (camera)
+#define BENCH_FIN (2 * 0x1c86)					// BENCH_TOUR : fin du parcours (camera ; defaut : le chateau, ZONE4_FIN)
 #endif
 #ifndef BENCH_TOUR
 #define BENCH_TOUR 0
@@ -1860,7 +1860,8 @@ int AGT_EntryPoint()
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
 #if SON
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
-		son_musique(2);								// musique du depart de la plaine
+		son_musique(musique);						// musique du depart (2 ; 3 : variante placee en zone 4)
+		musique = -1;
 		vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
 #endif
 #if BANDEAU
@@ -1955,7 +1956,7 @@ int AGT_EntryPoint()
 			{
 				u8 j;						// commandes de ce tick
 #if (AUTOTEST || BENCH) && !LISTE_DUMP
-				if (cam > 24000)			// demi-tour aux extremites de la carte
+				if (cam >= 2 * ZONE4_FIN)	// demi-tour aux extremites du niveau (a droite : le chateau)
 					dir = -1;
 				if (cam < 32)
 					dir = 1;
@@ -1989,6 +1990,13 @@ int AGT_EntryPoint()
 				logique(j);
 				if (fin_partie)				// fin de la mort : nouvelle partie (pas encore d'ecran de fin)
 					depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
+#if SON
+				if (musique >= 0)			// changement de zone, nouvelle partie
+				{
+					son_musique(musique);
+					musique = -1;
+				}
+#endif
 			}
 			camera = cam;
 			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la

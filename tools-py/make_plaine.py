@@ -13,7 +13,7 @@ Alignement (comme beast-falcon, ecran de 320 px, fenetre de l'original en x 16-3
 Format de PLAINE.BIN (gros-boutiste), offsets en tete (mots longs) : voir plaine.h.
 - FOND : [ligne 200][version v 16][groupe j 40][4 plans] : pixels (16 j + v + k) mod 320.
 - PHASES : [ligne 200] (num, P, den) mots.
-- CARTE : [colonne 768][rangee 7] octets (numero de tuile).
+- CARTE : [colonne 768][rangee 7] octets (numero de tuile de l'original, tuiles de la zone 4 non distinguees).
 - CARTER : [colonne 768][rangee 7] mots : tuile de rendu (couple tuile, rangee ; 0 = vide).
 - TTYPES : [tuile de rendu][ligne 25][groupe 2] octets : 0 vide, 1 melange, 2 plein, 3 fige (melange d'au
   plus SEUIL pixels transparents : PLAINE<SEUIL>.BIN).
@@ -77,6 +77,25 @@ def charger():
     carte = open(os.path.join(JEU, "385f8.bin"), "rb").read()
     tuiles = open(os.path.join(JEU, "38600.bin"), "rb").read()
     return fond, pal_pp, carte, tuiles
+
+
+# Zone 4 (fin de la plaine, chateau) : l'original charge ses tuiles par-dessus les tuiles 101-200
+# au passage de la base $13de (beast-falcon : ZONE4_TUILES, etat z4_1, tuiles en $46300). La carte
+# n'utilise les tuiles 101-200 de la zone 0 que jusqu'a la colonne 217, celles de la zone 4 qu'a
+# partir de la colonne 424 : le choix se fait une fois pour toutes, par colonne (a partir de
+# ZONE4_COL : la colonne de la camera au passage, base $13de -> camera 10172).
+ZONE4_ETAT, ZONE4_TUILES, ZONE4_COL = "z4_1", (101, 201), 318
+
+
+def carte_zones(carte, tuiles):
+    """Carte (numeros de tuile, liste) et jeu de tuiles avec ceux de la zone 4 ajoutes a la fin :
+    tuile t (101-200) d'une colonne >= ZONE4_COL -> n0 + t - 101."""
+    n0 = len(tuiles) // 300
+    t0, t1 = ZONE4_TUILES
+    z4 = open(os.path.join(ETAT, f"{ZONE4_ETAT}.bin"), "rb").read()[0x46300:]
+    tuiles = tuiles + z4[300 * t0:300 * t1]
+    carte = [n0 + t - t0 if i // RANGEES >= ZONE4_COL and t0 <= t < t1 else t for i, t in enumerate(carte)]
+    return carte, tuiles
 
 
 MUR_Y, MUR_H = 179, 21  # mur et barriere (playfield 1 de l'original), motif de 320 px
@@ -220,14 +239,15 @@ def construire(seuil=0, remplir=0, feuilles=0):
     ph = phases_lignes()
     phd = b"".join(struct.pack(">3H", *p) for p in ph)
     # tuiles de rendu : une par couple (tuile, rangee) utilise ; 0 = vide
-    paires, carte_r, rendus, tt, td = tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles, mur)
+    carte_z, tuiles_z = carte_zones(carte, tuiles)
+    paires, carte_r, rendus, tt, td = tuiles_rendu(fond, pal, carte_z, tuiles_z, seuil, remplir, feuilles, mur)
     n = len(paires)
     pald = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal[y]]) for y in range(H))
     code, ctab = tuiles_compilees(tt, td, n)
     carted = struct.pack(f">{len(carte_r)}H", *carte_r)
     blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
              ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted)]
-    return blocs, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus)
+    return blocs, (fond, pal_pp, carte_z, tuiles_z, pal, carte_r, rendus)
 
 
 HEROS_X, HEROS_Y, HEROS_H = 140, 122, 52     # comme beast-falcon (x ecran 140 = 124 + 16 de centrage)
@@ -479,10 +499,20 @@ def ecrire(sortie, seuil=0, remplir=0, feuilles=0):
 
 def reference(camera, png, remplir=0, feuilles=0, heros=None):
     """Rendu attendu de l'ecran STE (lignes 0-199) a la camera donnee (base = camera / 2) ; remplir :
-    trous remplis comme dans PLAINF<remplir>.BIN (les trous figes, eux, montrent le vrai fond)."""
+    trous remplis comme dans PLAINF<remplir>.BIN (les trous figes, eux, montrent le vrai fond).
+    Arbres dans la palette du premier plan de la position (comme pp_depart du jeu : celle du depart,
+    puis celle de droite de chaque passage deja franchi)."""
     from PIL import Image
+    import make_assets as ma
     _, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus) = construire(0, remplir, feuilles)
     base = camera // 2
+    jeu = open(os.path.join(FALCON, "assets", "extracted", "mem_jeu.bin"), "rb").read()
+    adr = ma.PP_DEPART
+    for b_, d_, _g in ma.PP_PASSAGES:
+        if b_ <= base:
+            adr = d_
+    pp_pos = [int.from_bytes(jeu[adr + 2 * i:adr + 2 * i + 2], "big") for i in range(7)]
+    vers_pos = {int(pal_pp[f]): pp_pos[f - 1] for f in range(1, 8)}
     ph = phases_lignes()
     img = np.zeros((H, W), np.int32)
     cache = {}
@@ -496,7 +526,7 @@ def reference(camera, png, remplir=0, feuilles=0, heros=None):
                 m = (camera + x + 3) % larg
                 c = rendus[carte_r[(m // 32) * RANGEES + r]][ly, m % 32]
                 if c >= 0:
-                    img[y, x] = c
+                    img[y, x] = vers_pos[int(c)]
         if MUR_Y <= y < MUR_Y + MUR_H:
             num, pm, den = phase(*MUR_VITESSE)
             om = (base * num + pm) // den % 320

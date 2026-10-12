@@ -479,3 +479,21 @@ lignes d'arbres : lignes de ciel ~0.01 VBL (toit continu : rien a gagner a densi
 des troncs devant les montagnes ~0.76 VBL (828 groupes melanges : bords de troncs et de feuillage, 125
 vides). Piste notee (a revoir plus tard, proprietaire) : moins de troncs (~-0.06 VBL par tronc a l'ecran).
 `BENCH_DEBUT` : fin d'un tour en marchant a gauche.
+
+### Zone 4 : decor (2026-10-13)
+Tuiles de la zone 4 (fin de la plaine, chateau) : l'original charge ses tuiles 101-200 par-dessus celles de la zone
+0 au passage de la base `$13de` (retour a `$13a6`). La carte n'utilise les tuiles 101-200 de la zone 0 que jusqu'a
+la colonne 217, celles de la zone 4 qu'a partir de la 424 : le choix est fait une fois pour toutes par colonne
+(`make_plaine.py`, `carte_zones`, a partir de la colonne 318), sans rien changer au moteur (tuiles de rendu et plans
+du monde en plus). Palettes du premier plan de la zone 4 (4 passages de plus, `make_objets.py`). Logique
+(`jeu.inl`, `zones_logique`) : zone 4 et musique 3 au passage, retour (musique 2) ; plus de pas a droite a la base
+`$1c86` (le heros court contre la tour). Variantes automatiques : demi-tour et fin de parcours au chateau (camera
+14604 ; avant : 24000, au-dela du niveau).
+- Verifie au pixel pres : `PLAINEF7` (12544), `PLAINEF8` (14560, chateau) ; marche `PLAINETZ` (10000 -> chateau ->
+  retour : `verif_marche.py`, 0 pixel different, passage dans les deux sens). Rendu de reference : arbres dans la
+  palette du premier plan de la position (`make_plaine.py --ref`). `PLAINEKH` : le heros s'arrete contre la tour.
+- Memoire : PLAINM8.BIN +39 Ko (jeu : ~165 Ko libres estimes) ; avec PLAINE.BIN (variantes de verification) : 7,9 Ko
+  libres (`PLAINEME`).
+- Mesure (`PLAINEK4`, cameras 10200 au chateau, son, droite + coups, **sans les ennemis de la zone 4**, pas portes) :
+  89 % d'images a l'heure, moyenne 2.13 VBL (murs du chateau : groupes pleins, gratuits).
+
