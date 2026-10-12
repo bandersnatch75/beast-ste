@@ -11,6 +11,10 @@
 //	- heros : x ecran 140, y = heros_y (haut de l'image, 122 debout).
 //======================================================================================================================
 
+#if !ENNEMIS									// (variantes de verification du decor : logique des ennemis compilee
+#pragma GCC diagnostic ignored "-Wunused-function"	//  mais pas appelee)
+#endif
+
 static const s16 OBJ_FENETRE = 255 - 16;
 static const s16 HEROS_X = 140, HEROS_Y0 = 122, HEROS_HAUT = 52;
 static const s16 M_VSTART = 44;

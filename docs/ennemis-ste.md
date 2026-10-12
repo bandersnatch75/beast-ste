@@ -69,9 +69,12 @@ un transfert non HOG (pas utilise).
   655 -> 766, 778 -> 878 (debut du degrade) (`make_plaine.py`, `FUSIONS_FOND`).
 - WELCOME : lignes 70-79, le gris 778 devient 777 et sa place prend le rouge du "IN" du puits
   (a00) : message en rouge et noir (demande du proprietaire ; l'original : degrade de rouges).
-- Ecarts : le "coeur" de l'energie est un cadran bleu fonce (005-66b) : sans bleu dans le ciel, il
-  devient noir ; lezard bleu = bleu du pagne du heros (348). Piste : places liberees dans les
-  lignes 0-14 comme pour WELCOME.
+- Energie (lignes 0-14) : 777 -> 888 et ccc -> bbb (rares sur ces lignes), 778 n'y sert pas : places
+  du contour du cadran (660), de son fond (005, bleu fonce ; avant : noir) et des chiffres. Dans
+  l'original les chiffres ont une couleur par ligne (degrade du bleu 335 au brun ba9) : ici deux
+  tons, bleu 668 (lignes 0-7) puis brun 876 (8-14), un seul changement de palette. L'aiguille prend
+  le bleu-gris du ciel (678). Places reperees par leur couleur (`make_plaine.py`, `PLACES`).
+- Ecart : lezard bleu = bleu du pagne du heros (348) ; creatures hautes dans le ciel en gris.
 
 ## Memoire
 OBJETS.BIN : 702 Ko (187 images ; masque non decale). PLAINE.BIN sans le heros pre-decale :

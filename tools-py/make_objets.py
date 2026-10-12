@@ -202,16 +202,22 @@ def hud(imgs, cst):
         b = (w[:, :, None] >> np.arange(15, -1, -1)) & 1
         return b[:, 0] | (b[:, 1] << 1)
 
+    # places des lignes 0-14 (make_plaine.py, HUD_*) : contour et fond du cadran, chiffres (une couleur)
+    places = {k: int(imgs.pal[0, k]) for k in range(16) if k not in PLACES_ARBRES and k != mp.PLACES['chiffres']}
+
     def image(ind, y0):
         mots = np.zeros(ind.shape, np.int32)
         for y in range(ind.shape[0]):
             for x in range(16):
                 if ind[y, x]:
                     mots[y, x] = pal5[y0 + y][16 + ind[y, x]]
-        return imgs.ajouter_couleurs(mots, ind > 0, zones=[0])
-    cst["OB_CHIFFRES"] = image(bits(0x594F0, 14), 1)
+        return imgs.ajouter_couleurs(mots, ind > 0, places)
+
+    def chiffre(ind):
+        return imgs.ajouter_indices([np.where(ind > 0, mp.PLACES['chiffres'], 0).astype(np.uint8)], ind > 0)
+    cst["OB_CHIFFRES"] = chiffre(bits(0x594F0, 14))
     for u in range(1, 10):
-        image(bits(0x594F0 + u * 0x40, 14), 1)
+        chiffre(bits(0x594F0 + u * 0x40, 14))
     cst["OB_COEUR"] = image(bits(ma.HUD_COEUR, 15) | (bits(ma.HUD_COEUR + 0x44, 15) << 2), 0)
     for k in range(1, ma.HUD_COEUR_IMAGES):
         a2 = ma.HUD_COEUR + k * 0x88
@@ -229,7 +235,7 @@ def welcome(imgs, cst):
     mots, alpha = ma.sprite_crop(etat, y0, y1, x0, x1, num)
     # ses lignes ont une place rouge (make_plaine.py, WELCOME_ROUGE, le rouge du "IN" du puits) : le
     # degrade rouge du message en rouge et noir (les gris du ciel le delaveraient)
-    places = {0: 0, mp.WELCOME_PLACE: mp.WELCOME_ROUGE}
+    places = {0: 0, mp.PLACES['welcome']: mp.WELCOME_ROUGE}
     cst["OB_WELCOME"] = imgs.ajouter_couleurs(mots, alpha, places)
     cst["WELCOME_X"], cst["WELCOME_Y"] = ma.WELCOME_X if hasattr(ma, "WELCOME_X") else x0 + 16, y0
 

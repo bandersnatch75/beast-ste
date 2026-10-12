@@ -210,7 +210,7 @@ static u8 *lire_fichier(const char *nom, long *taille)
 static u8 *son_image, *son_corr, *son_tampons;
 static long son_t_corr;
 
-static bool charger_son()
+static bool __attribute__((unused)) charger_son()
 {
 	long t;
 	son_image = lire_fichier("SONPLAIN.BIN", &t);
@@ -1402,7 +1402,7 @@ static void palette_ligne0()
 // ---------------------------------------------------------------------------------------------------------------------
 //	Commandes : joystick (port 1) ou clavier (fleches, Espace = feu)
 
-static u8 commandes()
+static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes AUTOTEST)
 {
 	u8 j = joy1;
 	if (key_states[0x48])
@@ -1501,7 +1501,7 @@ int AGT_EntryPoint()
 	s16 dir = AUTOTEST == 2 ? -1 : 1;
 	depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
 	direction = dir;
-	long bench_vbl = 0;
+	long __attribute__((unused)) bench_vbl = 0;
 	static u32 etalon_vbl;
 #if BENCH_TOUR
 	static long tour_hist[8], tour_vbl;

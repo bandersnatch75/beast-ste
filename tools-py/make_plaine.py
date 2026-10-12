@@ -111,8 +111,16 @@ FUSIONS_FOND = {(97, 170): {0x987: 0xA98, 0xBA9: 0xA98, 0x765: 0x766, 0x654: 0x7
                             0x778: 0x878}}
 HEROS_PLACES = {(97, 170): {5: 0x434, 6: 0x323, 7: 0xA00, 8: 0x348},
                 (170, 175): {5: 0x777, 6: 0x434, 7: 0xA00, 8: 0xDDD}}
-CIEL_BAS, CIEL_BAS_PLACES = (76, 97), {1: 0x323, 2: 0x434}
-WELCOME_LIGNES, WELCOME_PLACE, WELCOME_ROUGE = (70, 80), 8, 0xA00
+CIEL_BAS, CIEL_BAS_PLACES = (76, 97), {0xCCC: 0x323, 0x678: 0x434}  # place de la couleur -> nouvelle
+# - affichage de l'energie (lignes 0-14) : 777 -> 888 et ccc -> bbb (rares sur ces lignes), 778 n'y sert
+#   pas : places pour le contour du cadran (660), son fond (005) et les chiffres (une couleur par ligne
+#   dans l'original, degrade du bleu au brun : ici bleu 668 jusqu'a la ligne 7, brun 876 ensuite).
+HUD_LIGNES, HUD_FUSIONS = (0, 15), {0x777: 0x888, 0xCCC: 0xBBB}
+HUD_COULEURS = {0xCCC: 0x660, 0x777: 0x005}  # place de la couleur -> contour, fond du cadran
+HUD_CHIFFRES_DE = 0x778  # place des chiffres
+HUD_CHIFFRES_COUL, HUD_CHIFFRES_Y2 = (0x668, 0x876), 8
+PLACES = {}  # places choisies (construire) : "welcome", "chiffres" (lues par make_objets.py)
+WELCOME_LIGNES, WELCOME_DE, WELCOME_ROUGE = (70, 80), 0x778, 0xA00  # place de 778 -> rouge
 TRONCS = {}  # troncs d'origine (553/442/331) : le heros n'en a plus besoin (766, 655)
 
 
@@ -169,11 +177,26 @@ def construire(seuil=0, remplir=0, feuilles=0):
         pal_pp[f] = c
     y0, y1 = WELCOME_LIGNES
     fond[y0:y1][fond[y0:y1] == 0x778] = 0x777
+    h0, h1 = HUD_LIGNES
+    for a, b in HUD_FUSIONS.items():
+        fond[h0:h1][fond[h0:h1] == a] = b
     pal = palettes(fond)
-    assert all(pal[y, WELCOME_PLACE] == 0x778 for y in range(y0, y1))
-    pal[y0:y1, WELCOME_PLACE] = WELCOME_ROUGE
+
+    def place(y, c):
+        return [k for k in range(1, 9) if pal[y, k] == c][0]
+    PLACES["welcome"] = k = place(y0, 0x778)
+    assert not np.isin(fond[y0:y1], 0x778).any()
+    pal[y0:y1, k] = WELCOME_ROUGE
+    nouv = [(place(h0, a), c) for a, c in HUD_COULEURS.items()]
+    PLACES["chiffres"] = k = place(h0, HUD_CHIFFRES_DE)
+    for kk, c in nouv + [(k, None)]:
+        assert not np.isin(fond[h0:h1], pal[h0:h1, kk]).any(), f"place {kk} utilisee sur les lignes de l'energie"
+        if c is not None:
+            pal[h0:h1, kk] = c
+    pal[h0:HUD_CHIFFRES_Y2, k], pal[HUD_CHIFFRES_Y2:h1, k] = HUD_CHIFFRES_COUL
     y0, y1 = CIEL_BAS
-    for k, c in CIEL_BAS_PLACES.items():
+    for a, c in CIEL_BAS_PLACES.items():
+        k = place(y0, a)
         assert not np.isin(fond[y0:y1], pal[y0:y1, k]).any(), f"place {k} utilisee dans le bas du ciel"
         pal[y0:y1, k] = c
     for f in range(1, 8):
