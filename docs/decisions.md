@@ -15,6 +15,13 @@
 - **Verifie** : chaine complete (gcc + RMAC + aglib_ste) ; exemple `parallax` d'AGT et squelette
   `BEAST.PRG` lances et captures sous Hatari (STE, EmuTOS 256 Ko).
 
+## 2026-10-12 : ennemis et combat de la plaine (a valider par le proprietaire)
+- Objets (heros compris) dessines par le **Blitter, decales au dessin** : pas de versions decalees
+  (memoire : 4 Mo ; le heros pre-decale prenait 349 Ko). Transferts courts en mode HOG (une ligne,
+  4 plans, masque de fin) pour ne pas retarder la liste d'affichage. Voir `docs/ennemis-ste.md`.
+- Logique portee de beast-falcon en C++ (`src/jeu.inl`), tick de 50 Hz, valeurs de l'original.
+- Couleurs des objets : la plus proche parmi les places stables de chaque zone de palette.
+
 ## A decider (prochaine etape : prototype de la plaine)
 - Parallaxe de la plaine sur STE : l'original a ~11 bandes. Pistes : premier plan en playfield
   AGT a defilement materiel ; ciel et bandes lointaines par changements de palette en cours de

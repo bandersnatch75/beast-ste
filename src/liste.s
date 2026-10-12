@@ -21,7 +21,8 @@
 *
 *	Liste (mots) : +0 ligne de declenchement de la premiere entree (ligne de l'entree - 1, 0 =
 *	aucune) ; +2 ecart vers la deuxieme ; +4 long adresse du code de la premiere ; +8 long
-*	adresse video de la ligne 0 ; +12 octet HSCROLL, +13 octet LINEWID ; +16 le code.
+*	adresse video de la ligne 0 ; +12 octet HSCROLL, +13 octet LINEWID ; +16 long palette de la
+*	ligne 0 (16 mots ; 0 : _liste_pal0) ; +20 le code.
 *-------------------------------------------------------*
 
 	.globl	_liste_vbl
@@ -46,12 +47,6 @@ aer	=	$fffffa03
 ; appelee par le VBL d'AGT (registres sauves par lui)
 _liste_vbl:
 	clr.b	tbcr.w				; Timer B : arret
-	move.l	_liste_pal0,d0			; palette de la ligne 0 (la file d'AGT n'est pas utilisee)
-	beq.s	.pal
-	move.l	d0,a0
-	movem.l	(a0),d0-d7
-	movem.l	d0-d7,$ffff8240.w
-.pal:
 	addq.w	#1,depuis			; VBL depuis le dernier changement d'image
 	move.l	_liste_attente,d0
 	beq.s	.meme
@@ -72,7 +67,14 @@ _liste_vbl:
 	move.l	d0,_liste_armee			; (plaine.cpp ne reecrit pas une liste armee)
 	beq.s	.rien
 	move.l	d0,a0
-	move.b	9(a0),$ffff8205.w		; ligne 0
+	move.l	16(a0),d1			; palette de la ligne 0 (la file d'AGT n'est pas utilisee)
+	bne.s	.pl
+	move.l	_liste_pal0,d1
+	beq.s	.pal
+.pl:	move.l	d1,a1
+	movem.l	(a1),d1-d7/a2
+	movem.l	d1-d7/a2,$ffff8240.w
+.pal:	move.b	9(a0),$ffff8205.w		; ligne 0
 	move.b	10(a0),$ffff8207.w
 	move.b	11(a0),$ffff8209.w
 	move.b	12(a0),$ffff8265.w

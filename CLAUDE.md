@@ -62,6 +62,14 @@ ce qui etait impossible avec le Videl du Falcon.
   9 : sans composition).
   Piege : une variante d'essai hors de `PLAINE_VAR` n'a pas la dependance sur `plaine.cpp` :
   effacer son `.o` avant de recompiler.
+- **Ennemis et combat** (`docs/ennemis-ste.md`) : logique `src/jeu.inl` (portee de beast-falcon),
+  objets dessines par le Blitter (`src/objets.s`, decalage au dessin), donnees `OBJETS.BIN`
+  (`tools-py/make_objets.py`). Commandes : fleches ou joystick, Espace/feu = coup, haut = saut, bas =
+  accroupi, D = coup recu (test). Variantes : `PLAINEK` (combat au depart), `PLAINEKC` (cairns),
+  `PLAINEKS` (statue), `PLAINEKA` (actions du heros), `PLAINEKF` (fosse), `PLAINEKP` (profil avec
+  ennemis, `-DINVINCIBLE`), `PLAINEME` (memoire libre) ; `-DENNEMIS=0` (defaut des variantes de
+  verification et de mesure du decor), `-DENERGIE_DEPART=n`. `scripts/serie.sh PROG VBL N PAS
+  [dossier]` (captures en un lancement) puis `tools-py/planche.py sortie.png captures...`.
 - Son (`docs/son-ste.md`, `src/son.s`) : `SONTEST.PRG` (12517 Hz), `SONTEST6.PRG` (6258 Hz) :
   musique de la plaine, part du processeur (`BENCH`) ; `SONTESTL`/`SONTESTM` : 1700 VBL pour
   l'enregistrement (`scripts/son.sh`, `tools-py/compare_son.py` contre `son.py` de beast-falcon).

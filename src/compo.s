@@ -224,51 +224,6 @@ _composer_bord:
 .sret:	rts
 
 
-; --------------------------------------------------------------
-; void dessiner_heros(const u32 *lignes, long n) : n lignes, chacune (destination, source) ;
-;   source = 3 groupes de (masque, plans 0-3) (make_plaine.py, HEROS), masque 1 = fond garde
-; --------------------------------------------------------------
-	.globl	_dessiner_heros
-_dessiner_heros:
-	movem.l	d2-d7/a2-a6,-(sp)
-	move.l	ARGS(sp),a2
-	move.l	ARGS+4(sp),d7
-	subq.w	#1,d7
-.dl:	move.l	(a2)+,a1
-	move.l	(a2)+,a0
-	.rept	3
-	move.w	(a0)+,d1
-	.rept	4
-	move.w	(a1),d0
-	and.w	d1,d0
-	or.w	(a0)+,d0
-	move.w	d0,(a1)+
-	.endr
-	.endr
-	dbra	d7,.dl
-	movem.l	(sp)+,d2-d7/a2-a6
-	rts
-
-; --------------------------------------------------------------
-; void effacer_heros(u8 * const *dst, long n, long delta) : remet 3 groupes (24 octets) a chacune des
-;   n adresses, depuis l'adresse + delta (fond0 : l'original de la copie du tampon)
-; --------------------------------------------------------------
-	.globl	_effacer_heros
-_effacer_heros:
-	movem.l	d2-d7/a2-a6,-(sp)
-	move.l	ARGS(sp),a2
-	move.l	ARGS+4(sp),d7
-	move.l	ARGS+8(sp),d6
-	subq.w	#1,d7
-	bmi.s	.fin
-.el:	move.l	(a2)+,a1
-	lea	(a1,d6.l),a0
-	movem.l	(a0),d0-d5
-	movem.l	d0-d5,(a1)
-	dbra	d7,.el
-.fin:	movem.l	(sp)+,d2-d7/a2-a6
-	rts
-
 ; void boucle_etalon(long n) : n x dbra (12 cycles par tour sur le bus du ST) : mesure de la part
 ; du processeur prise par les interruptions (son, liste d'affichage)
 	.globl	_boucle_etalon
@@ -278,42 +233,6 @@ _boucle_etalon:
 	swap	d1
 .be:	dbra	d0,.be
 	dbra	d1,.be
-	rts
-
-; --------------------------------------------------------------
-; void sauver_heros(u8 * const *dst, long n, u8 *sauve) : 3 groupes (24 octets) de chacune des n adresses,
-;   copies a la suite dans sauve (lignes en mode A du ruban, avant le dessin du heros)
-; void restaurer_heros(u8 * const *dst, long n, const u8 *sauve) : l'inverse (ruban sans le heros)
-; --------------------------------------------------------------
-	.globl	_sauver_heros
-	.globl	_restaurer_heros
-_sauver_heros:
-	movem.l	d2-d7/a2-a6,-(sp)
-	move.l	ARGS(sp),a2
-	move.l	ARGS+4(sp),d7
-	move.l	ARGS+8(sp),a3
-	subq.w	#1,d7
-	bmi.s	.fin
-.sl:	move.l	(a2)+,a1
-	movem.l	(a1),d0-d5
-	movem.l	d0-d5,(a3)
-	lea	24(a3),a3
-	dbra	d7,.sl
-.fin:	movem.l	(sp)+,d2-d7/a2-a6
-	rts
-
-_restaurer_heros:
-	movem.l	d2-d7/a2-a6,-(sp)
-	move.l	ARGS(sp),a2
-	move.l	ARGS+4(sp),d7
-	move.l	ARGS+8(sp),a3
-	subq.w	#1,d7
-	bmi.s	.fin
-.rl:	move.l	(a2)+,a1
-	movem.l	(a3)+,d0-d5
-	movem.l	d0-d5,(a1)
-	dbra	d7,.rl
-.fin:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
 ; --------------------------------------------------------------

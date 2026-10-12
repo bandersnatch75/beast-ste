@@ -95,16 +95,24 @@ ZONES = [(0, 97), (97, 170), (170, 175), (175, 200)]  # ciel, montagnes, herbe h
 
 
 # Palette partagee avec le heros (lignes 122-173 : il n'y avait plus de place) :
-# - montagnes (97-169) : 987 fusionne avec a98 (presque identiques) et 6 places au plus, d'ou 2 places
-#   libres pour le heros (yeux a00, pagne 348 : ce qui le distingue ; 777 prend la plus proche) ;
-# - herbe haute (170-174) : 4 couleurs, 4 places libres (777, 348, a00, ddd) ;
+# - montagnes (97-169) : 987 -> a98, ba9 -> a98, 765/654/655 -> 766, 778 -> 878 (debut du degrade) :
+#   4 places au plus, d'ou 4 places pour le heros (ombres 434 et 323, yeux a00, pagne 348). Les
+#   couleurs des arbres (9-15) changent selon la position (palettes du premier plan de l'original) :
+#   le heros et les objets en couleurs ne les utilisent pas (2026-10-12, avant : ombres en 442/331) ;
+# - herbe haute (170-174) : 4 couleurs, 4 places libres (777, 434, a00, ddd : l'ombre 434 plutot que
+#   le pagne 348, jamais a hauteur des pieds ; sinon les ombres des pieds devenaient bleues) ;
+# - bas du ciel (lignes 76-96 : heros en saut, haut des creatures) : ccc et 678 n'y servent pas, leurs
+#   places (1, 2) prennent les ombres 323 et 434 (sinon les objets y devenaient gris clair ou bleu ciel) ;
 # - troncs : couleurs d'origine (essais 544/433/322, 554/443/332, 543/432/321 : les troncs
-#   s'eloignaient de l'original ; avec 766/655 dans les montagnes, le heros n'en a plus besoin, seules
-#   ses ombres 434/323 prennent 442/331) ;
-# - montagnes 765 -> 766, 654 -> 655 (un cran de bleu) : partagees avec le heros (767, 656, 777).
-ZONES_MAX = {(97, 170): 6}
-FUSIONS_FOND = {(97, 170): {0x987: 0xA98, 0x765: 0x766, 0x654: 0x655}}
-HEROS_PLACES = {(97, 170): {7: 0xA00, 8: 0x348}, (170, 175): {5: 0x777, 6: 0x348, 7: 0xA00, 8: 0xDDD}}
+#   s'eloignaient de l'original).
+# - ciel, lignes 70-79 (message WELCOME) : 778 -> 777, sa place (8) prend le rouge a00 (WELCOME_ROUGE).
+ZONES_MAX = {(97, 170): 4}
+FUSIONS_FOND = {(97, 170): {0x987: 0xA98, 0xBA9: 0xA98, 0x765: 0x766, 0x654: 0x766, 0x655: 0x766,
+                            0x778: 0x878}}
+HEROS_PLACES = {(97, 170): {5: 0x434, 6: 0x323, 7: 0xA00, 8: 0x348},
+                (170, 175): {5: 0x777, 6: 0x434, 7: 0xA00, 8: 0xDDD}}
+CIEL_BAS, CIEL_BAS_PLACES = (76, 97), {1: 0x323, 2: 0x434}
+WELCOME_LIGNES, WELCOME_PLACE, WELCOME_ROUGE = (70, 80), 8, 0xA00
 TRONCS = {}  # troncs d'origine (553/442/331) : le heros n'en a plus besoin (766, 655)
 
 
@@ -159,7 +167,15 @@ def construire(seuil=0, remplir=0, feuilles=0):
     pal_pp = list(pal_pp)
     for f, c in TRONCS.items():
         pal_pp[f] = c
+    y0, y1 = WELCOME_LIGNES
+    fond[y0:y1][fond[y0:y1] == 0x778] = 0x777
     pal = palettes(fond)
+    assert all(pal[y, WELCOME_PLACE] == 0x778 for y in range(y0, y1))
+    pal[y0:y1, WELCOME_PLACE] = WELCOME_ROUGE
+    y0, y1 = CIEL_BAS
+    for k, c in CIEL_BAS_PLACES.items():
+        assert not np.isin(fond[y0:y1], pal[y0:y1, k]).any(), f"place {k} utilisee dans le bas du ciel"
+        pal[y0:y1, k] = c
     for f in range(1, 8):
         pal[:AP_H, 8 + f] = pal_pp[f]
     mur, mur_pal = charger_mur()
@@ -187,8 +203,7 @@ def construire(seuil=0, remplir=0, feuilles=0):
     code, ctab = tuiles_compilees(tt, td, n)
     carted = struct.pack(f">{len(carte_r)}H", *carte_r)
     blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
-             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted),
-             ("HEROS", heros_donnees(pal))]
+             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted)]
     return blocs, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus)
 
 
@@ -208,33 +223,16 @@ def heros_images():
 
 
 def heros_couleurs(pal):
-    """Couleur de chaque indice du heros, ligne par ligne : la plus proche de la palette de la ligne
-    (pas de place libre dans les lignes du heros : montagnes + arbres). [52][16] index de palette."""
-    def d(a, b):
-        return sum((((a >> s) & 15) - ((b >> s) & 15)) ** 2 for s in (0, 4, 8))
+    """Couleur de chaque indice du heros, ligne par ligne : comme les objets (make_objets.py), la plus
+    proche parmi les places stables de la zone de palette de la ligne. [52][16] index de palette."""
+    import make_objets as mo
+    zones = mo.zones_palette(pal)
     res = []
     for ly in range(HEROS_H):
         y = HEROS_Y + ly
-        res.append([min(range(16), key=lambda k: d(int(pal[y, k]), c)) for c in HEROS_PAL])
+        st = next(st for y0, y1, st in zones if y0 <= y < y1) if y < AP_H else None
+        res.append([mo.proche(st, c) if st else 0 for c in HEROS_PAL])
     return res
-
-
-def heros_donnees(pal):
-    """HEROS : [image 14][decalage 16][ligne 52][groupe 3] : masque (1 = fond garde), plans 0-3
-    (5 mots) : l'image placee a s px du debut de 3 groupes."""
-    im, coul = heros_images(), heros_couleurs(pal)
-    d = bytearray()
-    for f in im:
-        for sft in range(16):
-            for ly in range(HEROS_H):
-                large = np.zeros(48, np.int32)
-                trans = np.ones(48, bool)
-                large[sft:sft + 32] = [coul[ly][i] if i else 0 for i in f[ly]]
-                trans[sft:sft + 32] = f[ly] == 0
-                for g in range(3):
-                    m = plans(trans[16 * g:16 * g + 16] * 15)[0]
-                    d += struct.pack(">5H", m, *plans(large[16 * g:16 * g + 16]))
-    return bytes(d)
 
 
 def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0, mur=None):

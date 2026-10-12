@@ -10,6 +10,9 @@
 //	Liste d'affichage (src/liste.s) : le Timer B change adresse video, HSCROLL, LINEWID et couleurs aux lignes qui le
 //	demandent (changements de mode, de bande en mode B, de palette).
 //
+//	Objets (heros, ennemis, creatures, pieges, energie) : dessines par le Blitter (src/objets.s), logique du jeu dans
+//	src/jeu.inl ; voir docs/ennemis-ste.md.
+//
 //	Variantes : -DCAMERA=n (camera de depart, px du premier plan), -DAUTOTEST=1 (marche a droite en continu ; 2 : a
 //	gauche), -DBENCH=n (mesure : n images sans attente, temps par image sur la console), -DFIGE=n (un tick par image,
 //	l'image n reste affichee : captures comparables au pixel pres), -DFICHIER=\"PLAINE.BIN\" (donnees ; defaut PLAINM8.BIN :
@@ -34,6 +37,7 @@
 #include "agtsys/entity.h"
 
 #include "plaine.h"
+#include "objets.h"
 
 machine machinestate;
 
@@ -86,6 +90,22 @@ AGT_MAIN;
 #ifndef BENCH_PARTIE
 #define BENCH_PARTIE 0
 #endif
+#ifndef ENNEMIS									// ennemis, creatures, pieges (pas dans les variantes de mesure et de
+#if (AUTOTEST && AUTOTEST < 3) || FIGE || BENCH	// verification du decor, comparees au rendu de reference)
+#define ENNEMIS 0
+#else
+#define ENNEMIS 1
+#endif
+#endif
+#ifndef FEU_PERIODE								// AUTOTEST=3 : feu FEU_DUREE ticks sur FEU_PERIODE
+#define FEU_PERIODE 30
+#endif
+#ifndef FEU_DUREE
+#define FEU_DUREE 10
+#endif
+#ifndef ENERGIE_DEPART
+#define ENERGIE_DEPART 20						// $382d6 ; 8 : mort au premier coup (test)
+#endif
 
 static const int H = 200;
 static const int AP_H = 175;					// lignes du premier plan (7 rangees de 25)
@@ -107,7 +127,8 @@ static const u16 *pal;
 static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
 static u8 *fond0b[3];							// sa copie pour chaque tampon (le heros y est dessine, puis efface)
-static const u8 *heros_dat;						// images du heros (make_plaine.py, HEROS)
+static const u8 *ob_img, *ob_data;				// objets (OBJETS.BIN, make_objets.py) : repertoire des images, donnees
+static const u16 *ob_pals;						// couleurs 9-15 de l'eclair, puis de l'explosion
 
 // deux rubans (double tampon) et la fenetre (premier groupe) de leur derniere image
 static const int NB_TAMPONS = 3;				// triple tampon : affiche, en attente, en cours de dessin
@@ -138,10 +159,9 @@ extern "C"
 		long n);
 	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8,
 		long rangees, long rang0);
-	void dessiner_heros(const u32 *lignes, long n);
-	void effacer_heros(u8 * const *dst, long n, long delta);
-	void sauver_heros(u8 * const *dst, long n, u8 *sauve);
-	void restaurer_heros(u8 * const *dst, long n, const u8 *sauve);
+	struct passe_t;
+	void objet_passe(const passe_t *p);
+	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
 	void liste_vbl();
 	void liste_arret();
 	extern void *vbl_suite;
@@ -166,6 +186,8 @@ static u32 lignes_arbre[PL_NTUILES][2];			// [tuile][groupe] : bit ly = cette li
 static s16 bandes_y0[16], nb_bandes;			// bandes du fond (lignes de meme decalage), y0 et fin (H)
 static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque bande (version 0, groupe 0)
 static s16 bande_de[H];							// ligne -> bande
+
+#include "jeu.inl"
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -223,11 +245,30 @@ static bool charger(const char *nom)
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
 	pal = (const u16 *)(dat + offs[PL_PAL]);
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
-	heros_dat = dat + offs[PL_HEROS];
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
 	u32 code = (u32)(dat + offs[PL_CODE]);
 	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
 		ctab[i] += code;						// offsets -> adresses
+	return true;
+}
+
+// objets (make_objets.py) : images, tables des ennemis, des creatures, du heros
+static bool charger_objets()
+{
+	long t;
+	u8 *d = lire_fichier("OBJETS.BIN", &t);
+	if (!d)
+		return false;
+	const u32 *offs = (const u32 *)d;
+	ob_img = d + offs[OB_BLOC_IMG];
+	ob_data = d + offs[OB_BLOC_DATA];
+	ob_enb = d + offs[OB_BLOC_ENB];
+	ob_crea = d + offs[OB_BLOC_CREA];
+	ob_saut = d + offs[OB_BLOC_SAUT];
+	ob_mort = d + offs[OB_BLOC_MORT];
+	ob_chute = d + offs[OB_BLOC_CHUTE];
+	ob_pals = (const u16 *)(d + offs[OB_BLOC_PALS]);
+	ob_pp = d + offs[OB_BLOC_PP];
 	return true;
 }
 
@@ -570,6 +611,7 @@ static void preparer_plan_mur(s16 w0)
 //	par le Timer B a la fin de la ligne qui precede l'entree
 
 static const int LISTE_MOTS = 4096;
+static const int LISTE_ENTETE = 10;				// mots avant le code (src/liste.s)
 static u16 listes[NB_TAMPONS][LISTE_MOTS];
 
 // generateur de code 68000 (ecritures en adresse courte absolue $ffff8xxx / $fffffaxx)
@@ -697,10 +739,18 @@ static void fin_entree(code_t &c, etat_liste &e)
 	c.mot(0x4E73);								// rte
 }
 
-static void couleurs(code_t &c, const u16 *p, s16 a, s16 z)
+// flash du heros (blanc) dans les montagnes : la couleur de la place FLASH_PLACE, ecrite a la ligne FLASH_LIGNE par
+// la liste, devient blanche pendant le flash (le heros y est dessine en silhouette) ; immediat de cette ecriture par
+// tampon
+static const s16 FLASH_LIGNE = 97, FLASH_PLACE = 8;
+static u16 *flash_imm[NB_TAMPONS];
+
+static void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0)
 {
 	for (s16 i = a; i <= z; )
 	{
+		if (flash && (i == FLASH_PLACE || (i + 1 == FLASH_PLACE && i < z)))
+			*flash = c.p + (i == FLASH_PLACE ? 1 : 2);	// (move.w #v,adr / move.l #(v1:v2),adr)
 		if (i < z)
 		{
 			c.long_(((u32)p[i] << 16) | p[i + 1], (u16)(0x8240 + 2 * i));
@@ -724,7 +774,7 @@ static void preparer_liste(s16 b, s16 w0, s32, const s16 *)
 {
 	u16 *l = listes[b];
 	while (liste_armee == (u8 *)l) { }
-	code_t c = { l + 8, 0 };
+	code_t c = { l + LISTE_ENTETE, 0 };
 	etat_liste e = { 0, 0, 0, 0 };
 	l[0] = 0;
 	for (s16 i = 0; essai_lignes[i]; i++)
@@ -789,10 +839,11 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		return;
 	}
 	liste_ver[b] = structure_ver;
+	flash_imm[b] = 0;
 #if LISTE_DUMP
 	dump_n = b * 32;
 #endif
-	code_t c = { l + 8, 0 };
+	code_t c = { l + LISTE_ENTETE, 0 };
 	etat_liste e = { 0, 0, 0, 0 };
 	l[0] = 0;
 	s16 n = 0;
@@ -829,7 +880,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			c.octet(r.lw, 0x820F);
 		}
 		if (z >= 0)
-			couleurs(c, p, a, z);
+			couleurs(c, p, a, z, y == FLASH_LIGNE ? &flash_imm[b] : 0);
 		fin_entree(c, e);
 		rt++;
 		n++;
@@ -839,98 +890,304 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 #endif
 
 // ---------------------------------------------------------------------------------------------------------------------
-//	Heros (32 x 52, x ecran 140, y 122), devant les arbres et le fond, derriere le mur : dessine en dernier dans le ruban
-//	(lignes en mode A) ou dans la copie du fond du tampon (mode B) ; efface a la prochaine image de ce tampon.
+//	Objets (heros, ennemis, creatures, pieges, energie : src/objets.s, tools-py/make_objets.py), dessines en dernier, par
+//	le Blitter, dans le ruban (lignes en mode A) ou dans la copie du fond du tampon (mode B), comme l'etait le heros.
+//	Un objet est coupe en passes : lignes consecutives de meme destination (mode, bande en mode B), donc de meme decalage
+//	fin, et de meme zone de palette (variante des couleurs) ; chaque passe est decoupee a la fenetre affichee (le ruban
+//	ne doit pas deborder : un groupe hors de la fenetre est celui d'une autre ligne). Ce qu'il recouvre est remis a la
+//	prochaine image du tampon, dans l'ordre inverse : lignes A depuis une copie faite avant le dessin, lignes B depuis
+//	fond0.
 
-static s16 heros_image;							// 0 debout, 1-6 course ; + PL_HEROS_IMAGES : vers la gauche
-static const int HEROS_OCTETS = 3 * 10;
-static const int HEROS_RANG0 = PL_HEROS_Y / 25;	// premiere rangee de tuiles sous le heros			// une ligne d'une image decalee : 3 groupes (masque + 4 plans)
-
-struct heros_trace_t							// ce que le heros a recouvert dans un tampon
+struct passe_t
 {
-	s16 valide;
-	s16 nb;										// lignes en mode B : leurs adresses dans fond0b
-	u8 *b_dst[PL_HEROS_H];
-	s16 na;										// lignes en mode A : leurs adresses dans le ruban, et ce qu'il y avait
-	u8 *a_dst[PL_HEROS_H];
-	u8 a_sauve[PL_HEROS_H * 24];
+	u8 *dst;									// premier mot dessine, premiere ligne
+	s16 dpas, n;
+	const u8 *src;								// plans : groupe du mot lu d'avance (FXSR), premiere ligne
+	s16 spas, mots;
+	const u8 *msk;								// masque : idem
+	s16 mpas, skew;
+	u16 *tampon;								// masque decale
+	s16 coul, libre;							// flash : couleur (sinon -1)
 };
-static heros_trace_t heros_trace[NB_TAMPONS];
+static_assert(sizeof(passe_t) == 32, "passe_t : voir src/objets.s");
 
-// remettre ce qu'il y avait sous l'ancien heros : lignes en mode B depuis fond0 (3 groupes par ligne), lignes en mode A
-// depuis la copie faite avant son dessin (le ruban redevient celui de l'image precedente de ce tampon, sans heros)
-static void heros_effacer_b(s16 b)
+struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis fond0)
+static const int TRACES = 200, SAUVE_TAILLE = 16000;
+static trace_t traces[NB_TAMPONS][TRACES];
+static s16 nb_traces[NB_TAMPONS];
+static u8 *sauve_pool[NB_TAMPONS];
+static u16 masque_tampon[3000];
+static s8 zone_de[AP_H];						// ligne -> zone de palette des objets
+static const s16 flash_z[OB_ZONES] = FLASH_Z;
+
+static void preparer_zones()
 {
-	heros_trace_t &t = heros_trace[b];
-	if (t.valide)
+	static const s16 y0[OB_ZONES] = OB_ZONES_Y0;
+	for (s16 y = 0, z = 0; y < AP_H; y++)
 	{
-		effacer_heros(t.b_dst, t.nb, (long)(fond0 - fond0b[b]));
-		restaurer_heros(t.a_dst, t.na, t.a_sauve);
+		while (z + 1 < OB_ZONES && y >= y0[z + 1])
+			z++;
+		zone_de[y] = (s8)z;
 	}
 }
 
-// pointeurs avances de ligne en ligne (pas de multiplication 32 bits : gcc appelle une routine lente)
-static void heros_dessiner(s16 b, s16 w0, s32 camera, const s16 *p0)
+// segments des lignes 0-174 de meme mode, de meme bande (mode B) et de meme zone : refaits quand les modes changent
+struct segment_t { s16 y1; u8 mode; s8 zone; s16 bande; };	// lignes de la fin du precedent a y1
+static segment_t segs[AP_H];
+static s16 nb_segs;
+static u16 segs_ver;
+
+static void preparer_segments()
 {
-	static u32 lignes[2 * PL_HEROS_H];
-	heros_trace_t &t = heros_trace[b];
-	s32 fa = camera + 3 + PL_HEROS_X;			// ruban : pixel du monde sous x = 140
-	s16 w_a = (s16)(fa >> 4);
-	t.nb = 0;
-	t.na = 0;
-	const s32 IMAGE = 16L * PL_HEROS_H * HEROS_OCTETS, DECALAGE = (s32)PL_HEROS_H * HEROS_OCTETS;
-	const u8 *im = heros_dat + heros_image * IMAGE;
-	u8 *dst_a = ruban[b] + (s32)RUBAN_LIGNE * PL_HEROS_Y + 8 * (s32)w_a;
-	const u8 *src_a = im + (fa & 15) * DECALAGE;
-	u8 *ligne_b = fond0b[b] + (s32)FOND0_LIGNE * PL_HEROS_Y;
-	s16 bande = -1;
-	u8 *dst_b = 0;
-	const u8 *src_b = 0;
-	u32 *l = lignes;
-	for (s16 y = PL_HEROS_Y; y < PL_HEROS_Y + PL_HEROS_H; y++)
+	if (segs_ver == structure_ver)
+		return;
+	segs_ver = structure_ver;
+	nb_segs = 0;
+	for (s16 y = 0; y < AP_H; )
 	{
-		if (mode_l[y] == LIGNE_B)
+		segment_t &g = segs[nb_segs++];
+		g.mode = mode_l[y];
+		g.zone = zone_de[y];
+		g.bande = bande_de[y];
+		y++;
+		while (y < AP_H && mode_l[y] == g.mode && zone_de[y] == g.zone && (g.mode != LIGNE_B || bande_de[y] == g.bande))
+			y++;
+		g.y1 = y;
+	}
+}
+
+static void objets_effacer(s16 b)
+{
+	s32 vers_fond0 = (s32)(fond0 - fond0b[b]);
+	for (s16 i = nb_traces[b] - 1; i >= 0; i--)
+	{
+		const trace_t &t = traces[b][i];
+		if (t.sauve)
+			copie_rect(t.sauve, 4 * t.nlongs, t.dst, t.pas, t.nlongs, t.n);
+		else
+			copie_rect(t.dst + vers_fond0, t.pas, t.dst, t.pas, t.nlongs, t.n);
+	}
+	nb_traces[b] = 0;
+}
+
+// image du tampon en cours : contexte du dessin
+static s16 d_b, d_w0;
+static s32 d_camera;
+static const s16 *d_p0;
+static u8 *d_sauve, *d_sauve_fin;
+
+// image img (rang dans OBJETS.BIN) : son pixel 0 de la ligne l0 a l'ecran en (x, y) ; h lignes (-1 : toutes), coupees
+// a la ligne bas ; flash : silhouette de la couleur claire de chaque zone
+static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H, bool flash = false)
+{
+	const u8 *e = ob_img + 24 * img;
+	s16 w = lw(e);
+	if (h < 0)
+		h = lw(e + 2) - l0;
+	s16 y0 = y < 0 ? 0 : y, y1 = y + h;
+	if (bas > AP_H)
+		bas = AP_H;
+	if (y1 > bas)
+		y1 = bas;
+	if (y0 >= y1 || x <= -16 * (w + 1) || x >= 320)
+		return;
+	const u8 *msk0 = ob_data + ll(e + 4);
+	u16 spas = (u16)(8 * (w + 2)), mpas = (u16)(2 * (w + 2));
+	trace_t *tr = traces[d_b];
+	s16 &ntr = nb_traces[d_b];
+	const segment_t *sg = segs;
+	while (sg->y1 <= y0)
+		sg++;
+	for (s16 yy = y0; yy < y1; sg++)
+	{
+		u8 m = sg->mode;
+		s16 bande = sg->bande, z = sg->zone;
+		s16 yf = sg->y1 < y1 ? sg->y1 : y1;
+		s32 px;
+		u8 *ligne;
+		s16 glo, pas;
+		if (m == LIGNE_A)
 		{
-			if (bande_de[y] != bande)			// fond0 : le pixel affiche en x est p + x (p : bande)
-			{
-				bande = bande_de[y];
-				s16 x = p0[bande] + PL_HEROS_X;
-				dst_b = ligne_b + 8 * (x >> 4);
-				src_b = im + (x & 15) * DECALAGE + (y - PL_HEROS_Y) * HEROS_OCTETS;
-			}
-			*l++ = (u32)dst_b;
-			*l++ = (u32)src_b;
-			t.b_dst[t.nb++] = dst_b;
+			px = d_camera + 3 + x;
+			ligne = ruban[d_b] + off_ruban[yy];
+			glo = d_w0;
+			pas = RUBAN_LIGNE;
 		}
 		else
 		{
-			*l++ = (u32)dst_a;
-			*l++ = (u32)src_a;
-			t.a_dst[t.na++] = dst_a;
+			s16 p = d_p0[bande];
+			px = p + x;
+			ligne = fond0b[d_b] + off_fond0[yy];
+			glo = p >> 4;
+			pas = FOND0_LIGNE;
 		}
-		dst_a += RUBAN_LIGNE;
-		src_a += HEROS_OCTETS;
-		ligne_b += FOND0_LIGNE;
-		dst_b += FOND0_LIGNE;
-		src_b += HEROS_OCTETS;
+		s16 g = (s16)(px >> 4), s = (s16)(px & 15);
+		s16 nw = s ? w + 1 : w;
+		s16 i0 = glo - g, i1 = glo + NG - g;
+		if (i0 < 0)
+			i0 = 0;
+		if (i1 > nw)
+			i1 = nw;
+		s16 n = yf - yy;
+		if (i1 > i0 && ntr < TRACES)
+		{
+			passe_t p;
+			u16 l = (u16)(l0 + yy - y);
+			p.dst = ligne + 8 * (s32)(g + i0);
+			p.dpas = pas;
+			p.n = n;
+			p.src = ob_data + ll(e + 8 + 4 * z) + mulu16(l, spas) + 8 * i0;
+			p.spas = spas;
+			p.mots = i1 - i0;
+			p.msk = msk0 + mulu16(l, mpas) + 2 * i0;
+			p.mpas = mpas;
+			p.skew = s;
+			p.tampon = masque_tampon;
+			p.coul = flash ? flash_z[z] : -1;
+			trace_t &t = tr[ntr];
+			t.dst = p.dst;
+			t.pas = pas;
+			t.nlongs = 2 * p.mots;
+			t.n = n;
+			t.sauve = 0;
+			bool ok = true;
+			if (m == LIGNE_A)					// copie de ce qui sera recouvert
+			{
+				u32 taille = mulu16(8 * p.mots, n);
+				if (d_sauve + taille > d_sauve_fin)
+					ok = false;
+				else
+				{
+					copie_rect(p.dst, pas, d_sauve, 8 * p.mots, t.nlongs, n);
+					t.sauve = d_sauve;
+					d_sauve += taille;
+				}
+			}
+			if (ok && (u32)p.mots * n <= sizeof(masque_tampon) / 2)
+			{
+				ntr++;
+#ifndef ESSAI_SANS_BLIT
+				objet_passe(&p);
+#endif
+			}
+		}
+		yy = yf;
 	}
-	sauver_heros(t.a_dst, t.na, t.a_sauve);
-	dessiner_heros(lignes, PL_HEROS_H);
-	t.valide = 1;
+}
+
+static inline s16 img_enb(s16 i) { return (s16)ll(enb_entete(i) + 8); }	// image du systeme B / A -> rang dans IMG
+static u16 image_compte;						// images composees (clignotement du heros)
+
+// tous les objets de l'image, dans l'ordre de l'original (premier plan, sprites, affichage)
+static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
+{
+	d_b = b;
+	d_w0 = w0;
+	d_camera = camera;
+	d_p0 = p0;
+	d_sauve = sauve_pool[b];
+	d_sauve_fin = d_sauve + SAUVE_TAILLE;
+	image_compte++;
+	preparer_segments();
+	s16 base = (s16)(camera >> 1);
+	s16 xpp = (s16)camera + OBJ_FENETRE;		// objets A et B : x ecran = x - xpp
+#if ENNEMIS
+	// premier plan : systeme B, puis A, puis l'explosion (dessines dans le premier plan de l'original)
+	for (s16 i = 0; i < EB_NB; i++)
+		if (enb[i].actif)
+			objet(img_enb(sw(enb[i].script + EB_ETAPE * enb[i].pas)), enb[i].x - xpp, enb[i].y, 0, -1, SOL);
+	for (s16 i = 0; i < EA_NB; i++)
+		if (ena[i].etat)
+			objet(img_enb(ena[i].img), ena[i].x - xpp, ena[i].y, 0, -1, SOL);
+	if (en_explosion)
+		for (s16 k = 0; k < 4; k++)
+		{
+			const s16 *e = &expl_eclats[3 * k];
+			objet(img_enb(enb_expl() + (e[2] ? EXPL_NB - 1 - expl_img : expl_img)), expl_x + e[0] - xpp,
+				expl_y + e[1], 0, -1, SOL);
+		}
+	// sprites 6-7 de l'original : pic > creature > piege (un seul a la fois)
+	if (pic_actif)
+	{
+		s16 y = pic_y - M_VSTART;
+		if (y < SOL)
+			objet(OB_PIC, 2 * (pic_w - base) - 128, y, 0, -1, SOL);
+	}
+	else if (m_actif && !m_retard && m_y >= 0x3c && m_x - base >= -0x4e && m_x - base < 0x52)
+		objet((s16)cr_image(m_img), HEROS_X + 2 * (m_x - base), m_y - M_VSTART);
+	else if (piege_actif && !m_actif)
+		objet(OB_PIEGE + piege_img, 2 * (piege_w - base) - 128, PIEGE_Y - M_VSTART);
+	if (fosse)
+		objet(OB_FOSSE + fosse_img, 2 * 0x88 - 128, 0xd9 - M_VSTART);
+#endif
+	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu
+	if (mort || flash || !invuln || (image_compte & 1))
+	{
+		s16 dg = direction < 0 ? OB_HEROS_NB : 0;
+		objet(OB_HEROS + dg + heros_img, HEROS_X, heros_y, heros_ligne0, heros_haut, AP_H, flash && !mort);
+		s16 ext = heros_img == HEROS_POING ? HEROS_EXT_16 : heros_img == HEROS_PBAS ? HEROS_EXT_21 :
+			heros_img == HEROS_PIED ? HEROS_EXT_23 : -1;
+		if (ext >= 0 && !mort)
+			objet(OB_EXT + ext + (direction < 0 ? OB_EXT_NB : 0), direction < 0 ? HEROS_X - 16 : HEROS_X + 32,
+				heros_y, heros_ligne0, heros_haut, AP_H, flash != 0);
+	}
+	if (welcome)
+		objet(OB_WELCOME, WELCOME_X, WELCOME_Y);
+	// energie : coeur, puis (energie - 8) sur deux chiffres (pas dans les variantes comparees au rendu de reference)
+	if (!ENNEMIS)
+		return;
+	objet(OB_COEUR + coeur_img, HUD_COEUR_X, 0);
+	s16 e = energie - ENERGIE_MORT;
+	if (e < 0)
+		e = 0;
+	if (e > 99)
+		e = 99;
+	u16 u;
+	u16 dz = divu16((u32)e, 10, &u);
+	objet(OB_CHIFFRES + dz, HUD_DIZ_X, HUD_CHIFFRES_Y);
+	objet(OB_CHIFFRES + u, HUD_UNI_X, HUD_CHIFFRES_Y);
+}
+
+// palette de la ligne 0 de l'image (couleurs 9-15 : celles des arbres et des objets A et B sur les lignes 0-174) :
+// celle de la position (pp_courante), ou l'eclair (obstacle touche), ou l'explosion du gobelin
+static const int PP_MAX = 16;
+static u16 pal0_eclair[16], pal0_expl[16], pal0_pp[PP_MAX][16];
+static const u16 *palette_image()
+{
+	if (en_explosion)
+		return pal0_expl;
+	if (eclair)
+		return pal0_eclair;
+	return pal0_pp[pp_courante];
+}
+
+static void preparer_palettes_objets()
+{
+	const u16 *pp = (const u16 *)(ob_pp + 6);
+	for (s16 k = 0; k < 16; k++)
+	{
+		pal0_eclair[k] = k >= 9 ? ob_pals[k - 9] : pal[k];
+		pal0_expl[k] = k >= 9 ? ob_pals[7 + k - 9] : pal[k];
+		for (s16 i = 0; i < lw(ob_pp) && i < PP_MAX; i++)
+			pal0_pp[i][k] = k >= 9 ? pp[7 * i + k - 9] : pal[k];
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 //	Profil (-DPROFIL=1) : Timer A du MFP en compteur libre (prediviseur 200 : un tic = 651 cycles), une interruption
 //	par tour compte les tours (src/liste.s, prof_temps). Temps reel (interruptions comprises), par poste.
 
+extern "C" { void prof_demarrer(); u32 prof_temps(); }
+#if BENCH_PARTIE == 7
+u32 essai_t[2];
+#endif
 #if PROFIL
 static const int NPROF = 11;
 static u32 prof_appels;
-static const char *const prof_nom[NPROF] = { "effacer heros", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
-	"heros", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches" };
+static const char *const prof_nom[NPROF] = { "effacer objets", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
+	"objets", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches" };
 static u32 prof[NPROF], prof_images;
 static u32 prof_t;
-extern "C" { void prof_demarrer(); u32 prof_temps(); }
 
 static u32 prof_essai;
 static void prof_init()
@@ -970,7 +1227,7 @@ static void composer(s16 b, s32 camera)
 #if PROFIL
 	prof_lire();
 #endif
-	heros_effacer_b(b);
+	objets_effacer(b);
 	PROF(0);
 
 	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
@@ -1084,23 +1341,31 @@ static void composer(s16 b, s32 camera)
 	}
 	PROF(4);
 
-	heros_dessiner(b, w0, camera, p0);
+	dessiner_objets(b, w0, camera, p0);
 	PROF(5);
 #if BENCH_PARTIE == 7
-	for (s16 k = 0; k < 20; k++)				// mesure : cout du heros (effacement + dessin) x 20
-	{
-		heros_effacer_b(b);
-		heros_dessiner(b, w0, camera, p0);
+	extern u32 essai_t[2];
+	for (s16 k = 0; k < 20; k++)				// mesure : cout des objets (effacement + dessin) x 20, en tics du
+	{											// Timer A (651 cycles)
+		u32 t0 = prof_temps();
+		objets_effacer(b);
+		u32 t1 = prof_temps();
+		dessiner_objets(b, w0, camera, p0);
+		essai_t[0] += t1 - t0;
+		essai_t[1] += prof_temps() - t1;
 	}
 #endif
 
 	// affichage : la liste, avec les registres de la ligne 0 en tete (ecrits par liste_vbl)
 	preparer_liste(b, w0, camera, p0);
+	if (flash_imm[b])
+		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
 	affichage_t r0;
 	registres(r0, 0, b, w0, camera, p0);
 	u16 *l = listes[b];
 	*(u32 *)&l[4] = r0.adr;
 	l[6] = (u16)((r0.hs << 8) | r0.lw);
+	*(const u16 **)&l[8] = palette_image();
 	PROF(6);
 }
 
@@ -1135,36 +1400,24 @@ static void palette_ligne0()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//	Logique du heros, un tick (50 Hz), comme beast-falcon : debout = image 0 ; marche = 1 px de base par tick (camera
-//	2), images de course 1-6, une tous les 5 ticks, l'image 1 tout de suite au premier tick de marche.
-//	(Simplifie : pas encore le demi-tour de l'original, 5 ticks sur place, images 24-25.)
+//	Commandes : joystick (port 1) ou clavier (fleches, Espace = feu)
 
-static s16 heros_dir = 1, heros_marche, heros_cpt, heros_course;
-
-static void heros_tick(s16 d, s32 &camera)
+static u8 commandes()
 {
-	if (d)
-	{
-		heros_dir = d;
-		camera += 2 * d;
-		if (!heros_marche)
-		{
-			heros_marche = 1;
-			heros_course = 1;
-			heros_cpt = 5;
-		}
-		else if (--heros_cpt == 0)
-		{
-			heros_course = heros_course == 6 ? 1 : heros_course + 1;
-			heros_cpt = 5;
-		}
-	}
-	else
-	{
-		heros_marche = 0;
-		heros_course = 0;
-	}
-	heros_image = heros_course + (heros_dir < 0 ? PL_HEROS_IMAGES : 0);
+	u8 j = joy1;
+	if (key_states[0x48])
+		j |= J_HAUT;
+	if (key_states[0x50])
+		j |= J_BAS;
+	if (key_states[0x4b])
+		j |= J_GAUCHE;
+	if (key_states[0x4d])
+		j |= J_DROITE;
+	if (key_states[0x39])
+		j |= J_FEU;
+	if ((j & (J_GAUCHE | J_DROITE)) == (J_GAUCHE | J_DROITE))
+		j &= ~J_GAUCHE;
+	return j;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1195,6 +1448,12 @@ int AGT_EntryPoint()
 		return -1;
 	}
 #endif
+	if (!charger_objets())
+	{
+		printf("OBJETS.BIN : lecture impossible\r\n");
+		Crawcin();
+		return -1;
+	}
 	preparer_tables_code();
 	if (!preparer() || !preparer_lignes())
 	{
@@ -1221,7 +1480,8 @@ int AGT_EntryPoint()
 		}
 		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
 		fond0b[b] = (u8 *)Malloc((s32)H * FOND0_LIGNE);
-		if (!fond0b[b])
+		sauve_pool[b] = (u8 *)Malloc(SAUVE_TAILLE);
+		if (!fond0b[b] || !sauve_pool[b])
 		{
 			printf("memoire insuffisante\r\n");
 			Crawcin();
@@ -1233,8 +1493,14 @@ int AGT_EntryPoint()
 			d[k] = sr[k];
 	}
 
+	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
+#ifdef MEM_ATTENTE
+	Crawcin();									// (mesure de la memoire : le message reste a l'ecran)
+#endif
 	s32 camera = CAMERA;
 	s16 dir = AUTOTEST == 2 ? -1 : 1;
+	depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
+	direction = dir;
 	long bench_vbl = 0;
 	static u32 etalon_vbl;
 #if BENCH_TOUR
@@ -1260,12 +1526,16 @@ int AGT_EntryPoint()
 #endif
 		preparer_palette();
 		preparer_offsets();
+		preparer_zones();
+		preparer_palettes_objets();
 
 #if BENCH
 		liste_rythme = 1;
 #endif
 #if PROFIL
 		prof_init();
+#elif BENCH_PARTIE == 7
+		prof_demarrer();
 #endif
 		// premiere image
 		composer(0, camera);
@@ -1331,28 +1601,43 @@ int AGT_EntryPoint()
 #endif
 			for (s16 t = 0; t < ticks; t++)
 			{
-				s16 d = 0;					// direction demandee ce tick
+				u8 j;						// commandes de ce tick
 #if (AUTOTEST || BENCH) && !LISTE_DUMP
-				d = dir;
-				if (camera > 24000)		// demi-tour aux extremites de la carte
+				if (cam > 24000)			// demi-tour aux extremites de la carte
 					dir = -1;
-				if (camera < 32)
+				if (cam < 32)
 					dir = 1;
+				j = dir > 0 ? J_DROITE : J_GAUCHE;
+#if AUTOTEST == 3
+				j = J_DROITE | (ticks_jeu % FEU_PERIODE < FEU_DUREE ? J_FEU : 0);	// combat : droite et coups de poing
+#elif AUTOTEST == 4
+				j = J_GAUCHE;				// gauche en permanence (fosse de l'extremite gauche)
+#elif AUTOTEST == 5
+				{							// actions : accroupi + poing accroupi, saut + coup de pied, saut en avant
+					u16 t = (u16)(ticks_jeu % 300);
+					j = t < 70 ? J_BAS | (t >= 30 && t < 40 ? J_FEU : 0) : t >= 100 && t < 102 ? J_HAUT :
+						t >= 104 && t < 108 ? J_FEU : t >= 170 && t < 172 ? J_HAUT | J_DROITE : t >= 172 && t < 200 ? J_DROITE :
+						t >= 230 && t < 260 ? J_FEU : 0;
+				}
+#endif
 #else
-				if (key_states[0x4d])			// droite
-					d = 1;
-				else if (key_states[0x4b] && camera > 2)	// gauche
-					d = -1;
-				static bool m_prec;
+				j = commandes();
+				static bool m_prec, d_prec;
 				if (key_states[0x32] && !m_prec)	// M : mur en foret visible / cache
 				{
 					mur_foret = !mur_foret;
 					mur_bascule = true;
 				}
 				m_prec = key_states[0x32];
+				if (key_states[0x20] && !d_prec)	// D : coup recu (test)
+					frapper_heros();
+				d_prec = key_states[0x20];
 #endif
-				heros_tick(d, camera);
+				logique(j);
+				if (fin_partie)				// fin de la mort : nouvelle partie (pas encore d'ecran de fin)
+					depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
 			}
+			camera = cam;
 			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la
 			// suivante ; jamais de dessin dans le tampon affiche : pas de dechirement)
 			b = tampon_libre(b);
@@ -1420,6 +1705,11 @@ int AGT_EntryPoint()
 		printf("\r\n");
 	}
 #elif BENCH
+#if BENCH_PARTIE == 7
+	printf("BENCH objets : effacer %ld, dessiner %ld cycles ; passes %d, sauve %ld octets\r\n",
+		(long)(essai_t[0] * 651 / (20L * BENCH)), (long)(essai_t[1] * 651 / (20L * BENCH)), nb_traces[0],
+		(long)(d_sauve - sauve_pool[d_b]));
+#endif
 	long c100 = bench_vbl * 100 / BENCH;
 	printf("BENCH camera %ld : %ld.%02ld VBL par image (%d images)\r\n", (long)CAMERA, c100 / 100, c100 % 100, BENCH);
 #endif
