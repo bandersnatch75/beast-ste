@@ -2210,6 +2210,13 @@ int AGT_EntryPoint()
 	}
 #if ECRANS
 	tos_restaurer();								// palette du bureau
+#ifdef TITRE_ENTREES
+	printf("BENCH entrees du titre :");
+	for (s16 y = 1; y < H; y++)
+		if (mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]) || pal_z[y] >= 0)
+			printf(" %d%s", y, pal_z[y] >= 0 ? "p" : "");
+	printf("\r\n");
+#endif
 #ifdef TITRE_MESURE
 	printf("BENCH ecran de titre : images par duree a l'ecran (0-7 VBL) :");
 	for (s16 k = 0; k < 8; k++)

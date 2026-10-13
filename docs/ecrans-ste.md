@@ -23,9 +23,9 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
    defile (camera + 2 par tick, comme une marche a droite ; retour au depart avant la zone 4), le **grand arbre** de
    l'attract mode (sprites `$33ae8`, etat `titre2`, 128 x 105, 3 couleurs dans les places 9-11 ; de droite a gauche,
    2 px par tick, pause de 125 ticks hors de l'ecran, 400 au depart ; son haut passe derriere le bandeau), musique de
-   la plaine morceau 1. Bandeau fixe en haut (lignes 0-85, `TITRE_BANDE`) : le ciel fige (`fond0`), la **lune**
+   la plaine morceau 1. Bandeau fixe en haut (lignes 0-96 : tout le ciel, `TITRE_BANDE`) : le ciel fige (`fond0`), la **lune**
    (beast-falcon `SPRITES_CIEL`, fixe : dessinee une fois, derriere les nuages : seulement sur le bleu du ciel ;
-   couleurs : places 1-8 les plus proches) et le logo BEAST. Menu **place comme sur beast-falcon** : le selecteur au
+   couleurs : places 1-8 les plus proches), le **gros dirigeable**, fixe a gauche (meme principe) et le logo BEAST. Menu **place comme sur beast-falcon** : le selecteur au
    centre ligne 150, sur les montagnes, la version a droite 10 lignes plus bas (beast-falcon : en bas a droite, sur
    l'herbe, ou nos objets ne vont pas) : deux objets dessines a chaque image, dans les places de la palette des
    montagnes qui ne changent pas sur leurs lignes (la plus claire, un gris moyen) : **difficulte** (Normal / Easy / Story = energie + 0 / 10 / 30, comme beast-falcon ; gauche/droite
@@ -78,14 +78,22 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
 - Le bandeau du jeu (lignes 0-21, mode de ligne H) a une hauteur variable (`bandeau_h`) : 86 lignes au titre, un
   tampon commun aux 3 tampons d'image (`titre_bande`). Sous le bandeau, `titre_ciel` : lignes en mode B jusqu'a
   174 (pas de premier plan).
-- Le ciel a 7 gris (places 1-7) + 8 ; les places 9-15 (arbres de la plaine) sont libres au titre : dans le bandeau,
-  les **couleurs du logo** (indices 1-7 de l'original + 8), une palette par ligne (degrade de la copperlist
-  `$27a58`), changee par la liste au plus toutes les 6 lignes et jamais a cote d'un changement du ciel
-  (`titre_palette`) ; dessous, les 3 couleurs du grand arbre (palette des lignes 0-174 sauvee et remise :
-  `pal_origine`, `pal_jeu`). Logo reduit a 70 % (224 x 84).
+- Palette du bandeau (lignes 0-96) : places 0-7 du ciel (noir, bleu 678, gris 777-ccc) ; la place 8 (778, quasi
+  777) fusionnee avec 777 sur les lignes du gros dirigeable seulement (20-46 ; vers l'horizon, 778 est le bleu du
+  ciel : fusionnee partout, le bas du ciel devenait gris ; choisie ligne par ligne selon la couleur dominante, elle
+  changeait sur des lignes consecutives : entrees de la liste trop proches, bas de l'image decale d'une VBL de temps
+  en temps) ; places 8-10 : les bleus du gros dirigeable (345, 456, 567) ; 11-15 : les
+  couleurs 3-7 du logo (couleurs de la copperlist `$27a58`, fixes sur ses lignes). Les couleurs 1 (aaa) et 2 (le
+  degrade de la copperlist) du logo, 24 et 36 pixels sur ~8900, prennent le gris aaa du ciel et la plus proche des
+  autres : le logo n'a plus de changement de couleur par ligne (avant : jusqu'a une entree de liste toutes les 3 puis
+  6 lignes, couteuse). Sous le bandeau, les places 9-11 : les 3 couleurs du grand arbre (palette des lignes 0-174
+  sauvee et remise : `pal_origine`, `pal_jeu`). Logo reduit a 70 % (224 x 84). Lune et dirigeable : couleurs les plus
+  proches parmi les places 1-10 (sans le bleu du ciel : ils y disparaissaient).
 - Objets du titre (`titre_dessiner`) : le grand arbre et le menu par le systeme d'objets (`objet_e` : image hors
   d'OBJETS.BIN, effacee et redessinee a chaque image dans les copies du fond).
-- **Dirigeables : pas pour l'instant.** Ils sont dans le bandeau fixe (lignes 20-68) et derriere les nuages : les
+- **Gros dirigeable fixe** (`TITRE_GROS_X`, defaut 0 : a gauche, lignes 20-46 ; -1 : sans) : dessine une fois dans
+  le bandeau comme la lune, sans cout par image, dans ses bleus d'origine (places 8-10).
+- **Dirigeables mobiles : pas pour l'instant.** Ils sont dans le bandeau fixe (lignes 20-68) et derriere les nuages : les
   redessiner a chaque pas (copie propre du ciel, dirigeable sur le bleu seulement, logo par-dessus) coutait 270 000
   cycles (petit) et 630 000 (gros) en C ; en assembleur, ~40 000 estimes pour le gros, qui avance d'un pixel toutes
   les 1,5 image, pour une marge de moins de 20 000 cycles par image (`TITRE_CHARGE`). Pas de temps libre a
@@ -102,6 +110,11 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
   retouches des lignes quand la fenetre avance (une image sur 4) : 98,8 % ; entrees du bandeau fixe plus
   retouchees a chaque image ; couleurs du logo changees au plus toutes les 6 lignes (`TITRE_ECART`, chaque entree
   de la liste attend le debut de sa ligne) et arbre a 70 % : 100 %. Le menu : deux objets a la largeur des textes.
+- **Rebouclage sans saut** : la camera du titre recule avant la zone 4 (sinon, montagnes qui sautaient a une autre
+  position toutes les ~60 s, signale par le proprietaire) d'un multiple de la periode du decor visible sous le
+  bandeau (`titre_periode` : decalage d'une bande (base num + P) / den mod 320, periode 320 den / pgcd(num,
+  320 den) ; mur : 320 ; ppcm : 640 en base). D'ou le bandeau sur tout le ciel : la bande de nuages des lignes
+  86-96 (vitesses 1/4, 1/5) portait la periode a 6400, plus que le parcours disponible (~3100).
 - Changement de mode (titre / partie) : modes des lignes refaits meme si la fenetre n'a pas bouge
   (`plans_deja`) : sinon, apres une mort pres du depart, quelques images du titre gardaient la disposition du
   jeu (flash signale par le proprietaire). Apres le crane, la palette reste noire (`liste_pal0`) jusqu'a la

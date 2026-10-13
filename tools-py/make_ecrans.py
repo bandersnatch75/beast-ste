@@ -6,7 +6,7 @@
   $385b0 sans "by Reflections", couleurs de la copperlist $27a58 ligne par ligne), reduit a LOGO_ECHELLE ; ses
   pixels prennent les places 9-15 (indice de l'original 1-7 + 8 : les couleurs des arbres, inutiles dans le
   bandeau fixe de l'ecran de titre), une palette par ligne (7 couleurs) ; en-tete (mots) : groupes de 16 px,
-  lignes, x, y, ligne du menu ; puis 7 mots par ligne du bandeau (BANDE lignes), puis par ligne et par groupe :
+  lignes, x, y, ligne du menu ; puis 8 mots par ligne du bandeau (BANDE lignes), puis par ligne et par groupe :
   masque et 4 plans ; puis le grand arbre de l'attract mode (objet, 3 couleurs : voir arbre()) ;
 - CRANE.BIN : ecran de fin de partie (crane du Beast, comme beast-falcon crane8 : fichier $386b0, palette
   $3765a) ramene de 21 a 16 couleurs ; 16 mots de palette du STE puis 32000 octets (basse resolution).
@@ -95,11 +95,13 @@ def crane():
     return struct.pack(">16H", *[ste(c) for c in p]) + planaire(idx)
 
 
-BANDE = 86                     # bandeau fixe de l'ecran de titre (ciel fige et logo) : lignes 0-85
+BANDE = 97                     # bandeau fixe de l ecran de titre (ciel fige, lune, logo) : lignes 0-96 (tout le ciel)
 LOGO_ECHELLE = 0.70
 LOGO_Y = 1
 MENU_Y = 150                   # ligne du menu (police 5 x 7) : objet sur les montagnes qui defilent, comme beast-falcon
                                #  (ATTRACT_MENU_Y) ; la version 10 lignes plus bas, a droite
+CIEL_AAA_PLACE = 2             # place du gris aaa du ciel (lignes du bandeau)
+DIRIGEABLE_COUL = [0x345, 0x456, 0x567]  # places 8-10 du bandeau : le gros dirigeable (beast-falcon GROS_DIRIGEABLE)
 ARBRE_ECHELLE = 0.7            # grand arbre reduit : en entier sous le bandeau, pose au sol (ligne 174)
 ARBRE_SOL = 175
 ARBRE_COUL = 3                 # grand arbre de l'attract mode (beast-falcon ATTRACT_ARBRE) : places 9-11 sous le
@@ -136,14 +138,19 @@ def logo():
     ng = (dx + w + 15) // 16
     idx = np.zeros((h, 16 * ng), np.uint8)
     lignes = []
+    rvb = lambda c: [((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]  # noqa: E731
     for y in range(h):
         sy = min(h0 - 1, int(round(y / LOGO_ECHELLE)))
-        pal = np.array([[((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]
-                        for c in pals[sy0 + sy][1:8]])
-        lignes.append([ste(c) for c in pal])
+        pal = [pals[sy0 + sy][k] for k in range(1, 8)]
+        # couleurs du logo : 3-7 de l'original dans les places 11-15 ; 1 (aaa, 24 pixels) : le gris aaa du ciel (place
+        # 2) ; 2 (degrade de la copperlist, 36 pixels) : la plus proche des autres. Places 8-10 du bandeau : les bleus
+        # du gros dirigeable (DIRIGEABLE_COUL)
+        cibles = [(CIEL_AAA_PLACE, 0xAAA)] + [(11 + j, pal[2 + j]) for j in range(5)]
+        lignes.append([ste(rvb(c)) for c in DIRIGEABLE_COUL + [c for _, c in cibles[1:]]])
+        cc = np.array([rvb(c) for _, c in cibles])
         opaque = r[y, :, 3] > 110
-        d = (((r[y, :, None, :3] - pal[None, :, :]) ** 2).sum(2))
-        k = d.argmin(1) + 9
+        d = (((r[y, :, None, :3] - cc[None, :, :]) ** 2).sum(2))
+        k = np.array([p for p, _ in cibles])[d.argmin(1)]
         idx[y, dx:dx + w][opaque] = k[opaque]
     pl = []
     for y in range(BANDE):
@@ -161,10 +168,13 @@ def logo():
 
 def ciel():
     """Lune du ciel (beast-falcon SPRITES_CIEL : derriere les nuages ; pas les dirigeables, trop couteux a redessiner)
-    -> mot 1, puis largeur, hauteur, x, y, puis un mot par pixel : $8000 | couleur $0RGB, ou 0."""
+    et gros dirigeable (essai, fixe) -> mot 2, puis pour chacun largeur, hauteur, x, y, puis un mot par pixel : $8000 | couleur $0RGB, ou 0."""
     y0, y1, x0, x1 = fa.SPRITES_CIEL["lune"]
     m, a = fa.sprite_crop("chip_v2", y0, y1, x0, x1)
     objets = [(m, a, x0 + fa.CIEL_DECALAGE_X, y0)]
+    etat, y0, y1, x0, x1, numeros = fa.GROS_DIRIGEABLE     # (essai : gros dirigeable fixe, x choisi par le code)
+    m, a = fa.sprite_crop(etat, y0, y1, x0, x1, numeros)
+    objets.append((m, a, 0, y0))
     b = struct.pack(">H", len(objets))
     for m, a, x, y in objets:
         h, w = a.shape
