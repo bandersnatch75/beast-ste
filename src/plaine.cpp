@@ -224,6 +224,8 @@ static s16 bandes_y0[16], nb_bandes;			// bandes du fond (lignes de meme decalag
 static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque bande (version 0, groupe 0)
 static s16 bande_de[H];							// ligne -> bande
 static s16 bandeau_h = BANDEAU;					// lignes du bandeau fixe : BANDEAU en jeu, plus sur l'ecran de titre
+static s16 titre_ciel;							// ecran de titre : lignes bandeau_h a titre_ciel - 1 en mode B (pas de
+												//  premier plan, comme l'attract mode de l'original)
 static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de compteur
 
 #include "jeu.inl"
@@ -675,6 +677,8 @@ static void preparer_plans(s16 w0)
 	}
 	for (s16 y = 0; y < bandeau_h; y++)
 		mode_l[y] = LIGNE_H;
+	for (s16 y = bandeau_h; y < titre_ciel; y++)
+		mode_l[y] = LIGNE_B;
 	for (s16 y = AP_H; y < H; y++)
 		mode_l[y] = y < PL_MUR_Y || !mur_visible ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
 	espacer_entrees();
@@ -1069,6 +1073,8 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	{
 		for (s16 n = nb_retouches[b]; n > 0; n--, rt++)
 		{
+			if (rt->y < bandeau_h && !rt->video)	// (dans le bandeau fixe : rien ne bouge)
+				continue;
 			*rt->cible = cible_de(rt->y, b, w0, camera, p0);
 			if (rt->video)
 			{
@@ -1130,7 +1136,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		if (z >= 0)
 			couleurs(c, p, a, z,
 					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
-					 bandeau_h && y == bandeau_h ? arbres_imm[b] : 0,
+					 bandeau_h && y == bandeau_h && !en_titre ? arbres_imm[b] : 0,
 					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE);
 		fin_entree(c, e);
 		rt++;
@@ -1280,9 +1286,10 @@ static u8 *d_sauve, *d_sauve_fin;
 
 // image img (rang dans OBJETS.BIN) : son pixel 0 de la ligne l0 a l'ecran en (x, y) ; h lignes (-1 : toutes), coupees
 // a la ligne bas ; flash : silhouette de la couleur claire de chaque zone
-static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H, bool flash = false)
+// (e : entree de 24 octets de l'image, decalages depuis base ; objet() : image de OBJETS.BIN)
+static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
+	bool flash = false)
 {
-	const u8 *e = ob_img + 24 * img;
 	s16 w = lw(e);
 	if (h < 0)
 		h = lw(e + 2) - l0;
@@ -1293,7 +1300,7 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 		y1 = bas;
 	if (y0 >= y1 || x <= -16 * (w + 1) || x >= 320)
 		return;
-	const u8 *msk0 = ob_data + ll(e + 4);
+	const u8 *msk0 = base + ll(e + 4);
 	u16 spas = (u16)(8 * (w + 2)), mpas = (u16)(2 * (w + 2));
 	trace_t *tr = traces[d_b];
 	s16 &ntr = nb_traces[d_b];
@@ -1338,7 +1345,7 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 			p.dst = ligne + 8 * (s32)(g + i0);
 			p.dpas = pas;
 			p.n = n;
-			p.src = ob_data + ll(e + 8 + 4 * z) + mulu16(l, spas) + 8 * i0;
+			p.src = base + ll(e + 8 + 4 * z) + mulu16(l, spas) + 8 * i0;
 			p.spas = spas;
 			p.mots = i1 - i0;
 			p.msk = msk0 + mulu16(l, mpas) + 2 * i0;
@@ -1392,6 +1399,11 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 }
 
 // image fixe img au pixel x de la ligne y d'un tampon lineaire (bandeau : lignes de 160 octets), une variante
+static inline void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H, bool flash = false)
+{
+	objet_e(ob_img + 24 * img, ob_data, x, y, l0, h, bas, flash);
+}
+
 static void objet_fixe(u8 *tampon, s16 pas, s16 img, s16 x, s16 y)
 {
 	const u8 *e = ob_img + 24 * img;
@@ -1446,6 +1458,8 @@ static void dessiner_bandeau(s16 b, s16 coeur, s16 dz, s16 u, bool torche)
 static inline s16 img_enb(s16 i) { return (s16)ll(enb_entete(i) + 8); }	// image du systeme B / A -> rang dans IMG
 static u16 image_compte;						// images composees (clignotement du heros)
 
+static void titre_dessiner();					// (ECRANS : src/ecrans.inl)
+
 // tous les objets de l'image, dans l'ordre de l'original (premier plan, sprites, affichage)
 static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 {
@@ -1457,6 +1471,11 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	d_sauve_fin = d_sauve + SAUVE_TAILLE;
 	image_compte++;
 	preparer_segments();
+	if (en_titre)								// ecran de titre : le grand arbre et le menu, rien d'autre
+	{
+		titre_dessiner();
+		return;
+	}
 	s16 base = (s16)(camera >> 1);
 	s16 xpp = (s16)camera + OBJ_FENETRE;		// objets A et B : x ecran = x - xpp
 #if ENNEMIS
@@ -1489,8 +1508,6 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		objet(OB_FOSSE + fosse_img, 2 * 0x88 - 128, 0xd9 - M_VSTART);
 #endif
 	PROF(11);
-	if (en_titre)
-		return;
 	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
@@ -1590,7 +1607,8 @@ static void composer(s16 b, s32 camera)
 	}
 	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
 	static s16 plans_w0 = -1000;
-	if (w0 != plans_w0 || mur_bascule || !plans_deja)	// (plans_deja : bandeau change, ecran de titre)
+	// (plans_deja : bandeau change ; ecran de titre : modes fixes, pas de lignes en mode A)
+	if ((w0 != plans_w0 && !en_titre) || mur_bascule || !plans_deja)
 	{
 		mur_bascule = false;
 		preparer_plans(w0);
@@ -1637,6 +1655,8 @@ static void composer(s16 b, s32 camera)
 	}
 	PROF(1);
 #if BENCH_PARTIE != 9
+	if (!en_titre)								// (ecran de titre : aucune ligne du ruban affichee ; il est recompose
+	{											//  en entier au debut de la partie : fenetre_prec)
 	composer_lignes(&cfg);
 	PROF(2);
 #if BENCH_PARTIE == 1
@@ -1665,9 +1685,10 @@ static void composer(s16 b, s32 camera)
 			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0);
 #endif
 		}
+	}
 	PROF(3);
 #endif
-	fenetre_prec[b] = w0;
+	fenetre_prec[b] = en_titre ? -1000 : w0;
 
 	// mur (lignes 179-199) : ruban qui defile avec le mur, entierement recompose a chaque image (herbe dans ses trous,
 	// groupes pleins ecrits par le code de ses tuiles : pas de passe du bord)
@@ -1830,6 +1851,8 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 
 #if ECRANS
 #include "ecrans.inl"
+#else
+static void titre_dessiner() { }
 #endif
 
 #ifdef MEM_ATTENTE
@@ -1976,7 +1999,7 @@ int AGT_EntryPoint()
 		preparer_zones();
 		preparer_palettes_objets();
 #if ECRANS
-		for (s16 k = 0; k < 16 * TITRE_BANDE; k++)	// palette des lignes du bandeau en jeu
+		for (s16 k = 0; k < 16 * AP_H; k++)			// palette des lignes 0-174 en jeu
 			pal_jeu[k] = pal[k];
 		for (s16 k = 0; k < 16; k++)
 			pal0_jeu[k] = pal[k];
@@ -2154,6 +2177,10 @@ int AGT_EntryPoint()
 			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la
 			// suivante ; jamais de dessin dans le tampon affiche : pas de dechirement)
 			b = tampon_libre(b);
+#ifdef TITRE_CHARGE
+			if (en_titre)						// (mesure : TITRE_CHARGE cycles de plus par image : boucle_etalon,
+				boucle_etalon(TITRE_CHARGE / 12);	//  12 cycles par tour)
+#endif
 			composer(b, camera);
 			montrer(b);
 			image++;
@@ -2183,6 +2210,12 @@ int AGT_EntryPoint()
 	}
 #if ECRANS
 	tos_restaurer();								// palette du bureau
+#ifdef TITRE_MESURE
+	printf("BENCH ecran de titre : images par duree a l'ecran (0-7 VBL) :");
+	for (s16 k = 0; k < 8; k++)
+		printf(" %ld", (long)liste_hist[k]);
+	printf("\r\n");
+#endif
 #endif
 
 #if LISTE_DUMP

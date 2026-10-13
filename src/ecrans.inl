@@ -695,120 +695,348 @@ static void ecran_fin()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//	Ecran de titre (beast-falcon src/attract.i, attract mode de l'original loc_2a4b8) : la plaine sans heros qui defile
-//	comme une marche a droite, sur la musique de la plaine (morceau 1) ; le logo BEAST et le menu dans un bandeau fixe
-//	(lignes 0 a TITRE_BANDE - 1 : le ciel, fige) : ses places 9-15 (couleurs des arbres, absents du bandeau) prennent
-//	les couleurs du logo, ligne par ligne (degrade de la copperlist de l'original), changees par la liste d'affichage
-//	au plus toutes les TITRE_ECART lignes. Menu : la difficulte (Normal, Easy, Story : energie + 0, 10, 30), gauche /
-//	droite ou touches 1-3. Bouton (ou Espace) : fondu de la musique, puis la partie. Echap (relachee depuis l'arrivee) :
-//	retour au bureau. (Pas de mode graphique : un seul affichage sur STE ; pas de grand arbre.)
+//	Ecran de titre (beast-falcon src/attract.i, attract mode de l'original loc_2a4b8) : la plaine qui defile comme une
+//	marche a droite, sans heros ni premier plan (ni arbres, ni puits : lignes en mode B, defilement materiel), le mur,
+//	le grand arbre de l'attract mode ($33ae8 : de droite a gauche, pause hors de l'ecran), sur la musique de la plaine
+//	(morceau 1). En haut, un bandeau fixe (lignes 0 a TITRE_BANDE - 1 : le ciel fige et le logo BEAST ; ses places 9-15
+//	prennent les couleurs du logo, ligne par ligne : degrade de la copperlist de l'original, changees par la liste
+//	d'affichage au plus toutes les TITRE_ECART lignes). Sous le bandeau, les places 9-11 : les couleurs du grand arbre.
+//	Le menu (difficulte : Normal, Easy, Story = energie + 0, 10, 30 ; gauche / droite ou touches 1-3) est un objet
+//	dessine a chaque image sur le ciel qui defile, dans ses gris. Bouton (ou Espace) : fondu de la musique, puis la
+//	partie. Echap (relachee depuis l'arrivee) : retour au bureau. (Pas de mode graphique : un seul affichage sur STE.)
 
 #include "titre.h"
 
-static const s16 TITRE_ECART = 3;
+static const s16 TITRE_ECART = 6;
 static u8 *titre_logo;							// TITREL.BIN (make_ecrans.py)
 static u8 *titre_bande;							// bandeau fixe : TITRE_BANDE lignes de 160 octets
-static u16 *pal_origine, *pal_jeu;				// palette des lignes 0 a TITRE_BANDE - 1 : d'origine (ciel), en jeu
+static u16 *pal_origine, *pal_jeu;				// palette des lignes 0-174 : d'origine, en jeu
 static u8 *bandeau_jeu[NB_TAMPONS];
 static s16 difficulte;
 static s16 titre_bouton;						// 0, ou ticks restants du fondu de la musique
 static bool titre_echap;						// Echap relachee depuis l'arrivee sur l'ecran de titre
 static u8 titre_joy;							// commandes au tick precedent
+static bool titre_mur_foret;					// (le mur est toujours visible sur l'ecran de titre)
 static const s32 TITRE_CAM0 = 2 * PL_BASE_DEPART, TITRE_CAM_FIN = 2 * (ZONE4_DEBUT - 400);	// (avant la zone 4)
 static const char *const diff_noms[3] = { "NORMAL", "EASY", "STORY" };
 static const s16 diff_bonus[3] = { 0, 10, 30 };
+// grand arbre (attract.i : AT_ARBRE_*, HSTART / 2 = $37b69, pause $37b6a) : x ecran = 2 h - 128 ; depart et pause a
+// h = $e0 (l'original : $d8 et $dc, x = 304 et 312, caches par la fenetre de 288 px de l'Amiga ; le STE montre 320 px)
+static const s16 ARBRE_H0 = 0xe0, ARBRE_P0 = 400, ARBRE_HP = 0xe0, ARBRE_P = 125;
+static s16 arbre_h, arbre_p;
+static u8 arbre_e[24], menu_e[2][24];			// entrees d'objet (format de make_objets.py) ; menu : texte, version
+static const u8 *arbre_base;
+static s16 arbre_y;
+static const u16 *arbre_coul;					// 3 couleurs (places 9-11 sous le bandeau)
+// lune (beast-falcon dessiner_ciel) : fixe, dans le bandeau, derriere les nuages (sur le bleu du ciel seulement) et le
+// logo ; couleurs : les places 1-8 les plus proches sur chaque ligne ; dessinee une fois. (Dirigeables : pas pour
+// l'instant : les redessiner dans le bandeau a chaque pas coutait trop, docs/ecrans-ste.md.)
+struct ciel_obj_t { s16 w, h, x, y, ng; u16 *lignes; };	// lignes : h x ng x 5 mots (masque, 4 plans)
+static ciel_obj_t lune;
+static u8 bleu[TITRE_BANDE];					// place du bleu du ciel de chaque ligne du bandeau
+static const s16 MENU_W = 20, MENU_H = 9;		// (largeur maximale en groupes)
+static u8 *menu_obj[2];							// masque et plans du texte du menu, de la version
+static s16 menu_y, menu_x[2];
 
 static inline u16 tl_mot(s16 k) { return *(const u16 *)(titre_logo + 2 * k); }
+
+static void entree_objet(u8 *e8, s16 w, s16 h, u32 o_masque, u32 o_plans)
+{
+	u16 *e = (u16 *)e8;
+	e[0] = (u16)w;
+	e[1] = (u16)h;
+	*(u32 *)&e[2] = o_masque;
+	for (s16 z = 0; z < 4; z++)					// (memes couleurs dans toutes les zones)
+		*(u32 *)&e[4 + 2 * z] = o_plans;
+}
 
 static bool charger_titre()
 {
 	long t;
 	titre_logo = lire_fichier("TITREL.BIN", &t);
 	titre_bande = (u8 *)Malloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2);
-	pal_origine = (u16 *)Malloc(2L * 16 * TITRE_BANDE);
-	pal_jeu = (u16 *)Malloc(2L * 16 * TITRE_BANDE);
-	if (!titre_logo || !titre_bande || !pal_origine || !pal_jeu)
+	menu_obj[0] = (u8 *)Malloc((long)MENU_H * (MENU_W + 2) * 10);
+	menu_obj[1] = (u8 *)Malloc((long)MENU_H * (MENU_W + 2) * 10);
+	pal_origine = (u16 *)Malloc(2L * 16 * AP_H);
+	pal_jeu = (u16 *)Malloc(2L * 16 * AP_H);
+	if (!titre_logo || !titre_bande || !menu_obj[0] || !menu_obj[1] || !pal_origine || !pal_jeu)
 		return false;
-	for (s16 k = 0; k < 16 * TITRE_BANDE; k++)	// (avant le bandeau du jeu)
+	for (s16 k = 0; k < 16 * AP_H; k++)			// (avant le bandeau du jeu)
 		pal_origine[k] = pal[k];
+	// apres le logo (en-tete, palettes, ng x h x 5 mots) : le grand arbre
+	s16 ng = (s16)tl_mot(0), h = (s16)tl_mot(1);
+	u32 o = 10 + 14L * TITRE_BANDE + 10L * ng * h;
+	const u16 *a = (const u16 *)(titre_logo + o);
+	s16 w = (s16)a[0], ha = (s16)a[1];
+	arbre_y = (s16)a[2];
+	arbre_coul = a + 3;
+	o += 12;
+	entree_objet(arbre_e, w, ha, o, o + 2L * ha * (w + 2));
+	arbre_base = titre_logo;
+	menu_y = (s16)tl_mot(4);
+	// apres l'arbre (en-tete 6 mots, masque et plans) : lune et dirigeables
+	o += (long)ha * (w + 2) * 10;
+	const u16 *c = (const u16 *)(titre_logo + o) + 1;
+	{
+		ciel_obj_t &co = lune;
+		co.w = (s16)c[0];
+		co.h = (s16)c[1];
+		co.x = (s16)c[2];
+		co.y = (s16)c[3];
+		co.ng = (s16)((co.w + 15) / 16 + 1);
+		c += 4;
+		co.lignes = (u16 *)Malloc(10L * co.h * co.ng);
+		if (!co.lignes)
+			return false;
+		u16 *d = co.lignes;
+		for (s16 r = 0; r < co.h; r++)
+		{
+			const u16 *pl = pal_origine + 16 * (co.y + r);	// couleur la plus proche parmi les places 1-8 de la ligne
+			for (s16 g = 0; g < co.ng; g++, d += 5)
+			{
+				d[0] = d[1] = d[2] = d[3] = d[4] = 0;
+				for (s16 i = 0; i < 16; i++)
+				{
+					s16 xx = (s16)(16 * g + i);
+					if (xx >= co.w || !(c[xx] & 0x8000))
+						continue;
+					u16 v = c[xx];
+					s16 r0 = (s16)((v >> 8) & 15), g0 = (s16)((v >> 4) & 15), b0 = (s16)(v & 15), best = 1;
+					long db = 1L << 30;
+					for (s16 kk = 1; kk <= 8; kk++)
+					{
+						if (kk == 8 && co.y + r >= 70)	// (place rouge de WELCOME, lignes 70-79)
+							continue;
+						s16 dr = (s16)(niv((u16)((pl[kk] >> 8) & 15)) - r0), dg = (s16)(niv((u16)((pl[kk] >> 4) & 15)) - g0),
+							dbb = (s16)(niv((u16)(pl[kk] & 15)) - b0);
+						long dd = 3L * dr * dr + 4L * dg * dg + 2L * dbb * dbb;
+						if (dd < db)
+						{
+							db = dd;
+							best = kk;
+						}
+					}
+					u16 bit = (u16)(0x8000 >> i);
+					d[0] |= bit;
+					for (s16 pp = 0; pp < 4; pp++)
+						if ((best >> pp) & 1)
+							d[1 + pp] |= bit;
+				}
+			}
+			c += co.w;
+		}
+	}
 	return true;
 }
 
-// texte bord de noir (police 5 x 7) dans le bandeau
-static void titre_texte(s16 x, s16 y, const char *t, u8 c)
+// groupe de l'objet (ligne r) pour le groupe g de l'ecran, l'objet a x : masque et plans decales (5 mots)
+static inline void ciel_groupe(const ciel_obj_t &co, s16 r, s16 x, s16 g, u16 *out)
 {
-	ecran_st e = { titre_bande, false };
-	for (const char *s = t; *s; s++, x += 6)
+	s16 rel = (s16)(g - (x >> 4)), sh = (s16)(x & 15);
+	const u16 *l = co.lignes + 5L * co.ng * r;
+	for (s16 k = 0; k < 5; k++)
 	{
-		u8 ch = (u8)*s;
-		if (ch < 32 || ch > 95)
-			ch = ' ';
-		const u8 *g = police5x7[ch - 32];
-		for (s16 r = 0; r < 7; r++)
-			for (s16 k = 0; k < 5; k++)
-				if (g[r] & (0x10 >> k))
-					for (s16 dy = -1; dy <= 1; dy++)
-						for (s16 dx = -1; dx <= 1; dx++)
-							ec_point(e, x + k + dx, y + r + dy, 0);
+		u16 cur = rel >= 0 && rel < co.ng ? l[5 * rel + k] : 0;
+		u16 prev = rel >= 1 && rel - 1 < co.ng ? l[5 * (rel - 1) + k] : 0;
+		out[k] = sh ? (u16)((cur >> sh) | (prev << (16 - sh))) : cur;
 	}
-	ec_texte(e, x - 6 * ec_longueur(t), y, t, c);
 }
 
+// objet derriere les nuages (sur le bleu du ciel seulement) dans les plans p (groupe g, ligne y)
+static inline void ciel_poser(const ciel_obj_t &co, s16 x, s16 y, s16 g, u16 *p)
+{
+	s16 r = (s16)(y - co.y);
+	if (r < 0 || r >= co.h || g < (x >> 4) || g > (x >> 4) + co.ng)
+		return;
+	u16 o[5];
+	ciel_groupe(co, r, x, g, o);
+	if (!o[0])
+		return;
+	u16 ciel = 0xffff;
+	for (s16 pp = 0; pp < 4; pp++)
+		ciel &= (bleu[y] >> pp) & 1 ? p[pp] : (u16)~p[pp];
+	u16 m = o[0] & ciel;
+	for (s16 pp = 0; pp < 4; pp++)
+		p[pp] = (u16)((p[pp] & ~m) | (o[1 + pp] & m));
+}
+
+// places des couleurs d'un texte (lignes y0-y1) : parmi les places 1-8 qui ne changent pas sur ces lignes (degrade des
+// montagnes), la plus claire, et celle qui est la plus proche des 2/3 de sa luminosite
+static void places_texte(s16 y0, s16 y1, u8 *clair, u8 *moyen)
+{
+	s16 lum[9];
+	for (s16 k = 1; k <= 8; k++)
+	{
+		const u16 c = pal_origine[16 * y0 + k];
+		lum[k] = -1;
+		bool stable = true;
+		for (s16 y = y0; y < y1; y++)
+			stable &= pal_origine[16 * y + k] == c;
+		if (stable)
+			lum[k] = (s16)(niv((u16)((c >> 8) & 15)) + niv((u16)((c >> 4) & 15)) + niv((u16)(c & 15)));
+	}
+	s16 cl = 1;
+	for (s16 k = 1; k <= 8; k++)
+		if (lum[k] > lum[cl])
+			cl = k;
+	s16 mo = cl, em = 100;
+	for (s16 k = 1; k <= 8; k++)
+	{
+		if (lum[k] < 0)
+			continue;
+		s16 e = (s16)(lum[k] - 2 * lum[cl] / 3);
+		if (e < 0)
+			e = (s16)-e;
+		if (e < em)
+		{
+			em = e;
+			mo = k;
+		}
+	}
+	*clair = (u8)cl;
+	*moyen = (u8)mo;
+}
+
+// menu (texte bord de noir, police 5 x 7) -> deux objets a la largeur des textes (lignes de w + 2 groupes, le premier
+// vide), places comme sur beast-falcon : le selecteur au centre (ligne menu_y, sur les montagnes), la version a droite
+// 10 lignes plus bas (beast-falcon : en bas a droite, sur l'herbe, ou les objets ne vont pas ici)
 static void titre_menu()
 {
-	s16 y = (s16)tl_mot(4);
-	u32 *d = (u32 *)(titre_bande + (long)BANDEAU_LIGNE * (y - 1));	// fond (ciel) des lignes du menu
-	const u32 *s = (const u32 *)(fond0 + (long)FOND0_LIGNE * (y - 1));
-	for (s16 l = 0; l < 9; l++, s += FOND0_LIGNE / 4)
-		for (s16 k = 0; k < BANDEAU_LIGNE / 4; k++)
-			*d++ = s[k];
-	char t[40], *p = ec_copie(t, "DIFFICULTY  < ");
-	p = ec_copie(p, diff_noms[difficulte]);
-	ec_copie(p, " >");
-	titre_texte((s16)((320 - 6 * ec_longueur(t)) / 2), y, t, 9);
-	titre_texte((s16)(316 - 6 * ec_longueur(VERSION_STE)), y, VERSION_STE, 10);
+	char tx[40], *q = ec_copie(tx, "DIFFICULTY  < ");
+	q = ec_copie(q, diff_noms[difficulte]);
+	ec_copie(q, " >");
+	const char *textes[2] = { tx, VERSION_STE };
+	s16 xs[2] = { (s16)((320 - 6 * ec_longueur(tx)) / 2), (s16)(316 - 6 * ec_longueur(VERSION_STE)) };
+	u8 coul[2], inutile;
+	places_texte((s16)(menu_y - 1), (s16)(menu_y + 8), &coul[0], &inutile);
+	places_texte((s16)(menu_y + 9), (s16)(menu_y + 18), &inutile, &coul[1]);
+	for (s16 i = 0; i < 2; i++)
+	{
+		static u8 pix[MENU_H][16 * MENU_W];
+		s16 lpx = (s16)(6 * ec_longueur(textes[i]) + 1), w = (s16)((lpx + 15) / 16);
+		for (s16 y = 0; y < MENU_H; y++)
+			for (s16 x = 0; x < 16 * w; x++)
+				pix[y][x] = 0xff;				// transparent
+		for (s16 passe = 0; passe < 2; passe++)	// bordure noire, puis les lettres
+		{
+			s16 x = 1;
+			for (const char *c = textes[i]; *c; c++, x += 6)
+			{
+				u8 ch = (u8)*c;
+				if (ch < 32 || ch > 95)
+					ch = ' ';
+				const u8 *g = police5x7[ch - 32];
+				for (s16 r = 0; r < 7; r++)
+					for (s16 k = 0; k < 5; k++)
+						if (g[r] & (0x10 >> k))
+						{
+							if (passe)
+								pix[1 + r][x + k] = coul[i];
+							else
+								for (s16 dy = 0; dy <= 2; dy++)
+									for (s16 dx = -1; dx <= 1; dx++)
+										pix[r + dy][x + k + dx] = 0;
+						}
+			}
+		}
+		u16 *m = (u16 *)menu_obj[i], *pl = m + MENU_H * (w + 2);
+		for (s16 y = 0; y < MENU_H; y++)
+			for (s16 g = 0; g < w + 2; g++)
+			{
+				u16 mm = 0, p4[4] = { 0, 0, 0, 0 };
+				if (g > 0 && g <= w)
+					for (s16 k = 0; k < 16; k++)
+					{
+						u8 c = pix[y][16 * (g - 1) + k];
+						if (c == 0xff)
+							continue;
+						u16 bit = (u16)(0x8000 >> k);
+						mm |= bit;
+						for (s16 pp = 0; pp < 4; pp++)
+							if ((c >> pp) & 1)
+								p4[pp] |= bit;
+					}
+				*m++ = mm;
+				for (s16 pp = 0; pp < 4; pp++)
+					*pl++ = p4[pp];
+			}
+		entree_objet(menu_e[i], w, MENU_H, 0, 2L * MENU_H * (w + 2));
+		menu_x[i] = (s16)(xs[i] - 1);
+	}
 }
 
+// le ciel (fond0, decalage 0), la lune et le logo dans le bandeau fixe ; bleu du ciel de chaque ligne : sa couleur la
+// plus frequente
 static void titre_bandeau()
 {
-	for (s16 y = 0; y < TITRE_BANDE; y++)		// le ciel (fond0, decalage 0)
+	for (s16 y = 0; y < TITRE_BANDE; y++)
 	{
 		const u32 *s = (const u32 *)(fond0 + (long)FOND0_LIGNE * y);
 		u32 *d = (u32 *)(titre_bande + (long)BANDEAU_LIGNE * y);
 		for (s16 k = 0; k < BANDEAU_LIGNE / 4; k++)
 			d[k] = s[k];
+		u16 nb[16] = { 0 };
+		const u16 *w = (const u16 *)d;
+		for (s16 g = 0; g < 20; g++, w += 4)
+			for (s16 i = 0; i < 16; i += 2)		// (un pixel sur deux suffit)
+			{
+				u16 bit = (u16)(0x8000 >> i);
+				s16 c = (s16)(((w[0] & bit) ? 1 : 0) | ((w[1] & bit) ? 2 : 0) | ((w[2] & bit) ? 4 : 0) | ((w[3] & bit) ? 8 : 0));
+				nb[c]++;
+			}
+		s16 m = 0;
+		for (s16 c = 1; c < 16; c++)
+			if (nb[c] > nb[m])
+				m = c;
+		bleu[y] = (u8)m;
+	}
+	for (s16 y = lune.y; y < lune.y + lune.h; y++)
+	{
+		u16 *d = (u16 *)(titre_bande + (long)BANDEAU_LIGNE * y);
+		for (s16 g = (s16)(lune.x >> 4); g <= (lune.x >> 4) + lune.ng && g < 20; g++)
+			ciel_poser(lune, lune.x, y, g, d + 4 * g);
 	}
 	s16 ng = (s16)tl_mot(0), h = (s16)tl_mot(1), x = (s16)tl_mot(2), y0 = (s16)tl_mot(3);
 	const u16 *s = (const u16 *)(titre_logo + 10 + 14L * TITRE_BANDE);
-#ifdef SANS_LOGO
-	h = 0;
-#endif
 	for (s16 y = 0; y < h; y++)
 	{
 		u16 *d = (u16 *)(titre_bande + (long)BANDEAU_LIGNE * (y0 + y) + (x >> 1));
 		for (s16 g = 0; g < ng; g++, s += 5, d += 4)
 		{
-			u16 m = (u16)~s[0];
+			u16 mm = (u16)~s[0];
 			for (s16 p = 0; p < 4; p++)
-				d[p] = (u16)((d[p] & m) | s[1 + p]);
+				d[p] = (u16)((d[p] & mm) | s[1 + p]);
 		}
 	}
-	titre_menu();
 }
 
-// palette des lignes du bandeau : ciel d'origine (places 0-8) et logo (9-15), changements du logo seulement aux lignes
-// ou le ciel change deja, ou a TITRE_ECART lignes au moins des autres entrees de la liste
+// objets de l'ecran de titre (dessiner_objets) : le grand arbre (derriere le bandeau : coupe a sa fin), le menu
+static void titre_dessiner()
+{
+	s16 x = (s16)(2 * arbre_h - 128);
+#ifdef TITRE_SANS_ARBRE
+	x = 320;
+#endif
+	if (x > -128 && x < 320)
+		objet_e(arbre_e, arbre_base, x, arbre_y);
+	for (s16 i = 0; i < 2; i++)
+		objet_e(menu_e[i], menu_obj[i], menu_x[i], (s16)(menu_y - 1 + 10 * i));
+}
+
+// palette des lignes 0-174 : ciel et montagnes d'origine (places 0-8), logo (9-15) dans le bandeau, changements du logo
+// seulement aux lignes ou le ciel change deja, ou a TITRE_ECART lignes au moins des autres entrees de la liste ; sous le
+// bandeau, places 9-11 : le grand arbre
 static void titre_palette()
 {
 	u16 *pw = (u16 *)pal;
-	for (s16 k = 0; k < 16 * TITRE_BANDE; k++)
+	for (s16 k = 0; k < 16 * AP_H; k++)
 		pw[k] = pal_origine[k];
 	const u16 *lp = (const u16 *)(titre_logo + 10);
 	bool ciel[TITRE_BANDE + 1];
 	for (s16 y = 1; y < TITRE_BANDE; y++)
 	{
 		ciel[y] = false;
-		for (s16 k = 0; k < 16; k++)
+		for (s16 k = 0; k < 9; k++)
 			if (pal_origine[16 * y + k] != pal_origine[16 * (y - 1) + k])
 				ciel[y] = true;
 	}
@@ -834,6 +1062,9 @@ static void titre_palette()
 		for (s16 k = 0; k < 7; k++)
 			pw[16 * y + 9 + k] = cour[k];
 	}
+	for (s16 y = TITRE_BANDE; y < AP_H; y++)
+		for (s16 k = 0; k < 7; k++)
+			pw[16 * y + 9 + k] = arbre_coul[k < 3 ? k : 0];
 	for (s16 k = 0; k < 16; k++)
 		pal0_titre[k] = pw[k];
 	preparer_palette();
@@ -842,9 +1073,18 @@ static void titre_palette()
 static void jeu_palette()
 {
 	u16 *pw = (u16 *)pal;
-	for (s16 k = 0; k < 16 * TITRE_BANDE; k++)
+	for (s16 k = 0; k < 16 * AP_H; k++)
 		pw[k] = pal_jeu[k];
 	preparer_palette();
+}
+
+static void mur_toujours(bool v)				// mur visible meme en foret (ecran de titre : pas d'arbres)
+{
+	if (mur_foret == v)
+		return;
+	mur_foret = v;
+	mur_bascule = true;
+	plan_mur_w0 = -1000;
 }
 
 static void titre_entrer()
@@ -852,13 +1092,19 @@ static void titre_entrer()
 	ticks_jeu = 0;
 	en_titre = true;
 	bandeau_h = TITRE_BANDE;
+	titre_ciel = AP_H;
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 		bandeau[b] = titre_bande;
 	titre_bandeau();
+	titre_menu();
 	titre_palette();
+	titre_mur_foret = mur_foret;
+	mur_toujours(true);
 	plans_deja = false;
 	structure_ver++;
 	depart_plaine(TITRE_CAM0, false);			// (etat du jeu remis : rien ne bouge que le decor)
+	arbre_h = ARBRE_H0;
+	arbre_p = ARBRE_P0;
 	musique = -1;
 	son_musique(1);								// musique de l'attract mode (sub_1ea5c)
 	titre_bouton = 0;
@@ -870,9 +1116,11 @@ static void titre_sortir()
 {
 	en_titre = false;
 	bandeau_h = BANDEAU;
+	titre_ciel = 0;
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 		bandeau[b] = bandeau_jeu[b];
 	jeu_palette();
+	mur_toujours(titre_mur_foret);
 	plans_deja = false;
 	structure_ver++;
 	energie_bonus = diff_bonus[difficulte];
@@ -887,7 +1135,14 @@ static s16 titre_tick(u8 j)
 	cam += 2;									// le fond : un pas de marche a droite (sub_2f840)
 	if (cam >= TITRE_CAM_FIN)
 		cam = TITRE_CAM0;
-	passages_pp();
+	if (arbre_p)								// grand arbre ($33ae8)
+		arbre_p--;
+	else
+	{
+		if (arbre_h == ARBRE_HP)
+			arbre_p = ARBRE_P;
+		arbre_h = (s16)((arbre_h - 1) & 0xff);
+	}
 	if (titre_bouton)							// fondu de la musique ($554), jusqu'a sa fin ($af0)
 		return son_fini || --titre_bouton == 0 ? 1 : 0;
 #ifdef ECHAP_AUTO

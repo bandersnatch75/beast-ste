@@ -18,12 +18,19 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
    bouton/Espace/Entree : passe au tableau ; Echap : passe l'intro ; tableau : 10 s sans appui, fondu de
    la musique (`$554` du lecteur : `son_fondu`, `son_fini`). Musique de l'intro (SONINTRO, morceau 0).
 3. Chargement de la plaine (ecran noir), puis **ecran de titre**.
-4. **Ecran de titre** (beast-falcon `src/attract.i`) : la plaine sans heros qui defile (camera + 2 par
-   tick, comme une marche a droite ; retour au depart avant la zone 4), musique de la plaine morceau 1.
-   Bandeau fixe en haut (lignes 0-96 = tout le ciel, `TITRE_BANDE`) : le ciel (fige, `fond0`), le logo
-   BEAST et le menu. Menu : **difficulte** (Normal / Easy / Story = energie + 0 / 10 / 30, comme
-   beast-falcon ; gauche/droite ou 1-3) ; pas de mode graphique. Bouton/Espace : fondu de la musique
-   puis la partie ; Echap (relachee depuis l'arrivee) : bureau.
+4. **Ecran de titre** (beast-falcon `src/attract.i`, attract mode de l'original) : la plaine **sans premier
+   plan** (ni arbres ni puits, comme l'original : lignes en mode B, defilement materiel ; mur toujours visible) qui
+   defile (camera + 2 par tick, comme une marche a droite ; retour au depart avant la zone 4), le **grand arbre** de
+   l'attract mode (sprites `$33ae8`, etat `titre2`, 128 x 105, 3 couleurs dans les places 9-11 ; de droite a gauche,
+   2 px par tick, pause de 125 ticks hors de l'ecran, 400 au depart ; son haut passe derriere le bandeau), musique de
+   la plaine morceau 1. Bandeau fixe en haut (lignes 0-85, `TITRE_BANDE`) : le ciel fige (`fond0`), la **lune**
+   (beast-falcon `SPRITES_CIEL`, fixe : dessinee une fois, derriere les nuages : seulement sur le bleu du ciel ;
+   couleurs : places 1-8 les plus proches) et le logo BEAST. Menu **place comme sur beast-falcon** : le selecteur au
+   centre ligne 150, sur les montagnes, la version a droite 10 lignes plus bas (beast-falcon : en bas a droite, sur
+   l'herbe, ou nos objets ne vont pas) : deux objets dessines a chaque image, dans les places de la palette des
+   montagnes qui ne changent pas sur leurs lignes (la plus claire, un gris moyen) : **difficulte** (Normal / Easy / Story = energie + 0 / 10 / 30, comme beast-falcon ; gauche/droite
+   ou 1-3) ; pas de mode graphique. Bouton/Espace : fondu de la musique puis la partie ; Echap (relachee depuis
+   l'arrivee) : bureau.
 5. **Partie** ; Echap : abandon, ecran de titre. **Mort** : animation, puis **ecran de fin** (crane du
    Beast, musique de fin SONFIN, fondus de 16 paliers de 4 VBL ; bouton (relache d'abord), Echap, ou fin
    de la musique), puis l'ecran de titre.
@@ -68,20 +75,39 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
 - Pendant l'affichage : pas d'interruption du TOS (Timer C coupe) : ne rien charger.
 
 ## Ecran de titre : bandeau et palette
-- Le bandeau du jeu (lignes 0-21, mode de ligne H) a une hauteur variable (`bandeau_h`) : 97 lignes au
-  titre, avec un tampon commun aux 3 tampons d'image (`titre_bande`).
-- Le ciel a 7 gris (places 1-7) + 8 ; les places 9-15 (arbres) ne servent pas dans le bandeau : elles
-  prennent les **couleurs du logo** (indices 1-7 de l'original + 8), une palette par ligne (degrade de la
-  copperlist `$27a58`), changee par la liste d'affichage au plus toutes les 3 lignes et jamais a cote d'un
-  changement du ciel (`titre_palette`). Logo reduit a 70 % (224 x 84, centre au pixel pres), menu en blanc
-  et gris (places 9-10 sur ses lignes), bordure noire.
+- Le bandeau du jeu (lignes 0-21, mode de ligne H) a une hauteur variable (`bandeau_h`) : 86 lignes au titre, un
+  tampon commun aux 3 tampons d'image (`titre_bande`). Sous le bandeau, `titre_ciel` : lignes en mode B jusqu'a
+  174 (pas de premier plan).
+- Le ciel a 7 gris (places 1-7) + 8 ; les places 9-15 (arbres de la plaine) sont libres au titre : dans le bandeau,
+  les **couleurs du logo** (indices 1-7 de l'original + 8), une palette par ligne (degrade de la copperlist
+  `$27a58`), changee par la liste au plus toutes les 6 lignes et jamais a cote d'un changement du ciel
+  (`titre_palette`) ; dessous, les 3 couleurs du grand arbre (palette des lignes 0-174 sauvee et remise :
+  `pal_origine`, `pal_jeu`). Logo reduit a 70 % (224 x 84).
+- Objets du titre (`titre_dessiner`) : le grand arbre et le menu par le systeme d'objets (`objet_e` : image hors
+  d'OBJETS.BIN, effacee et redessinee a chaque image dans les copies du fond).
+- **Dirigeables : pas pour l'instant.** Ils sont dans le bandeau fixe (lignes 20-68) et derriere les nuages : les
+  redessiner a chaque pas (copie propre du ciel, dirigeable sur le bleu seulement, logo par-dessus) coutait 270 000
+  cycles (petit) et 630 000 (gros) en C ; en assembleur, ~40 000 estimes pour le gros, qui avance d'un pixel toutes
+  les 1,5 image, pour une marge de moins de 20 000 cycles par image (`TITRE_CHARGE`). Pas de temps libre a
+  l'attente de la VBL : une image du titre demande toujours plus d'une VBL. Pistes : un pas toutes les 4 images
+  (saccade), ou assembleur et un pas toutes les 2 images.
+- **Essai abandonne : ciel qui defile sous le logo** (logo en objet redessine sur le ciel en mode B, seulement la
+  ou la bande de nuages a bouge) : les bandes bougent presque a chaque image (et le triple tampon compare a 3 images
+  plus tot) ; effacer + redessiner le logo coute plus d'une VBL (limite par la memoire : ~32 acces par groupe de
+  16 px) : 0 % des images a l'heure avec le logo a 70 %, 31 % a 55 % sans arbres. Choix du proprietaire : ciel fige.
+- **25 img/s tenues a 100 %** (`BEASTT2.PRG`, 2000 ticks, `scripts/bench.sh BEASTT2.PRG 5000` : 998 images sur
+  998 a 2 VBL ; profil : `BEASTTP`). Etapes : arbre 128 x 105 : 86 % a l'heure (images en retard = son passage,
+  clignotement signale par le proprietaire) ; arbre a 80 % : 94 % ; plus de composition du ruban au titre (aucune
+  ligne en mode A ; recompose en entier au debut de la partie : `fenetre_prec`) : 97,4 % ; plus de modes ni de
+  retouches des lignes quand la fenetre avance (une image sur 4) : 98,8 % ; entrees du bandeau fixe plus
+  retouchees a chaque image ; couleurs du logo changees au plus toutes les 6 lignes (`TITRE_ECART`, chaque entree
+  de la liste attend le debut de sa ligne) et arbre a 70 % : 100 %. Le menu : deux objets a la largeur des textes.
 - Changement de mode (titre / partie) : modes des lignes refaits meme si la fenetre n'a pas bouge
   (`plans_deja`) : sinon, apres une mort pres du depart, quelques images du titre gardaient la disposition du
   jeu (flash signale par le proprietaire). Apres le crane, la palette reste noire (`liste_pal0`) jusqu'a la
   premiere image du titre.
 - Palette de la ligne 0 : une copie par mode (`pal0_jeu`, `pal0_titre`) : sinon une image prete de
   l'autre mode s'affichait une fois avec les mauvaises couleurs au changement.
-- Pas de grand arbre, ni lune ni dirigeables pour l'instant (a ajouter dans le bandeau ?).
 
 ## Fin de partie
 Crane : 21 couleurs ramenees a 16 (`make_ecrans.py`, sans tramage, l'oeil rouge garde), affiche par la
@@ -103,7 +129,9 @@ liberee avant le chargement de la plaine.
 `BEASTA` (sans intro), `BEASTM` (sans intro, bouton au titre au tick 100, coup recu au tick 150, mort
 au 1er coup : titre -> partie -> crane -> titre, en boucle), `BEASTS0` (intro sans son), `BEASTMJ` (memoire
 libre, `scripts/bench.sh BEASTMJ.PRG 1500`), `BEASTQ` (Echap simule au titre : retour au bureau). Options :
-`-DINTRO=0`, `-DINTRO_AUTO=n`, `-DTITRE_AUTO=n`, `-DMORT_AUTO=n`, `-DECHAP_AUTO=n`, `-DMATERIEL_VBL=n`.
+`-DINTRO=0`, `-DINTRO_AUTO=n`, `-DTITRE_AUTO=n`, `-DMORT_AUTO=n`, `-DECHAP_AUTO=n`, `-DMATERIEL_VBL=n`. Mesures du titre : `BEASTT` / `BEASTT2` (1000 / 2000
+ticks, `-DTITRE_MESURE` : histogramme des durees d'images), `BEASTTP` (profil par poste), `BEASTT0` (sans le grand
+arbre, `-DTITRE_SANS_ARBRE`).
 Calibration PhotoChrome : `PCSCAL.PRG`, `PCSCALM.PRG`.
 Piege : `scripts/keytest.sh` n'arrive pas a envoyer Echap (code 1 : sans effet, meme dans la plaine) ; si
 VBL_A et VBL_B sont trop proches, Hatari (accelere) finit avant l'envoi de la touche et le script reste

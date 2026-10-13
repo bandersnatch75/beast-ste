@@ -7,7 +7,7 @@
   pixels prennent les places 9-15 (indice de l'original 1-7 + 8 : les couleurs des arbres, inutiles dans le
   bandeau fixe de l'ecran de titre), une palette par ligne (7 couleurs) ; en-tete (mots) : groupes de 16 px,
   lignes, x, y, ligne du menu ; puis 7 mots par ligne du bandeau (BANDE lignes), puis par ligne et par groupe :
-  masque et 4 plans ;
+  masque et 4 plans ; puis le grand arbre de l'attract mode (objet, 3 couleurs : voir arbre()) ;
 - CRANE.BIN : ecran de fin de partie (crane du Beast, comme beast-falcon crane8 : fichier $386b0, palette
   $3765a) ramene de 21 a 16 couleurs ; 16 mots de palette du STE puis 32000 octets (basse resolution).
 
@@ -95,11 +95,15 @@ def crane():
     return struct.pack(">16H", *[ste(c) for c in p]) + planaire(idx)
 
 
-BANDE = 97                     # bandeau fixe de l'ecran de titre : lignes 0-96 (le ciel)
+BANDE = 86                     # bandeau fixe de l'ecran de titre (ciel fige et logo) : lignes 0-85
 LOGO_ECHELLE = 0.70
 LOGO_Y = 1
-MENU_Y = 87                    # ligne du menu (police 5 x 7)
-MENU_COUL = [0xFFF, 0x999]     # places 9 et 10 sur les lignes du menu : blanc, gris
+MENU_Y = 150                   # ligne du menu (police 5 x 7) : objet sur les montagnes qui defilent, comme beast-falcon
+                               #  (ATTRACT_MENU_Y) ; la version 10 lignes plus bas, a droite
+ARBRE_ECHELLE = 0.7            # grand arbre reduit : en entier sous le bandeau, pose au sol (ligne 174)
+ARBRE_SOL = 175
+ARBRE_COUL = 3                 # grand arbre de l'attract mode (beast-falcon ATTRACT_ARBRE) : places 9-11 sous le
+                               #  bandeau (sans premier plan, les places des arbres de la plaine sont libres)
 
 
 def logo():
@@ -143,15 +147,8 @@ def logo():
         idx[y, dx:dx + w][opaque] = k[opaque]
     pl = []
     for y in range(BANDE):
-        if y < LOGO_Y:
-            pl.append(lignes[0])
-        elif y < LOGO_Y + h:
-            pl.append(lignes[y - LOGO_Y])
-        elif y < MENU_Y - 2:
-            pl.append(lignes[-1])
-        else:
-            pl.append([ste([(c >> 8) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]) for c in MENU_COUL] + [0] * 5)
-    assert LOGO_Y + h <= MENU_Y - 2, f"logo trop haut ({h} lignes)"
+        pl.append(lignes[min(max(y - LOGO_Y, 0), h - 1)])
+    assert LOGO_Y + h <= BANDE, f"logo trop haut ({h} lignes)"
     g = idx.reshape(h, ng, 16)
     bits = (g[..., None] >> np.arange(4)) & 1
     plans = (bits * (1 << np.arange(15, -1, -1))[None, None, :, None]).sum(2)     # [y][g][plan]
@@ -159,7 +156,57 @@ def logo():
     donnees = np.concatenate([masque[..., None], plans], 2)
     print(f"logo : {16 * ng} x {h} en ({x}, {LOGO_Y})")
     return (struct.pack(">5H", ng, h, x, LOGO_Y, MENU_Y) + np.array(pl, np.uint16).astype(">u2").tobytes()
-            + donnees.astype(">u2").tobytes())
+            + donnees.astype(">u2").tobytes() + arbre() + ciel())
+
+
+def ciel():
+    """Lune du ciel (beast-falcon SPRITES_CIEL : derriere les nuages ; pas les dirigeables, trop couteux a redessiner)
+    -> mot 1, puis largeur, hauteur, x, y, puis un mot par pixel : $8000 | couleur $0RGB, ou 0."""
+    y0, y1, x0, x1 = fa.SPRITES_CIEL["lune"]
+    m, a = fa.sprite_crop("chip_v2", y0, y1, x0, x1)
+    objets = [(m, a, x0 + fa.CIEL_DECALAGE_X, y0)]
+    b = struct.pack(">H", len(objets))
+    for m, a, x, y in objets:
+        h, w = a.shape
+        b += struct.pack(">4H", w, h, x, y) + np.where(a, 0x8000 | m, 0).astype(">u2").tobytes()
+    return b
+
+
+def arbre():
+    """Grand arbre de l'attract mode (sprites $33ae8, etat titre2 : beast-falcon ATTRACT_ARBRE, 128 x 105, 3
+    couleurs) -> mots : groupes w, lignes, y, 3 couleurs du STE (places 9-11) ; puis l'objet (format de
+    make_objets.py : lignes de w + 2 groupes, le premier vide) : masque, puis 4 plans."""
+    etat, y0, y1, x0, x1 = fa.ATTRACT_ARBRE
+    mots, alpha = fa.sprite_crop(etat, y0, y1, x0, x1, cop=0x27A58)
+    coul = sorted({int(c) for c in mots[alpha]}, key=lambda c: -int((mots[alpha] == c).sum()))
+    assert len(coul) <= ARBRE_COUL, f"arbre : {len(coul)} couleurs"
+    # reduction : RVBA lisse, puis chaque pixel opaque vers la plus proche des 3 couleurs
+    rgba = np.zeros(alpha.shape + (4,), np.uint8)
+    rgba[..., 0] = ((mots >> 8) & 15) * 17
+    rgba[..., 1] = ((mots >> 4) & 15) * 17
+    rgba[..., 2] = (mots & 15) * 17
+    rgba[..., 3] = alpha * 255
+    h0, w0 = alpha.shape
+    hh, ww = round(h0 * ARBRE_ECHELLE), round(w0 * ARBRE_ECHELLE)
+    r = np.array(Image.fromarray(rgba, "RGBA").resize((ww, hh), Image.LANCZOS)).astype(np.int32)
+    alpha = r[..., 3] > 110
+    cc = np.array([[((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17] for c in coul])
+    k = (((r[..., None, :3] - cc[None, None]) ** 2).sum(3)).argmin(2)
+    mots = np.array(coul)[k]
+    y0 = ARBRE_SOL - hh
+    w = (ww + 15) // 16
+    idx = np.zeros((hh, 16 * (w + 2)), np.uint8)
+    for k, c in enumerate(coul):
+        idx[:, 16:16 + ww][alpha & (mots == c)] = 9 + k
+    g = idx.reshape(hh, w + 2, 16)
+    bits = (g[..., None] >> np.arange(4)) & 1
+    plans = (bits * (1 << np.arange(15, -1, -1))[None, None, :, None]).sum(2)
+    masque = ((g > 0) * (1 << np.arange(15, -1, -1))[None, None, :]).sum(2)
+    coul += [0] * (ARBRE_COUL - len(coul))
+    ste3 = [ste([((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]) for c in coul]
+    print(f"arbre : {ww} x {hh}, couleurs {[hex(c) for c in coul]}")
+    return (struct.pack(">3H", w, hh, y0) + struct.pack(f">{ARBRE_COUL}H", *ste3)
+            + masque.astype(">u2").tobytes() + plans.astype(">u2").tobytes())
 
 
 def main():
