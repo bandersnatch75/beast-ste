@@ -21,7 +21,7 @@ static const s16 ARBRE_X0 = 0x1f4 - 468;		// a_x au depart (etat maison3) : x ca
 static const s16 ARBRE_BASE0 = 0x60e - ARBRE_X0 / 2;
 static const s16 ANIM_TICKS = 5, ECHELLE_TICKS = 4;
 static const s16 ENERGIE_MAX = 20, ENERGIE_MORT = 8, MORT_TICKS = 5, INVULN_TICKS = 80, FLASH_TICKS = 5;
-static const s16 FLASH_COUL = 14;				// silhouette du heros touche : la place la plus claire (ddd)
+static const s16 FLASH_COUL = 14;				// silhouette du heros touche : place 14, blanche pendant le flash
 // tuiles relatives au pointeur de carte (colonne (a_x + 15) / 32, rangee s_rang)
 static const s16 T_DROITE = 5 * SO_RANGEES + 5, T_GAUCHE = 4 * SO_RANGEES + 5, T_HAUT = 4 * SO_RANGEES + 5,
 	T_BAS = 4 * SO_RANGEES + 6, T_BAS2 = 4 * SO_RANGEES + 7;
@@ -43,6 +43,7 @@ static const u8 *m_fiche, *m_table;
 static s16 cle, potion;							// objets pris ($382d8, $382dc)
 static s16 eb0_etape;							// (systeme B : pas encore ; evt_63a)
 static s16 coup_k, coup_zone;
+static s16 m_rang;								// rang de la fiche de la creature active (ses couleurs : places 8 et 14)
 static s16 a_ycam;								// ligne du haut de la fenetre au tick precedent (les creatures suivent)
 						// (SOUTER.BIN, MORT : image, premiere ligne, hauteur, dy)
 static s16 a_echelle, a_approche, a_pas, a_monte, a_descend, a_quitte, p_cpt, p_img, p_sens;
@@ -100,6 +101,8 @@ static inline bool echelle_tuile(u8 t) { return t >= 0xa9 && t <= 0xaf; }
 static inline bool sol_tuile(u8 t) { return t >= 0xa4 && t <= 0xaa; }	// (zone 1 : jusqu'a $aa)
 static inline bool tuile_vide(u8 t) { return t == 0 || (t >= 0x32 && t <= 0x35); }	// (zone 1 : trous $32-$35)
 
+static void eb_vider();							// (systeme B : plus loin)
+
 static void arbre_depart()
 {
 #ifdef ARBRE_X										// (test : -DARBRE_X=n -DARBRE_RANG=r : depart ailleurs, comme beast-falcon)
@@ -130,6 +133,7 @@ static void arbre_depart()
 	energie = ENERGIE_MAX;
 	fin_partie = false;
 	m_actif = cle = potion = eb0_etape = 0;
+	eb_vider();
 	a_ycam = 25 * s_rang + s_sous;
 }
 
@@ -159,6 +163,7 @@ static inline u32 al(const u8 *p) { return *(const u32 *)p; }
 static inline const u8 *cr_fiches() { return ob_crea + SO_CR_ENTETE; }
 static inline const u8 *cr_tables() { return ob_crea + al(ob_crea); }
 static inline s16 cr_image(s16 i) { return (s16)al(ob_crea + al(ob_crea + 4) + 4 * i); }	// rang dans IMG
+static inline const u16 *cr_coul(s16 f) { return (const u16 *)(ob_crea + SO_CR_COUL) + 2 * f; }	// places 8 et 14
 
 static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore visible n'est pas remplacee ($29efa)
 {
@@ -171,6 +176,7 @@ static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore vi
 			return;
 	}
 	m_fiche = f;
+	m_rang = (s16)((f - cr_fiches()) / CF_TAILLE);
 	m_table = cr_tables() + aw(f + 6);
 	m_actif = 1;
 	m_arret = 0;
@@ -359,23 +365,221 @@ static void evt_63a()							// evenement de la base $63a, rangee 0 (sub_35ff6)
 	eb0_etape = 1;
 }
 
-static void poing_touche(s16, s16)
+// --- systeme B (sub_29544) : objets pilotes par script ; comme la plaine (src/jeu.inl), branches des souterrains de
+// beast-falcon : groupes reperes par zone, base et rangee, camera du souterrain (a_x + 468), sol en ligne 150,
+// rangee 0 jusqu'a la base $620 sans contact ; chaque objet est dessine a sa derniere position visible s'il l'etait a
+// ce tick ou au precedent (eb_visible : un objet qui clignote un tick sur deux reste visible a 25 img/s)
+struct eb_t
+{
+	s16 actif, x, y, pas, cpt;
+	u8 rep[4];
+	s16 bmin, bmax, ylim, xlim;
+	const u8 *script;							// etape 0 (16 octets par etape ; nombre d'etapes en -2)
+	s16 rang;
+	u8 frappe, proj;
+	s16 mort, chute;
+	s16 vt, vy, vimg;							// dernier tick ou il etait visible, son y et son image
+};
+static const int EB_NB = 12, EB_ETAPE = 16, EB_OBJ = 18, EB_CHUTE_NB = 20, EB_SOL = 150;
+static eb_t enb[EB_NB];
+static const u8 *ob_enb;						// (SOUTER.BIN, ENB : make_souter.py enb_bloc)
+static const s8 eb_chute_tombe[] = { 1,2,3,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };				// $2951c
+static const s8 eb_chute_proj[] = { -6,-5,-4,-3,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,3,4,5,6 };		// $294e4
+static const s16 POING_D = 0x1a8, POING_G = 0x170, POING_MARGE_B = 0xc;
+
+static inline s16 arbre_camera() { return a_x + 468; }	// $382d4
+static inline const u8 *enb_scripts() { return ob_enb + al(ob_enb); }
+static inline const u8 *enb_entete(s16 img) { return ob_enb + al(ob_enb + 4) + 12 * img; }	// l, h, 0, rang IMG
+
+static void eb_vider()
+{
+	for (s16 i = 0; i < EB_NB; i++)
+		enb[i].actif = 0;
+}
+
+static void eb_visible(eb_t &e)
+{
+	s16 img = aw(e.script + EB_ETAPE * e.pas);
+	if (e.y + aw(enb_entete(img) + 2) <= 0 || e.y >= EB_SOL)	// au-dessus de l'ecran, sous le sol
+		return;
+	e.vy = e.y;
+	e.vimg = img;
+	e.vt = (s16)a_ticks;
+}
+
+static void ennemis_logique()
+{
+	s16 base = arbre_base();
+	bool vivant = false;
+	for (s16 i = 0; i < EB_NB; i++)
+		vivant |= enb[i].actif != 0;
+	if (!vivant)								// aucun objet : un groupe a faire apparaitre ?
+	{
+		const u8 *g = ob_enb + 20;
+		for (s16 n = aw(ob_enb + 12); n > 0; n--)
+		{
+			s16 zz = aw(g), b = aw(g + 2), r = aw(g + 4), nb = aw(g + 6);
+			g += 8;
+			if (zz == 1 && b == base && r == s_rang)
+			{
+				s16 camera = arbre_camera();
+				for (s16 k = 0; k < nb; k++, g += EB_OBJ)
+				{
+					eb_t &e = enb[k];
+					e.actif = 1;
+					e.vt = (s16)a_ticks - 100;	// (pas encore visible)
+					e.x = aw(g) + camera;
+					e.y = aw(g + 2);
+					e.bmin = aw(g + 4);
+					e.bmax = aw(g + 6);
+					e.ylim = aw(g + 8);
+					e.xlim = aw(g + 10);
+					s16 debut = aw(g + 12), rang = aw(g + 14);
+					e.rang = rang;
+					e.frappe = g[16];
+					e.proj = g[17];
+					e.mort = 0;
+					const u8 *sc = enb_scripts();
+					while (rang--)
+						sc += 2 + EB_ETAPE * aw(sc);
+					e.script = sc + 2;
+					e.pas = debut;
+					if (k == 0)
+						eb0_etape = debut;
+					e.cpt = aw(e.script + EB_ETAPE * debut + 6);
+					e.rep[0] = e.rep[1] = e.rep[2] = e.rep[3] = 0;
+				}
+				break;
+			}
+			g += EB_OBJ * nb;
+		}
+	}
+	for (s16 i = 0; i < EB_NB; i++)
+	{
+		eb_t &e = enb[i];
+		if (!e.actif)
+			continue;
+		const u8 *et;
+		if (e.mort)								// touche : plus de script
+		{
+			const s8 *t = eb_chute_proj;
+			if (e.mort == 1)
+				t = eb_chute_tombe;
+			else
+				e.x += e.mort == 2 ? 6 : -6;
+			s16 c = e.chute++;
+			e.y += t[c < EB_CHUTE_NB ? c : EB_CHUTE_NB - 1];
+			if (e.y >= EB_SOL)
+			{
+				e.actif = 0;
+				continue;
+			}
+			et = e.script + EB_ETAPE * e.pas;
+		}
+		else
+		{
+			if (!e.cpt)							// etape finie : suivante
+			{
+				const u8 *a3 = e.script + EB_ETAPE * e.pas;
+				s16 retour = aw(a3 + 10);
+				bool saute = false;
+				if (retour)
+				{
+					u8 &r = e.rep[a3[13]];
+					if (!r)
+						r = a3[12];
+					if (--r)
+					{
+						e.pas -= retour;
+						saute = true;
+					}
+				}
+				if (!saute)
+				{
+					if (aw(a3 + 8))
+						e.pas = 0;
+					else if (++e.pas >= aw(e.script - 2))
+					{
+						e.actif = 0;			// au-dela de la derniere etape exportee
+						continue;
+					}
+				}
+				e.cpt = aw(e.script + EB_ETAPE * e.pas + 6);
+			}
+			e.cpt--;
+			et = e.script + EB_ETAPE * e.pas;
+			e.x += aw(et + 2);
+			e.y += aw(et + 4);
+		}
+		eb_visible(e);
+		if (base == e.bmin || base == e.bmax || e.x == e.xlim || e.y == e.ylim)	// disparition ($298a0)
+		{
+			e.actif = 0;
+			continue;
+		}
+		if (e.mort || (!s_rang && base <= 0x620))	// touche, ou rangee 0 jusqu'a la base $620 : pas de contact
+			continue;
+		s16 d1 = e.x - arbre_camera();			// contact avec le heros ($298cc, $2996a)
+		if (d1 >= 0x220)
+			continue;
+		const u8 *en = enb_entete(aw(et));
+		s16 d2 = d1 + 16 * aw(en);
+		if (d2 <= 0xff || d2 < 0x18c || d1 >= 0x192)
+			continue;
+		s16 d4 = heros_y + 2;
+		s16 d3 = e.y + aw(en + 2);
+		if (accroupi == ACC_BAS)
+			d3 -= 14;
+		if (d3 <= d4 || d4 + 44 < e.y)
+			continue;
+		frapper_heros();
+	}
+}
+
+// coup (poing ou pied) : d'abord la creature (si touchee : rien d'autre), puis le systeme B ; hauteur : touche si
+// y + hauteur >= d4 et y <= d5 ; largeur en x - camera : POING_D a droite, POING_G a gauche (marge de $c)
+static void poing_touche(s16 d4, s16 d5)
 {
 	if (monstre_touche(coup_k, coup_zone))
+	{
 		poing_tests = 0;
+		return;
+	}
+	s16 camera = arbre_camera();
+	s16 d3 = direction > 0 ? POING_D : POING_G;
+	for (s16 i = 0; i < EB_NB; i++)
+	{
+		eb_t &e = enb[i];
+		if (!e.actif || !e.frappe)
+			continue;
+		const u8 *en = enb_entete(aw(e.script + EB_ETAPE * e.pas));
+		s16 d1 = e.x - camera, d2 = d1 + 16 * aw(en);
+		if (direction > 0)
+			d2 += POING_MARGE_B;
+		else
+			d1 -= POING_MARGE_B;
+		if (d1 > d3 || d2 < d3 || e.y > d5 || e.y + aw(en + 2) < d4)
+			continue;
+		poing_tests = 0;
+		bruit(0x385);
+		e.frappe = 0;
+		e.chute = 0;
+		e.mort = !e.proj ? 1 : direction > 0 ? 2 : 3;
+		break;
+	}
 }
 
 static void poing_test_touche()
 {
-	coup_k = 0xf;
+	coup_k = 0xf;								// (sous terre : $15 lignes plus haut que la plaine)
 	coup_zone = 6;
 	if (poing_bas)
 	{
 		coup_k = 0x1b;
-		poing_touche(0x95, 0x9b);
+		poing_touche(0x95 - 0x15, 0x9b - 0x15);
 	}
 	else
-		poing_touche(0x87, 0x8d);
+		poing_touche(0x87 - 0x15, 0x8d - 0x15);
 }
 
 // coup de poing (sub_2cb52...) : vrai si un coup est en cours (ni saut ni marche ce tick)
@@ -820,6 +1024,10 @@ static const u16 arbre_script[] = { 30, 0, 75, J_GAUCHE, 78, J_GAUCHE | J_HAUT, 
 // idem, puis a droite : chute dans le trou, potion (script 6 de beast-falcon)
 static const u16 arbre_script[] = { 30, 0, 75, J_GAUCHE, 78, J_GAUCHE | J_HAUT, 150, J_GAUCHE, 160, 0, 430, J_DROITE, 0 };
 #endif
+#if ARBRE_SCRIPT == 9
+// a droite (creature verte de la rangee $33 : SOUTERCB)
+static const u16 arbre_script[] = { 10, 0, 60, J_DROITE, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -1053,6 +1261,7 @@ static void arbre_tick(u8 j)
 	}
 fin:
 	arbre_points();
+	ennemis_logique();							// systeme B (sub_29544)
 	creatures_logique();
 	evt_63a();
 	{											// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)

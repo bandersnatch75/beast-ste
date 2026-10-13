@@ -21,6 +21,7 @@ Blocs de SOUTER.BIN (table d'offsets en tete) :
   IMG    images (heros, extensions, coeur, chiffres : images_bloc) : repertoire, puis plans et masques
   MORT   animation de la mort (mort_table)
   CREA   creatures de l'arbre (creatures_bloc ; images dans IMG)
+  ENB    systeme B de l'arbre (enb_bloc ; images dans IMG)
   APAL   [jeu 6 : V S C R D E][7] couleurs 1-7 du premier plan (STE)
   SAUT   ecarts de y du saut (octets signes ; $32 : atterrissage)
 Usage : make_souter.py sortie [seuil | Rseuil] (-> SOUTER.BIN, SOUTER<seuil>.BIN : trous figes, SOUTERR<seuil>.BIN :
@@ -52,7 +53,10 @@ PAL_ARRIVEE = 0x4238A
 # du fond (couleurs 9-12 de l'original, $305be : 654 543 432 321) rapproches d'un cran de bleu et partages avec les
 # gris du heros (545 434 323), puis 4 places du heros ; les 3 couleurs rares du fond (888 555 333 : 98, 178, 245
 # pixels) fusionnees dans les plus proches.
-PLACES_FIXES = [0x654, 0x544, 0x433, 0x322, 0x767, 0xA00, 0xDDD, 0x348]   # places 8-15
+# Places 8 et 14 : couleurs de la creature active (choix du proprietaire, apercu_creatures_souter.py), reecrites a
+# chaque image : le brun clair du fond (654) est fusionne dans 544, les reflets du heros (ddd) dans 767.
+PLACES_FIXES = [0x544, 0x544, 0x433, 0x322, 0x767, 0xA00, 0x767, 0x348]   # places 8-15 (8, 14 : par defaut)
+PLACES_DYN = (8, 14)
 FOND_COUL = [0x000, 0x654, 0x543, 0x432, 0x321, 0x888, 0x555, 0x333]     # index du fichier -> couleur d'origine
 
 
@@ -62,7 +66,7 @@ def rgb(c):
 
 def place_fixe(c):
     """Place (0 ou 8-15) de la couleur fixe la plus proche de c."""
-    dispo = [(0, 0)] + [(8 + k, v) for k, v in enumerate(PLACES_FIXES)]
+    dispo = [(0, 0)] + [(8 + k, v) for k, v in enumerate(PLACES_FIXES) if 8 + k not in PLACES_DYN]
     return min(dispo, key=lambda kv: int(((rgb(kv[1]) - rgb(c)) ** 2).sum()))[0]
 
 
@@ -168,7 +172,7 @@ def construire(seuil=0, remplir=False):
              ("CODE", bytes(code)), ("CTAB", struct.pack(f">{len(tab)}L", *tab)),
              ("LMASK", struct.pack(f">{len(lmask)}L", *lmask)), ("CDEB", struct.pack(f">{len(deb)}L", *deb)), ("FOND", bytes(fond)),
              ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("IMG", images_bloc()[0]), ("MORT", mort_table()),
-             ("CREA", images_bloc()[1]["_CREA"]),
+             ("CREA", images_bloc()[1]["_CREA"]), ("ENB", images_bloc()[1]["_ENB"]),
              ("APAL", b"".join(struct.pack(">7H", *[mp.ste(c) for c in palette_pp(mem, a)]) for a in ARBRE_PALETTES)),
              ("SAUT", saut_table())]
     return blocs
@@ -300,7 +304,7 @@ def images_bloc():
             img[y, x] = min(places_b, key=lambda kc: int(((rgb(kc[1]) - rgb(c)) ** 2).sum()))[0]
         imgs.append(img)
     cst["SO_COEUR_NB"] = ma.HUD_COEUR_IMAGES
-    degrade = [11, 11, 10, 10, 10, 9, 9, 9, 8, 8, 8, 12, 12, 14]   # 322 433 544 654 767 ddd
+    degrade = [11, 11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 12, 12, 12]   # 322 433 544 767 (pas 8 ni 14 : dynamiques)
     cst["SO_CHIFFRES"] = len(imgs)
     for u in range(10):
         ind = bits2(0x594F0 + u * 0x40, 14)
@@ -314,7 +318,7 @@ def images_bloc():
     w_ = np.frombuffer(m3[ma.HUD_CLE:ma.HUD_CLE + 112], ">u2").reshape(2, 14, 2).astype(int)
     b_ = (w_[..., None] >> np.arange(15, -1, -1)) & 1
     ind = (b_[0, :, 0] | (b_[0, :, 1] << 1)) | ((b_[1, :, 0] | (b_[1, :, 1] << 1)) << 2)
-    dispo_b = places_b + [(8 + k, v) for k, v in enumerate(PLACES_FIXES)]
+    dispo_b = places_b + [(8 + k, v) for k, v in enumerate(PLACES_FIXES) if 8 + k not in PLACES_DYN]
     img = np.zeros(ind.shape, np.uint8)
     for y, x in zip(*np.nonzero(ind)):
         c = pal5[1 + y][16 + ind[y, x]]
@@ -325,6 +329,8 @@ def images_bloc():
     # creatures de l'arbre (zone 1)
     crea, ccst = creatures_bloc(imgs)
     cst.update(ccst)
+    # systeme B de l'arbre (zone 1)
+    cst["_ENB"] = enb_bloc(imgs)
     # repertoire et donnees
     rep, data = bytearray(), bytearray()
     base = 12 * len(imgs)
@@ -356,9 +362,10 @@ def creatures_bloc(imgs):
     (libre), bases d'arret ; mots : fiches de zone, bases d'arret), fiches de 20 o (mots base, x, x limite, table,
     sous-zone ; octets y, retard, attache, fin, y de fin, frappable ; mots zone, derriere le premier plan), bases d'arret
     (mots base, sous-zone, zone), etapes de 20 o (mots image, dy au changement d'etape, dx, dy par tick, hauteur,
-    duree, boucle, retour, N, rang du compteur), un long par image : rang dans IMG. Fiches : les 8 de la zone 1, puis
-    les messages de la cle et des potions (CR_CLE_MSG, CR_POTION_MSG). Couleurs : la plus proche parmi les places
-    fixes (0, 8-15 : les couleurs du premier plan changent selon la position)."""
+    duree, boucle, retour, N, rang du compteur), un long par image : rang dans IMG, puis (SO_CR_COUL) par fiche 2 mots :
+    ses couleurs dynamiques (places 8 et 14 : les 2 plus frequentes de ses images). Fiches : les 8 de la zone 1, puis
+    les messages de la cle et des potions (CR_CLE_MSG, CR_POTION_MSG). Autres couleurs : la plus proche parmi les
+    places fixes et ces 2 (les couleurs du premier plan changent selon la position)."""
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import make_assets as ma
     import make_objets as mo
@@ -394,6 +401,25 @@ def creatures_bloc(imgs):
                                 f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], 1, derriere)
     arrets = b"".join(m[ma.CREATURES_Z1_ARRETS + 4 * i:ma.CREATURES_Z1_ARRETS + 4 * i + 4] + struct.pack(">H", 1)
                       for i in range(ma.CREATURES_Z1_NB_ARRETS))
+    # couleurs des images (avant la conversion) ; par jeu de couleurs (fiches) : ses 2 plus frequentes -> places 8, 14
+    def indices(adr, hh, coul, att):
+        c29 = list(coul[:3])
+        c25 = [c or ma.HEROS_PAL[9 + k] for k, c in enumerate(coul[3:])]
+        if att == 1:
+            ind = mo.sprite2(m, adr, hh) | (mo.sprite2(m, adr + 4 * hh + 8, hh) << 2)
+            pal = list(ma.HEROS_PAL)
+            pal[13:16], pal[9:12] = c29, c25
+        else:
+            ind = np.hstack([mo.sprite2(m, adr, hh), mo.sprite2(m, adr + 4 * hh + 8, hh)])
+            pal = [0] + c29
+        return ind, pal
+    compte = {}
+    for adr, hh, coul, att in images:
+        ind, pal = indices(adr, hh, coul, att)
+        cc = compte.setdefault((coul, att), {})
+        for v, n in zip(*np.unique(ind[ind > 0], return_counts=True)):
+            cc[pal[v]] = cc.get(pal[v], 0) + int(n)
+    dyn = {k: ([c for c, _ in sorted(cc.items(), key=lambda kv: -kv[1])] + [0x544, 0x767])[:2] for k, cc in compte.items()}
     rangs = []
     for adr, hh, coul, att in images:
         c29 = list(coul[:3])
@@ -405,8 +431,14 @@ def creatures_bloc(imgs):
         else:                               # 2 sprites cote a cote : couleurs 29-31
             ind = np.hstack([mo.sprite2(m, adr, hh), mo.sprite2(m, adr + 4 * hh + 8, hh)])
             pal = [0] + c29
+        dy2 = dyn[(coul, att)]
+        dispo = ([(8 + k, v) for k, v in enumerate(PLACES_FIXES) if 8 + k not in PLACES_DYN]
+                 + list(zip(PLACES_DYN, dy2)))
+        tab_c = {}
+        for v in set(ind[ind > 0].tolist()):
+            tab_c[v] = min(dispo, key=lambda kv: int(((rgb(kv[1]) - rgb(pal[v])) ** 2).sum()))[0]
         rangs.append(len(imgs))
-        imgs.append(np.vectorize(lambda v: (place_fixe(pal[v]) or 11) if v else 0)(ind).astype(np.uint8))  # (noir : 322)
+        imgs.append(np.vectorize(lambda v: tab_c[v] if v else 0)(ind).astype(np.uint8))
     offs = b"".join(struct.pack(">L", r) for r in rangs)
     o_arr = CR_ENTETE + len(d_fiches)
     o_tab = o_arr + len(arrets)
@@ -414,7 +446,49 @@ def creatures_bloc(imgs):
     tete = struct.pack(">LLLLHH", o_tab, o_offs, 0, o_arr, len(ma.CREATURES_Z1_FICHES), len(arrets) // 6)
     cst = {"SO_CR_CLE_MSG": len(ma.CREATURES_Z1_FICHES), "SO_CR_POTION_MSG": len(ma.CREATURES_Z1_FICHES) + 1,
            "SO_CR_ENTETE": CR_ENTETE}
-    return tete + bytes(d_fiches) + arrets + bytes(d_tab) + offs, cst
+    # couleurs dynamiques de chaque fiche (places 8 et 14), apres les rangs des images : o_coul = o_offs + len(offs)
+    coul_f = b"".join(struct.pack(">2H", *[mp.ste(c) for c in dyn[(struct.unpack(">6H", f[0xE:0x1A]), f[0x24])]])
+                      for f in fiches)
+    cst["SO_CR_COUL"] = o_offs + len(offs)
+    return tete + bytes(d_fiches) + arrets + bytes(d_tab) + offs + coul_f, cst
+
+
+def enb_bloc(imgs):
+    """ENB : systeme B de l'arbre-maison (zone 1, table $43176 de maison3, 3 groupes ; beast-falcon make_assets.py
+    ennemis_b_souterrain) : en-tete (longs : decalages des scripts, des entetes d'images ; mot : nombre de groupes ;
+    20 octets en tout), groupes (mots zone, base, rangee, nombre d'objets, puis les objets de 18 o : mots x, y, base
+    min, base max, y limite, x limite, premiere etape, rang du script ; octets frappable, projete), scripts (mot
+    nombre d'etapes, puis etapes de 16 o : mots image, dx, dy, duree, boucle, retour, octets N, compteur, puis 2 mots),
+    entetes d'images (mots largeur en groupes, hauteur, longs 0 et rang dans IMG). Couleurs du premier plan (1-7) :
+    les places 1-7 (celles des bandes)."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import make_assets as ma
+    z, etat, table, nb = ma.ENNEMIS_B_SOUT[0]
+    m = open(os.path.join(mp.ETAT, etat + ".bin"), "rb").read()
+    zones = [(z, ma.eb_groupes(m, table, nb))]
+    scripts, images = ma.eb_scripts_images(zones, {z: m})
+    img_rang = {a: i for i, a in enumerate(sorted(images))}
+    scr_rang = {a: i for i, a in enumerate(sorted(scripts))}
+    d_grp, n = bytearray(), 0
+    for zz, groupes in zones:
+        for base, rang, fiches in groupes:
+            d_grp += struct.pack(">HHHH", zz, base, rang, len(fiches)) + ma.eb_objets(fiches, zz, scr_rang)
+            n += 1
+    d_scr = ma.eb_scripts_bin(scripts, {z: m}, img_rang, images)
+    entetes = bytearray()
+    for zz, cle in sorted(images):
+        adr = cle & 0xFFFFFF
+        w, hh, plan = images[(zz, cle)]
+        ind = np.zeros((hh, 16 * w), np.uint8)
+        for p_ in range(3):
+            b_ = np.frombuffer(m[adr + p_ * plan:adr + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
+            ind |= np.unpackbits(b_, axis=1) << p_
+        entetes += struct.pack(">HHLL", w, hh, 0, len(imgs))
+        imgs.append(ind.astype(np.uint8))
+    o_scr = 20 + len(d_grp)
+    o_ent = o_scr + len(d_scr)
+    print(f"systeme B de l'arbre : {n} groupes, {len(scripts)} scripts, {len(images)} images")
+    return struct.pack(">LLLHHHH", o_scr, o_ent, 0, n, 0, 0, 0) + bytes(d_grp) + bytes(d_scr) + bytes(entetes)
 
 
 def mort_table():

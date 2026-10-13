@@ -239,6 +239,27 @@ tampon) ; decoupee comme la plaine (mot lu d'avance au bord gauche : `debut`). (
 images (heros, extension, creature) debordait : agrandie, avec une garde. Le test au hasard (`SOUTERH1-3`) a maintenant
 aussi les coups : 3 x 40 000 ticks sans erreur.
 
+### Systeme B de l'arbre (2026-10-14)
+Logique de la plaine (`jeu.inl`) reprise avec les branches des souterrains de beast-falcon : groupes reperes par
+zone, base et rangee (3 groupes dans l'arbre : bases `$639` et `$677` rangee 0, `$707` rangee `$26`), camera du
+souterrain (`a_x + 468`), sol en ligne 150, rangee 0 jusqu'a la base `$620` sans contact, coups `$15` lignes plus haut
+que dans la plaine ; dessin dans les couleurs du premier plan (places 1-7), a x ecran = x - camera - 239, a la
+derniere position visible a ce tick ou au precedent (`eb_visible`). Donnees : bloc ENB (`make_souter.py enb_bloc`).
+Verifie tick par tick contre beast-falcon (trace avec l'emplacement 0 : actif, x, y, etape) : scripts 1 et 2 (212 et
+250 ticks) identiques ; la logique ne depend pas de la cadence (`SOUTERLA` : un tick par image, 850 ticks identiques
+a `SOUTERL1`). Image figee avec l'objet de la base `$677` a l'ecran : `SOUTERB9` (comme beast-falcon au meme tick :
+il se confond avec la rampe de l'escalier).
+
+### Couleurs des creatures (2026-10-14, choix du proprietaire)
+Dans les places fixes, la cle (brune sur fond brun) et les creatures vertes etaient peu visibles. Une seule creature
+est active a la fois : les places 8 et 14 recoivent a chaque image ses 2 couleurs principales (bloc CREA, apres les
+rangs des images : 2 mots par fiche ; palette de la ligne 0 par tampon) ; ses autres couleurs : la plus proche parmi
+les places fixes et ces 2. Pour les liberer : le brun clair du fond (654) fusionne dans 544, les reflets du heros
+(ddd) dans 767 (planche `shots/creatures_couleurs.png`, `tools-py/apercu_creatures_souter.py`). Chiffres du compteur et
+icone de la cle : sans ces 2 places. Captures : `SOUTERCA` (cle au sol), `SOUTERCB` (creature verte).
+Flash du heros touche (silhouette dans la place 14) : la place 14 devient blanche pendant le flash (5 ticks ; sinon le
+heros prenait la couleur de la creature, signale par le proprietaire) ; la 2e couleur de la creature aussi, ces ticks-la.
+
 ### Ou on en est par rapport au budget
 A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
 ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele

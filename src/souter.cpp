@@ -107,7 +107,8 @@ static const int NB_TAMPONS = 3;
 static u8 *ruban[NB_TAMPONS];
 static s16 prec_w[NB_TAMPONS] = { -1000, -1000, -1000 }, prec_y[NB_TAMPONS] = { -1000, -1000, -1000 };
 static u8 *bandeau[NB_TAMPONS];					// lignes 0-15 : le compteur d'energie (palette pal_bandeau)
-static u16 pal_bandeau[16];						// places 0-7 du compteur (make_souter.py), 8-15 fixes (fond, heros)
+static u16 pal_bandeau[NB_TAMPONS][16];			// ligne 0 : places 0-7 du compteur (make_souter.py), 8-15 fixes (fond, heros ;
+												//  8 et 14 : couleurs de la creature active)
 static u16 pal_b[NB_TAMPONS][3][16];			// palettes des 3 bandes de chaque image (couleurs 1-7 : a_bandes)
 static u8 *fondb[NB_TAMPONS];					// mode B : fond (version 0) de chaque tampon, le heros y est dessine
 static const u8 *img_dat;						// IMG : repertoire (w, h, plans, masque), puis les donnees
@@ -179,7 +180,7 @@ extern "C"
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
 static u32 prof[9];
 #ifdef TRACE
-static s16 trace[TRACE][9];
+static s16 trace[TRACE][13];
 #endif
 #if TOUR
 static u32 tour_t[TOUR_N];
@@ -212,6 +213,7 @@ static bool charger(const char *nom)
 	img_dat = dat + offs[SO_IMG];
 	mort_table = dat + offs[SO_MORT];
 	ob_crea = dat + offs[SO_CREA];
+	ob_enb = dat + offs[SO_ENB];
 	apal = (const u16 *)(dat + offs[SO_APAL]);
 	saut_table = (const s8 *)(dat + offs[SO_SAUT]);
 	ctab = (u32 *)(dat + offs[SO_CTAB]);
@@ -415,6 +417,18 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 #if LOGIQUE
 	if (!(mort || flash || !invuln || (image_compte & 1)))
 		return;
+	for (s16 i = 0; i < EB_NB; i++)				// systeme B (dans le premier plan de l'original) : a sa derniere position
+	{											//  visible, s'il l'etait a ce tick ou au precedent (eb_visible)
+		const eb_t &e = enb[i];
+		if (!e.actif || (u16)((s16)a_ticks - e.vt) > 1)
+			continue;
+		const u8 *en = enb_entete(e.vimg);
+		s16 hh = aw(en + 2);
+		if (e.vy + hh > EB_SOL)					// (coupe au sol)
+			hh = EB_SOL - e.vy;
+		if (hh > 0)
+			dessiner_image(b, cam, y0, (s16)al(en + 8), e.x - arbre_camera() - 239, e.vy, 0, hh);
+	}
 	if (m_actif && !m_retard && m_y >= 0x3c)	// creature (comme dessiner_monstre de beast-falcon) ; derriere le
 	{											//  premier plan (fiches 2-4) : pas encore, dessinee devant
 		s16 d = m_x - arbre_base();
@@ -740,7 +754,7 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 	sl.pas = BANDEAU_LIGNE;
 	sl.rien = (u32)liste_rien;
 	souter_liste(&sl);
-	*(u32 *)&l[8] = (u32)pal_bandeau;			// palette de la ligne 0 : le bandeau
+	*(u32 *)&l[8] = (u32)pal_bandeau[b];		// palette de la ligne 0 : le bandeau (et les places 8-15 de l'ecran)
 }
 
 // fenetre bornee a la carte et a ses bordures (une position hors de la carte ne doit pas faire lire ailleurs ; le heros
@@ -769,6 +783,16 @@ static void composer(s16 b, s16 cam, s16 y0, s16 fcol)
 			p[1 + c] = a[c];
 #endif
 	}
+#if LOGIQUE
+	if (m_actif)								// places 8 et 14 : couleurs de la creature active (lignes 0-199)
+	{
+		const u16 *c = cr_coul(m_rang);
+		pal_bandeau[b][8] = c[0];
+		pal_bandeau[b][14] = c[1];
+	}
+	if (flash && !mort)							// heros touche : silhouette blanche (place 14, comme le pagne de la
+		pal_bandeau[b][FLASH_COUL] = 0xfff;		//  plaine) ; la 2e couleur de la creature l'est aussi, 5 ticks
+#endif
 	composer_fenetre(b, cam, y0, fcol);
 	PROF(2, preparer_liste(b, cam, y0));
 #ifdef ETALON
@@ -895,8 +919,9 @@ int AGT_EntryPoint()
 	}
 	{
 		static const u16 pb[8] = SO_BANDEAU_PAL;
-		for (s16 k = 0; k < 16; k++)
-			pal_bandeau[k] = k < 8 ? pb[k] : pal[k];
+		for (s16 b = 0; b < NB_TAMPONS; b++)
+			for (s16 k = 0; k < 16; k++)
+				pal_bandeau[b][k] = k < 8 ? pb[k] : pal[k];
 	}
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
 
@@ -991,6 +1016,10 @@ int AGT_EntryPoint()
 					tr[6] = m_x;
 					tr[7] = m_y;
 					tr[8] = energie;
+					tr[9] = enb[0].actif;
+					tr[10] = enb[0].x;
+					tr[11] = enb[0].y;
+					tr[12] = enb[0].pas;
 				}
 				if (a_ticks == TRACE)
 					fin = true;
@@ -1048,8 +1077,9 @@ int AGT_EntryPoint()
 	for (s16 t = 1; t <= TRACE; t++)
 	{
 		const s16 *tr = trace[t - 1];
-		printf("BENCH tick %d a_x %d rang %d sous %d img %d dir %d m_actif %d m_x %d m_y %d energie %d\r\n", t, tr[0],
-			tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], tr[8]);
+		printf("BENCH tick %d a_x %d rang %d sous %d img %d dir %d m_actif %d m_x %d m_y %d energie %d eb_actif %d eb_x %d"
+			" eb_y %d eb_pas %d\r\n", t, tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], tr[8], tr[9], tr[10], tr[11],
+			tr[12]);
 	}
 #endif
 #if BENCH
