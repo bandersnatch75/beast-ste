@@ -96,7 +96,11 @@ ce qui etait impossible avec le Videl du Falcon.
   `SOUTERX` = jeu avec), `SOUTER6.BIN` (trous figes : scintillent avec le triple tampon ; `make_souter.py --figes CAM Y0
   6 capture ref`, `SOUTERF7`) ; reference des trous remplis : `--ref CAM Y0 png 6` (`SOUTERFR`) ; mode hybride (`MODE_B`, lignes sans tuile en mode B) :
   `SOUTERF8-A` (segments B), `SOUTERB8` (mesure), `SOUTERT7` (tour sans mode B), `SOUTERC*` (mesures avec SOUTER6) ;
-  `-DETALON` (BENCH : boucle etalon, part des interruptions). Etude : `tools-py/groupes_souterrains.py`.
+  `-DETALON` (BENCH : boucle etalon, part des interruptions). Logique de l'arbre (`src/arbre.inl`, defaut de
+  `SOUTER.PRG` : `LOGIQUE=1` ; les variantes de mesure et de verification gardent la camera libre) : `SOUTERL1` /
+  `SOUTERL2` (scripts 1 et 2 de beast-falcon ; `SOUTERL3` / `SOUTERL4` : fosse aux piques, `-DARBRE_X -DARBRE_RANG` ; `SOUTERH1-3` : test au hasard, `-DAUTOTEST=8 -DALEA=n -DTOUR_SAUTS=1
+  -DDEBUG_MEM` (position en $200 ; Hatari `--parse` avec `b VBL = n :trace :once :file m.ini`, m.ini : `m $200-$210`), `-DAUTOTEST=7 -DARBRE_SCRIPT=n -DTRACE=ticks` : positions de chaque tick
+  et durees d'affichage sur la console, a comparer a beast-falcon `-DDEBUG_MEM`). Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 - Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.

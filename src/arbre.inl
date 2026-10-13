@@ -1,0 +1,561 @@
+//======================================================================================================================
+//	Logique de l'arbre-maison (zone 1), portee de beast-falcon (src/arbre.i, src/souterrain.i ; voir aussi
+//	docs/analyse-chargement.md de beast-falcon, "L'arbre-maison") : marche contre les murs, demi-tour, saut, echelles
+//	(approche, montee, descente, fin de montee automatique, sortie), chute, points de passage (couleurs des bandes).
+//	Pas encore : coups, accroupi, creatures, ennemis, objets, passages de zone, teleporteur, musique, priorite du
+//	heros (derriere le premier plan), sortie a gauche (ici : retour au depart).
+//	Un tick de 50 Hz par appel (arbre_tick), valeurs de l'original telles quelles.
+//	Inclus par souter.cpp (carte, tables) ; commandes : J_* (bits du joystick).
+//======================================================================================================================
+
+enum { J_HAUT = 1, J_BAS = 2, J_GAUCHE = 4, J_DROITE = 8, J_FEU = 128 };
+
+// images du heros (rangs dans SO_HEROS : make_souter.py HEROS_IMAGES) ; retournees : + SO_HEROS_RET
+enum { H_DEBOUT = 0, H_COURSE = 6, H_SAUT = 7, H_TROIS_QUARTS = 8, H_FACE = 9, H_ECHELLE = 10 };
+
+static const s16 ARBRE_X0 = 0x1f4 - 468;		// a_x au depart (etat maison3) : x carte du pixel 0 de l'original
+static const s16 ARBRE_BASE0 = 0x60e - ARBRE_X0 / 2;
+static const s16 ANIM_TICKS = 5, ECHELLE_TICKS = 4;
+static const s16 ENERGIE_MORT = 8;
+// tuiles relatives au pointeur de carte (colonne (a_x + 15) / 32, rangee s_rang)
+static const s16 T_DROITE = 5 * SO_RANGEES + 5, T_GAUCHE = 4 * SO_RANGEES + 5, T_HAUT = 4 * SO_RANGEES + 5,
+	T_BAS = 4 * SO_RANGEES + 6, T_BAS2 = 4 * SO_RANGEES + 7;
+
+static const u16 *apal;							// [jeu 6][7] couleurs 1-7 des bandes (SOUTER.BIN, APAL)
+static const s8 *saut_table;					// (SAUT)
+
+static s32 a_ticks;								// ticks depuis l'entree (scripts de test)
+static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = 20;
+static s16 demi_tour, saut, montee, saut_avant;
+static s16 a_echelle, a_approche, a_pas, a_monte, a_descend, a_quitte, p_cpt, p_img, p_sens;
+static s16 a_chute, a_chute_pas, a_chute_lignes, a_cible, a_trou, a_atterri;
+static s16 s_fond_p;							// colonne du fond au pixel 0 de la fenetre de l'original
+static s16 a_bandes[3];							// jeu de couleurs de chaque bande
+static bool a_sortie;
+
+static const s16 demi_tour_images[] = { H_TROIS_QUARTS, H_FACE, H_FACE, H_TROIS_QUARTS, 0 };
+static const s8 fosse_marche[] = { 1,0,1,0,1,0,1,1,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,	// $2c7fa
+								   5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };	// $2c813 (apres un saut)
+
+// Points de passage (table $366f2) : base, rangee, couleurs des bandes 0-2 en regardant a gauche, puis a droite
+// (-1 : inchangee ; le 4e octet de l'original, priorite du heros, n'est pas encore pris)
+enum { A_V, A_S, A_C, A_R, A_D, A_E, A_K = -1 };
+struct point_t { s16 base, rang; s8 g[3], d[3]; };
+static const point_t arbre_table[] = {
+	{ 0x649, 0, { A_V, A_V, A_V }, { A_S, A_S, A_S } },
+	{ 0x650, 0xd, { A_S, A_S, A_S }, { A_K, A_C, A_K } },
+	{ 0x744, 0xd, { A_K, A_C, A_K }, { A_S, A_S, A_S } },
+	{ 0x6a7, 0x1e, { A_S, A_K, A_K }, { A_R, A_K, A_K } },
+	{ 0x805, 0x1e, { A_R, A_D, A_K }, { A_S, A_S, A_S } },
+	{ 0x648, 0x1e, { A_S, A_S, A_S }, { A_K, A_D, A_K } },
+	{ 0x69e, 0x1e, { A_K, A_D, A_K }, { A_K, A_D, A_K } },
+	{ 0x7d6, 0x26, { A_K, A_D, A_K }, { A_S, A_S, A_S } },
+	{ 0x706, 0x26, { A_E, A_E, A_K }, { A_S, A_D, A_K } },
+	{ 0x814, 0x2e, { A_K, A_D, A_K }, { A_S, A_S, A_S } },
+	{ 0x65a, 0x2e, { A_S, A_S, A_S }, { A_K, A_D, A_K } },
+	{ -1, 0, { 0 }, { 0 } } };
+
+static inline s16 arbre_base() { return (a_x >> 1) + ARBRE_BASE0; }
+
+static u8 arbre_tuile(s16 off)					// tuile relative au pointeur de carte
+{
+	s16 c = (a_x + 15) >> 5;
+	s16 i = c * SO_RANGEES + s_rang + off;		// (bornee a la carte et a ses bordures : hors de la carte, l'original
+	if (i < -SO_COLS_G * SO_RANGEES)			//  lit d'autres donnees)
+		i = -SO_COLS_G * SO_RANGEES;
+	if (i >= (SO_COLS + SO_COLS_D) * SO_RANGEES)
+		i = (SO_COLS + SO_COLS_D) * SO_RANGEES - 1;
+	return carte[i];
+}
+
+static inline bool echelle_tuile(u8 t) { return t >= 0xa9 && t <= 0xaf; }
+static inline bool sol_tuile(u8 t) { return t >= 0xa4 && t <= 0xaa; }	// (zone 1 : jusqu'a $aa)
+static inline bool tuile_vide(u8 t) { return t == 0 || (t >= 0x32 && t <= 0x35); }	// (zone 1 : trous $32-$35)
+
+static void arbre_depart()
+{
+#ifdef ARBRE_X										// (test : -DARBRE_X=n -DARBRE_RANG=r : depart ailleurs, comme beast-falcon)
+	a_x = ARBRE_X;
+#else
+	a_x = ARBRE_X0;
+#endif
+	s_sous = 0;
+#ifdef ARBRE_RANG
+	s_rang = ARBRE_RANG;
+#else
+	s_rang = 0;
+#endif
+	direction = 1;
+	heros_y = SO_HEROS_Y;
+	heros_img = H_DEBOUT;
+	anim_cpt = 1;
+	demi_tour = saut = montee = saut_avant = 0;
+	a_echelle = a_approche = a_pas = a_monte = a_descend = a_quitte = 0;
+	a_chute = a_trou = a_atterri = 0;
+	s_fond_p = 0;
+	a_bandes[0] = a_bandes[1] = a_bandes[2] = A_V;	// couleurs de l'entree ($4238a partout)
+	a_sortie = false;
+	a_ticks = 0;
+}
+
+// Un pas dans le sens d (marche ou saut en avant), sauf contre un mur ; a gauche en colonne 0 rangee 0 : sortie
+static void arbre_marche(s16 d)
+{
+	if (d > 0)
+	{
+		u8 t = arbre_tuile(T_DROITE);
+		if (t == 0xb0 || t == 0xb1)
+			return;
+		a_x += 2;
+		if (++s_fond_p == 320)					// le fond suit a mi-vitesse
+			s_fond_p = 0;
+		return;
+	}
+	u8 t = arbre_tuile(T_GAUCHE);
+	if (t == 0xb2 || t == 0xb3)
+		return;
+	if (!s_rang && a_x < 17)
+	{
+		a_sortie = true;
+		return;
+	}
+	a_x -= 2;
+	if (--s_fond_p < 0)
+		s_fond_p = 319;
+}
+
+// Sol sous les pieds (sub_2fd32), d rangees de plus : vrai si le heros tombe
+static bool arbre_vide(s16 d)
+{
+	if (s_rang + d > SO_RANGEES - 7)
+		return false;
+	u8 t5 = arbre_tuile(T_BAS + SO_RANGEES + d), t4 = arbre_tuile(T_BAS + d);
+	bool v5 = tuile_vide(t5), v4 = tuile_vide(t4);
+	if (v5 && t5 >= 0x32)
+		a_trou = 1;
+	s16 dx = a_x - ((a_x + 15) & -32);
+	if (dx <= 0)
+		return v4;
+	if (dx >= 8)
+		return v5;
+	return v4 && v5;
+}
+
+// Debut de la chute (sub_2fdf4, sub_2fe2e) : hauteur en rangees jusqu'au sol ; au-dela de 5 rangees, energie - 3
+// par rangee (le double sur un trou), energie 6 (mort) pres de l'entree (base <= $625)
+static void arbre_tombe()
+{
+	a_echelle = a_approche = a_pas = a_quitte = a_monte = a_descend = demi_tour = 0;
+	heros_img = 1;
+	s16 k = 1;
+	while (arbre_vide(k))
+		k++;
+	a_chute_lignes = 25 * k;
+	a_cible = 0;
+	s16 deg = k - 5;
+	if (deg > 0)
+	{
+		deg *= 3;
+		if (arbre_base() <= 0x625)
+		{
+			a_cible = 6;
+			deg = 0;
+		}
+		else
+			a_cible = energie - deg;
+	}
+	else
+		deg = 0;
+	if (a_trou)
+	{
+		a_cible -= deg;
+		a_trou = 0;
+	}
+	a_chute_pas = a_atterri ? 25 : 0;
+	a_chute = 1;
+}
+
+static void arbre_chute()						// un tick de chute (sub_2feda)
+{
+	s16 p = a_chute_pas++;
+	s16 dy = p < 50 ? fosse_marche[p] : 5;
+	if (!dy)
+		return;
+	if (dy > a_chute_lignes)
+		dy = a_chute_lignes;
+	a_chute_lignes -= dy;
+	s_sous += dy;
+	while (s_sous >= 25)
+	{
+		s_sous -= 25;
+		s_rang++;
+	}
+	if (a_chute_lignes)
+		return;
+	a_chute = 0;
+	heros_img = H_DEBOUT;
+	anim_cpt = 1;
+	if (a_cible)
+		energie = a_cible < 7 ? 7 : a_cible;
+}
+
+// Approche de l'echelle : a moins de 4 pas a gauche ou 3 a droite de sa place (a_x = 32 x colonne) ; un pas par tick
+static bool arbre_echelle_test()
+{
+	s16 d = ((a_x + 15) & -32) - a_x;
+	if (d < -8 || d > 6)
+		return false;
+	a_pas = d >> 1;
+	a_approche = 1;
+	p_cpt = 3;
+	heros_img = H_TROIS_QUARTS;
+	return true;
+}
+
+static void echelle_image() { heros_img = H_ECHELLE + p_img - 26; }
+
+static void echelle_bas()						// images 26-30 en aller-retour (sub_2e52e)
+{
+	if (--p_cpt)
+		return echelle_image();
+	p_cpt = ECHELLE_TICKS;
+	if (p_sens)
+	{
+		if (++p_img == 31)
+		{
+			p_sens = 0;
+			p_img = 30;
+		}
+	}
+	else if (--p_img == 25)
+	{
+		p_sens = 1;
+		p_img = 26;
+	}
+	echelle_image();
+}
+
+static void echelle_haut()						// ($2e0ce)
+{
+	if (--p_cpt)
+		return echelle_image();
+	p_cpt = ECHELLE_TICKS;
+	if (!p_sens)
+	{
+		if (++p_img == 31)
+		{
+			p_sens = 1;
+			p_img = 30;
+		}
+	}
+	else if (--p_img == 25)
+	{
+		p_sens = 0;
+		p_img = 26;
+	}
+	echelle_image();
+}
+
+static void arbre_points()						// points de passage (sub_3664a) : couleurs des bandes
+{
+	s16 b = arbre_base();
+	for (const point_t *p = arbre_table; p->base >= 0; p++)
+		if (p->base == b && p->rang == s_rang)
+		{
+			const s8 *c = direction < 0 ? p->g : p->d;
+			for (s16 k = 0; k < 3; k++)
+				if (c[k] >= 0)
+					a_bandes[k] = c[k];
+			return;
+		}
+}
+
+static void echelle_tick(u8 j)					// sur l'echelle ($37c4a)
+{
+	bool monte = a_monte != 0;
+	if (!monte && (j & J_HAUT))
+		monte = s_sous || echelle_tuile(arbre_tuile(T_HAUT));	// au bord d'une rangee : echelle au-dessus ?
+	if (monte)
+	{
+		echelle_haut();
+		if (--s_sous < 0)
+		{
+			s_sous = 24;
+			s_rang--;
+		}
+		if (a_monte)
+			a_monte--;
+		return;
+	}
+	if (j & J_HAUT)								// haut sans echelle au-dessus : rien
+		return;
+	bool desc = a_descend != 0;
+	if (!desc && (j & J_BAS))
+		desc = s_sous || echelle_tuile(arbre_tuile(T_BAS));
+	if (desc)
+	{
+		echelle_bas();
+		if (++s_sous == 25)
+		{
+			s_sous = 0;
+			s_rang++;
+		}
+		if (a_descend)
+			a_descend--;
+		return;
+	}
+	if (j & J_BAS)
+		return;
+	s16 d = (j & J_DROITE) ? 1 : (j & J_GAUCHE) ? -1 : 0;	// gauche ou droite : quitter l'echelle (loc_2ec1a)
+	if (!d)
+		return;
+	if (s_sous < 13)
+	{
+		if (!sol_tuile(arbre_tuile(T_BAS)))		// sol sous les pieds (tuiles $a4-$aa) ?
+			return;
+		a_monte = s_sous;						// pas encore au bord : on finit de monter
+		if (a_monte)
+			return;
+		direction = d;							// descente de l'echelle (loc_2ec98)
+		a_echelle = 0;
+		a_quitte = 1;
+		p_cpt = 1;
+		heros_img = H_FACE;
+		return;
+	}
+	if (sol_tuile(arbre_tuile(T_BAS2)))		// plus pres de la rangee suivante : on finit de descendre
+		a_descend = 25 - s_sous;
+}
+
+// Scripts de test (comme ARBRE_SCRIPT de beast-falcon, src/beast.s) : (fin exclue, joystick), sur a_ticks
+#if AUTOTEST == 7
+#ifndef ARBRE_SCRIPT
+#define ARBRE_SCRIPT 1
+#endif
+#if ARBRE_SCRIPT == 1
+// a droite jusqu'a l'echelle de la colonne 14, descente, un pas a droite (le tronc arrete ensuite le heros), retour,
+// remontee, a gauche jusqu'a la sortie (saut en route)
+static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_DROITE, 425, 0, 433, J_DROITE,
+	440, 0, 453, J_GAUCHE, 460, 0, 680, J_HAUT, 690, 0, 692, J_GAUCHE, 700, 0, 800, J_GAUCHE, 803, J_GAUCHE | J_HAUT,
+	1000, J_GAUCHE, 0 };
+#endif
+#if ARBRE_SCRIPT == 3
+// (depart -DARBRE_X=128 -DARBRE_RANG=30) : a gauche jusqu'a la chute dans la fosse aux piques, puis gauche, droite, saut
+static const u16 arbre_script[] = { 30, 0, 120, J_GAUCHE, 300, 0, 340, J_GAUCHE, 400, J_DROITE, 403, J_HAUT, 500, 0, 0 };
+#endif
+#if ARBRE_SCRIPT == 4
+// (depart -DARBRE_X=128 -DARBRE_RANG=30) : chute dans la fosse, tout a gauche, tout a droite, sauts dans les deux sens
+static const u16 arbre_script[] = { 30, 0, 120, J_GAUCHE, 300, 0, 600, J_GAUCHE, 1000, J_DROITE, 1005, J_DROITE | J_HAUT,
+	1100, J_DROITE, 1200, J_GAUCHE, 1205, J_GAUCHE | J_HAUT, 1500, J_GAUCHE, 0 };
+#endif
+#if ARBRE_SCRIPT == 2
+// echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
+static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
+	560, 0, 800, J_BAS, 900, 0, 960, J_DROITE, 0 };
+#endif
+static u8 script_joystick()
+{
+	for (const u16 *p = arbre_script; *p; p += 2)
+		if (a_ticks < (s32)p[0])
+			return (u8)p[1];
+	return 0;
+}
+#endif
+
+#if AUTOTEST == 8
+// (test : joystick au hasard, une nouvelle commande tous les 8 a 71 ticks ; ALEA = graine)
+#ifndef ALEA
+#define ALEA 1
+#endif
+static u8 hasard_joystick()
+{
+	static u32 x = ALEA;
+	static s16 reste;
+	static u8 j;
+	if (--reste <= 0)
+	{
+		x = x * 1103515245 + 12345;
+		static const u8 cmd[8] = { 0, J_DROITE, J_GAUCHE, J_HAUT, J_BAS, J_DROITE | J_HAUT, J_GAUCHE | J_HAUT, J_DROITE };
+		j = cmd[(x >> 16) & 7];
+		reste = 8 + ((x >> 20) & 63);
+	}
+	return j;
+}
+#endif
+
+static void arbre_tick(u8 j)
+{
+	a_ticks++;
+#if AUTOTEST == 7
+	j = script_joystick();
+#elif AUTOTEST == 8
+	j = hasard_joystick();
+#if TOUR_SAUTS									// (test : replace toutes les 1000 ticks sur une position de souter_tour.h)
+	if (a_ticks % 1000 == 0)
+	{
+		s16 k = (s16)((a_ticks / 1000) % TOUR_N);
+		a_x = 16 * tour_pos[k][0] + 64;		// (le heros 4 colonnes plus loin que le bord de la fenetre)
+		s_rang = tour_pos[k][1];
+		s_sous = 0;
+		a_echelle = a_approche = a_pas = a_monte = a_descend = a_quitte = a_chute = saut = demi_tour = 0;
+		heros_y = SO_HEROS_Y;
+	}
+#endif
+#endif
+#ifdef DEBUG_MEM
+	{										// (test : position en $200 pour le debogueur de Hatari)
+		volatile s16 *m = (volatile s16 *)0x200;	// (pas $380-$3ff : le TOS y range son rapport de plantage)
+		m[0] = (s16)a_ticks;
+		m[1] = a_x;
+		m[2] = s_rang;
+		m[3] = s_sous;
+		m[4] = heros_img;
+		m[5] = direction;
+	}
+#endif
+	if (a_chute)
+	{
+		arbre_chute();
+		goto fin;
+	}
+	if (!saut && arbre_vide(0))
+	{
+		arbre_tombe();
+		a_atterri = 0;
+		goto fin;
+	}
+	a_atterri = 0;
+	if (a_echelle)
+	{
+		echelle_tick(j);
+		goto fin;
+	}
+	if (a_pas)									// approche de l'echelle : un pas par tick (sub_30028)
+	{
+		if (a_pas < 0)
+		{
+			a_pas++;
+			a_x -= 2;
+		}
+		else
+		{
+			a_pas--;
+			a_x += 2;
+		}
+	}
+	if (a_approche)								// images 24 (3 ticks), 25 (4 ticks), puis sur l'echelle
+	{
+		if (--p_cpt)
+			goto fin;
+		p_cpt = ECHELLE_TICKS;
+		if (a_approche == 1)
+		{
+			a_approche = 2;
+			heros_img = H_FACE;
+			goto fin;
+		}
+		a_approche = 0;
+		a_echelle = 1;
+		p_img = 26;
+		echelle_image();
+		goto fin;
+	}
+	if (a_quitte)								// descente de l'echelle : 25 (1 tick), 24 (4 ticks), debout
+	{
+		if (--p_cpt)
+			goto fin;
+		if (a_quitte != 2)
+		{
+			a_quitte = 2;
+			p_cpt = ECHELLE_TICKS;
+			heros_img = H_TROIS_QUARTS;
+			goto fin;
+		}
+		a_quitte = 0;
+		heros_img = H_DEBOUT;
+		anim_cpt = 1;
+		goto fin;
+	}
+	if (demi_tour)								// (comme dans la plaine)
+	{
+		heros_img = demi_tour_images[demi_tour - 1];
+		if (demi_tour == 3)
+			direction = -direction;
+		if (++demi_tour == 6)
+			demi_tour = 0;
+		goto fin;
+	}
+	if (!saut)
+	{
+		if (j & J_HAUT)							// haut : echelle ou saut
+		{
+			u8 t = arbre_tuile(T_HAUT);
+			if ((t == 0xaf || t == 0xae) && arbre_echelle_test())
+				goto fin;
+			heros_img = H_SAUT;
+			saut = montee = 1;
+			saut_avant = 0;
+			s16 d = (j & J_DROITE) ? 1 : (j & J_GAUCHE) ? -1 : 0;
+			if (d && d == direction)
+				saut_avant = d;
+		}
+		else if (j & J_BAS)						// bas : echelle (sinon accroupi : pas encore)
+		{
+			u8 t = arbre_tuile(T_BAS);
+			if (t == 0xa9 || t == 0xaa)
+				arbre_echelle_test();
+			goto fin;
+		}
+		else
+		{
+			s16 d = (j & J_DROITE) ? 1 : (j & J_GAUCHE) ? -1 : 0;
+			if (!d)
+			{
+				heros_img = H_DEBOUT;
+				anim_cpt = 1;
+				goto fin;
+			}
+			if (d != direction)
+			{
+				demi_tour = 1;
+				goto fin;
+			}
+			if (--anim_cpt <= 0)				// (l'original anime avant le test du mur)
+			{
+				anim_cpt = ANIM_TICKS;
+				if (++heros_img > H_COURSE)
+					heros_img = 1;
+			}
+			arbre_marche(d);
+			goto fin;
+		}
+	}
+	{											// saut (table $2dc8a)
+		s8 v = saut_table[saut - 1];
+		saut++;
+		if (v == 0x32)
+		{
+			heros_y += 5;
+			heros_img = H_DEBOUT;
+			saut = montee = 0;
+			a_atterri = 1;
+		}
+		else
+		{
+			if (v == -1)
+				montee = 0;
+			heros_y -= v;
+		}
+		if (saut_avant)
+			arbre_marche(saut_avant);
+		if (!saut)
+			saut_avant = 0;
+	}
+fin:
+	arbre_points();
+	if (a_sortie)								// (sortie vers la plaine : ici, retour au depart)
+		arbre_depart();
+}
+
+// image a dessiner (retournee vers la gauche, sauf l'echelle)
+static inline s16 heros_rang() { return heros_img < H_ECHELLE && direction < 0 ? heros_img + SO_HEROS_RET : heros_img; }

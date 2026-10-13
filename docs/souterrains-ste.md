@@ -180,6 +180,36 @@ en marche, lignes A et B : `--ref CAM Y0 png REMPLIR HEROS`).
 Cout : 0.23-0.27 VBL. Images completes (rendu exact) : marche depuis l'arrivee 1.60, echelle 1.66, fenetre a 10
 segments B 1.40, pire fenetre 2.26.
 
+### Logique de l'arbre (2026-10-14)
+`src/arbre.inl` : portage en C++ de beast-falcon (`src/arbre.i`, `src/souterrain.i`) : marche contre les murs,
+demi-tour, saut (table `$2dc8a`, lue dans le jeu : SAUT), echelles (approche, montee, descente, fin de montee
+automatique, sortie), chute (hauteur en rangees, tables `$2c7fa` / `$2c813`, degats), points de passage (table
+`$366f2` : couleurs des 3 bandes selon la position et le regard ; jeux V S C R D E : APAL), fond a mi-vitesse
+(`s_fond_p`). Pas encore : coups, accroupi, creatures, ennemis, objets, passages de zone, teleporteur, musique,
+priorite du heros (derriere le premier plan), sortie (ici : retour au depart).
+- Positions : camera STE = `a_x - 1` (le pixel 0 de l'ecran de beast-falcon ; verifie : decor de l'original a +16 px,
+  le centrage, heros a sa place) ; ligne du haut = 25 rangee + `s_sous` ; colonne du fond a l'ecran x 0 =
+  `s_fond_p - 16`.
+- **Verifie tick par tick contre beast-falcon** : ses scripts de test 1 et 2 (`ARBRE_SCRIPT`, BEASTM) rejoues
+  (`SOUTERL1`, `SOUTERL2` : `-DTRACE=n`, positions de chaque tick sur la console), compares a une copie de
+  beast-falcon construite a part avec `-DDEBUG_MEM` (tick, `a_x`, rangee, `s_sous`, image, sens ; `memtrace.sh`) :
+  script 1 (marche, tronc, demi-tour, echelle, saut, sortie) identique sur les 85 ticks compares ; script 2 (chute de
+  3 rangees) : positions identiques, images differentes seulement quand l'original s'accroupit (pas encore porte).
+- Fluidite (`SOUTERL1`, tout le parcours) : 420 images sur 422 a 2 VBL (25 img/s).
+- Plantage trouve par le proprietaire (chute dans la fosse aux piques, colonnes 2-7, rangees 44-45) : au fond, le
+  heros va a gauche jusqu'au mur de la colonne 1, teste 4 colonnes devant le pointeur de carte : la fenetre commence
+  avant la colonne 0 (`a_x` negatif) et les tuiles etaient lues avant la carte (adresse impaire). L'original y lit
+  d'autres donnees ; ici la carte est bordee de 4 colonnes de roche (`$18`, comme les colonnes 0-1) a gauche et de 3
+  vides a droite (l'original : des zeros apres la carte), le ruban a 256 octets de marge avant. Test : `SOUTERL3`
+  (chute, gauche, droite, saut ; trace), `SOUTERL4` (image figee, fenetre avant la colonne 0). Pas encore : la mort
+  (au fond de la fosse, l'energie tombe a 7 : l'original fait mourir le heros).
+- Deuxieme plantage (meme instruction, ailleurs) trouve par un **test au hasard** (`SOUTERH1-3` : `-DAUTOTEST=8`,
+  joystick aleatoire, graine `ALEA`, replace toutes les 1000 ticks sur une des 64 positions de `souter_tour.h` :
+  `TOUR_SAUTS`; position en `$200` a chaque tick, `-DDEBUG_MEM` : le TOS ecrit son rapport de plantage en
+  $380-$3ff) : en bas a droite, la colonne 87 n'a pas de mur ; le heros sort de la carte (l'original lirait apres
+  elle). Lectures de la carte (`arbre_tuile`) et fenetre affichee bornees a la carte et a ses bordures (8 colonnes de
+  roche a gauche, 12 vides a droite). Trois tests de 40 000 ticks : plus aucune erreur.
+
 ### Ou on en est par rapport au budget
 A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
 ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele

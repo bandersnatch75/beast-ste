@@ -6,7 +6,7 @@ chargement), fond 320x184 en 3 plans (fichier $38610).
 Couleurs (places de la palette du STE) : 0 noir ; 1-7 premier plan (changent selon la bande et la
 position) ; 8-15 fixes : le fond (FOND_PLACES) et, plus tard, le heros.
 Blocs de SOUTER.BIN (table d'offsets en tete) :
-  CARTE  [colonne][rangee] octets
+  CARTE  [colonne][rangee] octets, bordee de COLS_G colonnes de roche avant, COLS_D vides apres
   TTYPES [tuile][ligne 25][groupe 2] : 0 vide, 1 melange, 2 plein, 3 fige (melange d'au plus `seuil` pixels
          transparents : compose une seule fois, en entrant dans la fenetre ; ses trous gardent ce fond-la)
   TDATA  [tuile][ligne 25][groupe 2] : masque.l (1 = fond garde), plans 0-1.l, plans 2-3.l, 0.l (16 octets ;
@@ -19,6 +19,8 @@ Blocs de SOUTER.BIN (table d'offsets en tete) :
          16 k + s a 16 k + s + 15 du fond (repete) ; place des couleurs FOND_PLACES ; PAD lignes vides
   PAL    [bande 3][16] mots STE
   HEROS  [image] : plans (52 lignes de 4 groupes, groupes 0 et 3 vides), masque (52 lignes de 4 mots)
+  APAL   [jeu 6 : V S C R D E][7] couleurs 1-7 du premier plan (STE)
+  SAUT   ecarts de y du saut (octets signes ; $32 : atterrissage)
 Usage : make_souter.py sortie [seuil | Rseuil] (-> SOUTER.BIN, SOUTER<seuil>.BIN : trous figes, SOUTERR<seuil>.BIN :
 trous remplis) | --ref CAMERA Y0 sortie.png [seuil des trous remplis] [image du heros]
 """
@@ -37,6 +39,7 @@ from tiles import tile_indices  # noqa: E402
 
 ETAT_ARBRE = "maison3"
 RANGEES, COLS = 59, 91
+COLS_G, COLS_D = 8, 12                   # colonnes de bordure de la carte (bloc CARTE) a gauche et a droite
 NTUILES = 256
 FH = 184                                 # lignes du fond (fenetre des souterrains)
 BANDEAU = 16                             # lignes 0-15 : bandeau fixe (energie) ; decor en 16-199
@@ -62,10 +65,10 @@ def place_fixe(c):
 
 
 FOND_PLACES = [0] + [place_fixe(c) for c in FOND_COUL[1:]]   # index du fichier -> place
-# Heros (beast-falcon tools-py/heros.py : 32x52, 16 couleurs) : debout, course (1-6), echelle (26-30) ; puis les
-# 7 premieres retournees (vers la gauche). Y : ligne de la fenetre du haut de l'image (comme beast-falcon S_HEROS_Y).
-HEROS_IMAGES = [0, 1, 2, 3, 4, 5, 6, 26, 27, 28, 29, 30]
-HEROS_RETOURNEES = 7
+# Heros (beast-falcon tools-py/heros.py : 32x52, 16 couleurs) : debout, course (1-6), saut (19), trois quarts (24),
+# face (25), echelle (26-30) ; puis les 10 premieres retournees (vers la gauche ; l'echelle ne l'est jamais). Y : ligne de la fenetre du haut de l'image (comme beast-falcon S_HEROS_Y).
+HEROS_IMAGES = [0, 1, 2, 3, 4, 5, 6, 19, 24, 25, 26, 27, 28, 29, 30]  # rangs : 7 saut, 8 trois quarts, 9 face,
+HEROS_RETOURNEES = 10                                                 #  10-14 echelle ; puis 0-9 retournees
 HEROS_X, HEROS_Y = 140, 101
 
 
@@ -74,6 +77,11 @@ def tuiles_arbre():
     carte = mem[0x44E00:0x44E00 + RANGEES * COLS]
     jeu = mem[0x46300:0x46300 + 300 * NTUILES]
     return mem, carte, [tile_indices(jeu, t) for t in range(NTUILES)]
+
+
+# Jeux de couleurs du premier plan de l'arbre (sub_3664a ; beast-falcon ARBRE_PALETTES : V S C R D E), dans maison3
+ARBRE_PALETTES = [0x4238A, 0x42398, 0x423A6, 0x423B4, 0x423C2, 0x423D0]
+SAUT_TABLE = 0x2DC8A                     # ecarts de y du saut (beast-falcon make_assets.py : octets signes jusqu'a $32)
 
 
 def palette_pp(mem, adr):
@@ -146,10 +154,15 @@ def construire(seuil=0, remplir=False):
                 fond += struct.pack(">4H", *mp.plans(triple[y, 16 * k + sh:16 * k + sh + 16]))
     fond += bytes(PAD * FOND_LIGNE)
     pal = palettes(mem)
-    blocs = [("CARTE", bytes(carte)), ("TTYPES", bytes(ttypes)), ("TDATA", bytes(tdata)),
+    # carte bordee : colonnes avant la colonne 0 (la fenetre peut y commencer : fosse aux piques, colonnes 2-7 ; l'original
+    # y lit d'autres donnees) en roche ($18, comme les colonnes 0-1), apres la fin vides (l'original : des zeros)
+    carte_b = bytes([0x18] * (COLS_G * RANGEES)) + bytes(carte) + bytes(COLS_D * RANGEES)
+    blocs = [("CARTE", carte_b), ("TTYPES", bytes(ttypes)), ("TDATA", bytes(tdata)),
              ("CODE", bytes(code)), ("CTAB", struct.pack(f">{len(tab)}L", *tab)),
              ("LMASK", struct.pack(f">{len(lmask)}L", *lmask)), ("CDEB", struct.pack(f">{len(deb)}L", *deb)), ("FOND", bytes(fond)),
-             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("HEROS", heros_bloc())]
+             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("HEROS", heros_bloc()),
+             ("APAL", b"".join(struct.pack(">7H", *[mp.ste(c) for c in palette_pp(mem, a)]) for a in ARBRE_PALETTES)),
+             ("SAUT", saut_table())]
     return blocs
 
 
@@ -220,6 +233,13 @@ def palettes(mem):
     pp = palette_pp(mem, PAL_ARRIVEE)
     p = [0] + pp + PLACES_FIXES
     return p * 3
+
+
+def saut_table():
+    """Table du saut, lue dans le code du jeu (etat chip.bin de beast-falcon, comme make_assets.py)."""
+    mem = open(os.path.join(mp.ETAT, "chip.bin"), "rb").read()
+    fin = mem.index(b"\x32", SAUT_TABLE)
+    return mem[SAUT_TABLE:fin + 1]
 
 
 def heros_images():
@@ -307,6 +327,8 @@ def ecrire(sortie, seuil=0, remplir=False):
             f.write(f"#define SO_{b} {k}  // {len(d)} octets\n")
         f.write(f"#define SO_NBLOCS {len(blocs)}\n#define SO_TAILLE {off}\n")
         f.write(f"#define SO_RANGEES {RANGEES}\n#define SO_COLS {COLS}\n#define SO_NTUILES {NTUILES}\n")
+        f.write(f"#define SO_COLS_G {COLS_G}  // colonnes de bordure avant la colonne 0 (bloc CARTE)\n"
+                f"#define SO_COLS_D {COLS_D}\n")
         f.write(f"#define SO_FH {FH}\n#define SO_BANDEAU {BANDEAU}\n#define SO_NG_SRC {NG_SRC}\n")
         f.write(f"#define SO_PAD {PAD}  // lignes de marge avant le fond\n")
         f.write(f"#define SO_HEROS_NB {len(HEROS_IMAGES) + HEROS_RETOURNEES}  // puis les {HEROS_RETOURNEES} premieres "
