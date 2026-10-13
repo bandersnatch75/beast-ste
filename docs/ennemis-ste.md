@@ -113,13 +113,13 @@ par le Blitter.
 - Verification : `scripts/serie.sh PROG VBL N PAS [dossier]` puis `tools-py/planche.py`.
 
 ## Non portes / provisoire
-Ecran de fin de partie (apres la mort : nouvelle partie directement),
-entree du puits.
+Entree du puits. (Ecran de fin de partie : fait, jeu complet BEAST.PRG, docs/ecrans-ste.md.)
 Arbre mort : **pas porte** (decision du proprietaire, 2026-10-13 : trop couteux). Mode Performance (50 img/s) :
 **pas pour le moment** (2 VBL deja difficiles a tenir).
 Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget deja trop juste : estimes
 ~0.3-0.4 VBL pour la lune, ~0.2 pour les dirigeables, derriere les nuages et les arbres, sans sprites ; et
-8 couleurs de plus dans le ciel, deja presque plein). A integrer a l'ecran titre.
+8 couleurs de plus dans le ciel, deja presque plein). Sur l'ecran de titre : la lune et le gros dirigeable, fixes
+(docs/ecrans-ste.md).
 
 Mesures a jour : voir docs/plaine-ste.md ("Correction des mesures", 2026-10-13) : zone 0 seule (PLAINEKZ),
 67.5 % d'images a l'heure avec son, ennemis et bandeau ; les chiffres "toute la plaine" plus haut incluent la
