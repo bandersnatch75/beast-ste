@@ -139,58 +139,63 @@ _code_fin_ligne2:
 	rts
 
 ; --------------------------------------------------------------
-; void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg,
+; void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const bord_ligne_t *lignes,
 ;                    long k8, long rangees, long rang0)
 ;   colonne (groupe w du monde) qui vient d'entrer dans la fenetre de ce ruban : groupes pleins
 ;   (arbre) et figes (fond masque + arbre, une fois pour toutes) ; dst = ruban + 8 w, carte = carte
 ;   de rendu + (w >> 1) * 7, groupe = w & 1, k8 = 8 (w - w0) : la colonne dans les sources des
-;   bandes de cfg (memes bandes que _composer_plan)
+;   bandes ; lignes[y] = (decalage dans sa bande, adresse de la source de la bande dans cfg :
+;   plaine.cpp, bord_lignes), lue seulement pour les groupes figes ; une tuile vide est sautee d'un coup
 ; --------------------------------------------------------------
 _composer_bord:
 	movem.l	d2-d7/a2-a6,-(sp)
-	move.l	ARGS(sp),a1
-	move.l	ARGS+4(sp),a2
-	move.l	ARGS+8(sp),a4
+	move.l	ARGS(sp),a1			; a1 = destination (ligne 0)
+	move.l	ARGS+4(sp),a2			; a2 = carte (colonne)
+	move.l	ARGS+8(sp),a4			; a4 = tuiles
 	move.l	ARGS+12(sp),d2
-	move.l	ARGS+16(sp),a6
-	move.l	ARGS+20(sp),d1
+	move.l	ARGS+16(sp),a6			; a6 = fond de chaque ligne (table : decalage, adresse de la source)
+	move.l	ARGS+20(sp),d1			; d1 = k8 (colonne dans les sources des bandes)
 	moveq	#4,d4				; d4 = offset des donnees du groupe, d5 = de son type
 	moveq	#2,d5
 	tst.w	d2
 	beq.s	.g0
 	moveq	#16,d4
 	moveq	#3,d5
-.g0:	lea	CF_BANDES(a6),a6
-	move.w	(a6),d7				; lignes restantes de la bande
-	move.l	4(a6),a0
-	add.l	d1,a0				; a0 = fond de la ligne, a cette colonne
-	moveq	#TUILE_H-1,d3			; lignes restantes de la rangee
-	move.l	ARGS+24(sp),d6			; rangees (arbres : 7 ; mur : 1)
+.g0:	move.l	ARGS+24(sp),d6			; rangees
 	subq.w	#1,d6
-	move.l	ARGS+28(sp),d0			; premiere rangee (heros : seulement ses lignes)
-	beq.s	.r0
+	move.l	ARGS+28(sp),d0			; premiere rangee
+	beq.s	.rang
 	add.w	d0,d0				; carte : mots
 	add.w	d0,a2
 	move.l	ARGS+28(sp),d0
-	mulu	#TUILE_H,d0
-	subq.w	#1,d0
-.saute:	bsr.s	.suivante			; lignes sautees (destination, fond, bandes)
-	dbra	d0,.saute
-.r0:
-.rang:
-	move.w	(a2)+,d0			; tuile de rendu (0 = vide)
+	mulu	#TUILE_H*RUBAN_LIGNE,d0
+	add.l	d0,a1
+	move.l	ARGS+28(sp),d0
+	mulu	#TUILE_H*8,d0
+	add.l	d0,a6
+.rang:	move.w	(a2)+,d0			; tuile de rendu (0 = vide)
 	beq.s	.rvide
 	add.w	d0,d0
 	add.w	d0,d0
 	move.l	(a4,d0.w),a5			; a5 = enregistrement de la ligne
+	moveq	#TUILE_H-1,d3
 .bl:	move.b	(a5,d5.w),d0
 	cmp.b	#8,d0
 	blo.s	.bn				; vide, melange : la boucle principale
 	bne.s	.fige
 	move.l	4(a5,d4.w),(a1)			; plein
 	move.l	8(a5,d4.w),4(a1)
-	bra.s	.bn
-.fige:	move.l	(a5,d4.w),d2			; masque
+.bn:	lea	REC(a5),a5
+	lea	RUBAN_LIGNE(a1),a1
+	addq.l	#8,a6
+	dbra	d3,.bl
+	dbra	d6,.rang
+	bra.s	.bfin
+.fige:	move.l	4(a6),a0			; fond de la ligne, a cette colonne : source de la bande
+	move.l	(a0),a0				;  + decalage de la ligne + k8
+	add.l	(a6),a0
+	add.l	d1,a0
+	move.l	(a5,d4.w),d2			; masque
 	move.l	(a0),d0
 	and.l	d2,d0
 	or.l	4(a5,d4.w),d0
@@ -199,29 +204,12 @@ _composer_bord:
 	and.l	d2,d0
 	or.l	8(a5,d4.w),d0
 	move.l	d0,4(a1)
-.bn:	lea	REC(a5),a5
-	bsr.s	.suivante
-	dbra	d3,.bl
-	moveq	#TUILE_H-1,d3
-	dbra	d6,.rang
-	bra.s	.bfin
-.rvide:	bsr.s	.suivante			; tuile vide : 25 lignes sans rien
-	dbra	d3,.rvide
-	moveq	#TUILE_H-1,d3
+	bra.s	.bn
+.rvide:	lea	TUILE_H*RUBAN_LIGNE(a1),a1	; tuile vide : 25 lignes sans rien
+	lea	TUILE_H*8(a6),a6
 	dbra	d6,.rang
 .bfin:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
-; ligne suivante : destination, fond (bande suivante a sa fin)
-.suivante:
-	lea	RUBAN_LIGNE(a1),a1
-	lea	FOND_LIGNE(a0),a0
-	subq.w	#1,d7
-	bne.s	.sret
-	addq.l	#8,a6				; bande suivante (la derniere s'arrete a la ligne 175)
-	move.w	(a6),d7
-	move.l	4(a6),a0
-	add.l	d1,a0
-.sret:	rts
 
 
 ; void boucle_etalon(long n) : n x dbra (12 cycles par tour sur le bus du ST) : mesure de la part

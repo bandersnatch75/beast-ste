@@ -501,3 +501,36 @@ du monde en plus). Palettes du premier plan de la zone 4 (4 passages de plus, `m
   comme une foret qui va jusqu'au chateau ; le mur finit de defiler juste avant le premier pilier (colonne 424).
   Piliers et ruines (`PLAINEP4`) : mur 0.32 -> 0.08 VBL (transition comprise), moyenne 2.90 -> 2.80, 47 -> 49 % a
   l'heure ; reste : arbres 0.80 (153 lignes composees pour quelques groupes de pilier), retouches, bord, liste.
+
+### Essai abandonne : mode B avec decor (2026-10-13)
+Idee : une rangee de tuiles avec peu de groupes de decor dans la fenetre (piliers, ruines, arbres isoles : leurs lignes
+etaient toutes composees pour 2 a 6 groupes de decor) en mode B (fond de la bande affiche directement), son decor
+dessine dans la copie du fond par le Blitter depuis TDATA, decale au dessin (routine `decor_passe` : masques de fin
+calcules par le processeur, 4 plans x 3 mots par ligne), efface a la prochaine image du tampon comme les objets.
+Rendu exact (F1-F8, 9 captures de marche a travers les piliers : 0 pixel different), mais pas rentable : une ligne
+de tuile coute ~300 cycles a dessiner (le Blitter relit la destination sous les masques partiels) et ~100 a effacer,
+autant que ce qu'elle fait gagner en mode A (les groupes pleins des piliers persistent dans le ruban, la recopie du
+ciel se fait par `movem`, ~36 cycles par groupe).
+
+| piliers et ruines (`PLAINEP4`) | arbres | decor | effacer | retouches | total | a l'heure |
+|---|---|---|---|---|---|---|
+| sans (reference) | 0.81 | - | 0.11 | 0.30 | **2.76** | 50 % |
+| au plus 2 groupes de decor par rangee | 0.56 | 0.24 | 0.17 | 0.25 | 2.89 | 45 % |
+| au plus 4 | 0.43 | 0.43 | 0.22 | 0.20 | 2.88 | 46 % |
+| au plus 8 | 0.27 | 0.75 | 0.32 | 0.17 | 3.09 | 44 % |
+Code retire (non commite).
+
+### Colonnes du bord plus rapides (2026-10-13)
+`composer_bord` (groupes pleins et figes des colonnes qui entrent dans la fenetre d'un ruban, sur les 175 lignes)
+suivait le fond ligne par ligne (sous-programme : pointeur, fin de bande) alors qu'il ne sert qu'aux groupes figes,
+et parcourait les tuiles vides ligne par ligne. Maintenant : table faite une fois (`bord_lignes` : decalage de la
+ligne dans sa bande, adresse de la source de la bande dans cfg), lue seulement pour un groupe fige ; tuile vide
+sautee d'un coup. (Premier essai : table des adresses refaite en C a chaque image ou une colonne entre : son cout
+mangeait le gain.) Identique (F1-F8 au rendu de reference ; PLAINEF6 et `PLAINEW1`/`PLAINEW2` : images figees
+avec les donnees du jeu, foret de gauche et piliers, comparees a la version d'avant).
+
+| | bord | moyenne | a l'heure |
+|---|---|---|---|
+| piliers et ruines (`PLAINEP4`) | 0.31 -> 0.12 | 2.76 -> 2.64 | 50 % -> 55 % |
+| foret de gauche (`PLAINEPL`) | 0.34 -> 0.23 | 3.09 -> 2.93 | 22 % -> 30 % |
+| zone 0 (`PLAINEKZ`) | 0.08 -> 0.04 | 2.39 -> 2.36 | 65.5 % -> 67.8 % |

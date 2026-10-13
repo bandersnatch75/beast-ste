@@ -165,6 +165,7 @@ static s16 mur_w0, mur_hs;						// fenetre et decalage fin du mur de l'image en 
 // assembleur (src/compo.s, src/liste.s)
 struct bande_t { s16 n; s16 libre; const u8 *src; };
 struct compo_t { u8 *dst; const u32 *lignes; const u32 *tuiles; s16 nb; s16 libre; bande_t b[12]; };
+struct bord_ligne_t { u32 decalage; const u8 *const *src; };	// composer_bord : fond d'une ligne (source de sa bande)
 extern "C"
 {
 	void composer_code(const compo_t *cfg);
@@ -176,7 +177,8 @@ extern "C"
 	struct ligne_t;
 	void retoucher_lignes(long w0, const u8 *mode, ligne_t *lg, u32 *plans, const u32 *suites, const u32 *plan_vide,
 		long n);
-	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const compo_t *cfg, long k8,
+	struct bord_ligne_t;
+	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const bord_ligne_t *lignes, long k8,
 		long rangees, long rang0);
 	struct passe_t;
 	void objet_passe(const passe_t *p);
@@ -1602,13 +1604,27 @@ static void composer(s16 b, s32 camera)
 #if BENCH_PARTIE == 1
 	composer_lignes(&cfg);
 #endif
-	// groupes pleins et figes des colonnes qui n'etaient pas dans la fenetre de ce ruban
+	// groupes pleins et figes des colonnes qui n'etaient pas dans la fenetre de ce ruban ; fond d'une ligne (figes) :
+	// source de sa bande dans cfg + son decalage dans la bande (table faite une fois : les bandes ne changent pas)
+	static bord_ligne_t bord_lignes[AP_H];
+	static bool bord_fait;
+	if (!bord_fait)
+	{
+		s16 y = 0;
+		for (s16 k = 0; k < cfg.nb; k++)
+			for (s16 i = 0; i < cfg.b[k].n && y < AP_H; i++, y++)
+			{
+				bord_lignes[y].decalage = (u32)i * 16 * NG_SRC * 8;
+				bord_lignes[y].src = &cfg.b[k].src;
+			}
+		bord_fait = true;
+	}
 	for (s16 w = w0; w < w0 + NG; w++)
 		if (w < pw0 || w >= pw0 + NG)
 		{
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, &cfg, 8 * (w - w0), RANGEES, 0);
+			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0);
 #if BENCH_PARTIE == 5
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, &cfg, 8 * (w - w0), RANGEES, 0);
+			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0);
 #endif
 		}
 	PROF(3);
