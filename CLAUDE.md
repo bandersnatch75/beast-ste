@@ -17,8 +17,9 @@ ce qui etait impossible avec le Videl du Falcon.
   `docs/ecrans-ste.md`) : ecran du materiel (STF, monochrome, < 4 Mo : message et retour au bureau), intro
   en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
   mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
-  de la difficulte), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
-  `BEASTA` (sans intro), `BEASTM` (boucle titre/partie/mort automatique), `BEASTS0`, `BEASTMJ` (memoire),
+  de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
+  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTM` (boucle titre/chargement/partie/mort
+  automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
   `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon. Tests sur vraie machine : `docs/tests-materiel.md`.
@@ -116,6 +117,9 @@ ce qui etait impossible avec le Videl du Falcon.
   (le Makefile le fait).
 
 ## Reprise de beast-falcon (lecture seule)
+- **Ecarts d'utilisation avec le Falcon** (ecrans, touches, commandes) : `docs/ecarts-falcon.md`, a completer a
+  chaque ecart nouveau ; on alignera les deux versions plus tard (certains comportements du STE sont a porter sur le
+  Falcon : Echap sur l'ecran de chargement, ecran du materiel).
 - Analyse de l'original : `~/Projets/beast-falcon/docs/analyse-chargement.md` (formats, routines,
   cartes memoire, valeurs du jeu) et les autres `docs/` (son, prototype-plaine...).
 - Donnees extraites : `~/Projets/beast-falcon/assets/extracted/` ; outils Python

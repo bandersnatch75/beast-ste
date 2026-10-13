@@ -2099,8 +2099,13 @@ int AGT_EntryPoint()
 						quitter = true;
 						break;
 					}
-					if (r == 1)
-						titre_sortir();			// la partie (musique 2 : depart_plaine)
+					if (r == 1)					// ecran de chargement, puis la partie (musique 2 : depart_plaine)
+					{
+						if (ecran_chargement("CHMARAIS.BIN"))
+							titre_sortir();
+						else
+							titre_entrer();		// (Echap)
+					}
 				}
 				else
 #endif

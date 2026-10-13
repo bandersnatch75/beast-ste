@@ -9,7 +9,9 @@
   lignes, x, y, ligne du menu ; puis 8 mots par ligne du bandeau (BANDE lignes), puis par ligne et par groupe :
   masque et 4 plans ; puis le grand arbre de l'attract mode (objet, 3 couleurs : voir arbre()) ;
 - CRANE.BIN : ecran de fin de partie (crane du Beast, comme beast-falcon crane8 : fichier $386b0, palette
-  $3765a) ramene de 21 a 16 couleurs ; 16 mots de palette du STE puis 32000 octets (basse resolution).
+  $3765a) ramene de 21 a 16 couleurs ; 16 mots de palette du STE puis 32000 octets (basse resolution) ;
+- CH<nom>.BIN : ecran de chargement (beast-falcon make_assets.py chargement, loc_2a74e de l'original) : voir
+  chargement().
 
 Usage : make_ecrans.py <dossier de sortie>
 """
@@ -93,6 +95,68 @@ def crane():
         idx = np.where(idx == noir, 0, idx)
         idx = np.where(idx == 255, noir, idx).astype(np.uint8)
     return struct.pack(">16H", *[ste(c) for c in p]) + planaire(idx)
+
+
+# --- Ecran de chargement (beast-falcon make_assets.py chargement, docs/analyse-chargement.md) : image 224 x 117 en
+# basse resolution (x 48, y 20 : centree) et texte qui defile sous elle, en haute resolution sur l'Amiga (1 plan,
+# lignes 175-190, 2 px par VBL) : sur le STE en moyenne resolution (640 px, la ligne 175 change de resolution par
+# la liste d'affichage). Texte precalcule en une bande de 16 lignes (1 bit par pixel) : a la VBL t, les 576 pixels
+# visibles (x 32 a 607) sont les bits 2t + 2 a 2t + 577 de la bande.
+# Couleurs : l'image du marais en a 20 (jusqu'a 19 sur une ligne, autour de la creature) : 4 fusions, choisies par
+# un calcul glouton (pixels x distance au carre) en gardant deux rouges pour l'oeil de la creature.
+CHARG_FUSIONS = {"marais": {0xF00: 0xA00, 0x700: 0x500, 0x321: 0x311, 0xB88: 0xA77}}
+CHARG_TEXTE_COUL = 0x754       # COLOR01 de la bande haute resolution ($28490)
+CHARG_ECRANS = {"MARAIS": "marais"}   # fichier CH<nom>.BIN -> texte (fa.CHARG_TEXTES)
+
+
+def ste12(c):
+    """couleur de l'Amiga (12 bits) -> mot de couleur du STE (bit de poids faible en tete de chaque composante)."""
+    return sum((((n & 1) << 3) | (n >> 1)) << sh for n, sh in (((c >> 8) & 15, 8), ((c >> 4) & 15, 4), (c & 15, 0)))
+
+
+def chargement(texte):
+    """-> CH<nom>.BIN (mots) : 16 couleurs de l'image, couleur du texte, octets par ligne de la bande (B), derniere VBL
+    de l'ecran ; image (117 lignes de 14 groupes : 4 plans entrelaces) ; bande du texte (16 lignes de B octets)."""
+    import planar
+    _, img, dec = next(t for t in fa.CHARG_TEXTES if t[0] == texte)
+    f = open(os.path.join(fa.EXTRACTED, "jeu", fa.CHARG_IMAGES[img]), "rb").read()
+    pal = list(struct.unpack(">32H", f[:64]))
+    idx = planar.planar_to_indices(f[64:], 224, 117, 5)
+    fus = CHARG_FUSIONS.get(img, {})
+    coul = []                                       # couleurs gardees, noir (bordures) en tete
+    for c in [0] + [pal[i] for i in sorted(set(idx.ravel().tolist()))]:
+        c = fus.get(c, c)
+        if c not in coul:
+            coul.append(c)
+    assert len(coul) <= 16, f"{img} : {len(coul)} couleurs"
+    coul += [0] * (16 - len(coul))
+    vers = np.array([coul.index(fus.get(c, c)) if fus.get(c, c) in coul else 0 for c in pal], np.uint8)
+    g = vers[idx].reshape(117, 14, 16)
+    bits = (g[..., None] >> np.arange(4)) & 1
+    image = (bits * (1 << np.arange(15, -1, -1))[None, None, :, None]).sum(2).astype(">u2").tobytes()
+    # texte (comme beast-falcon) : lettre posee a la VBL tp au bit 608 + 2 tp de la bande
+    police = open(os.path.join(fa.EXTRACTED, "jeu", "385d8.bin"), "rb").read()
+    minus = np.unpackbits(np.frombuffer(police[:640], np.uint8)).reshape(16, 320)
+    majus = np.unpackbits(np.frombuffer(police[640:], np.uint8)).reshape(16, 416)
+    lettres, t = [], 0
+    for c in f[fa.CHARG_TXT_OFFSET + dec:]:
+        if c == 0xFF:
+            break
+        if c >= 0x40:
+            gl, duree = majus[:, (c - 0x40) * 16:(c - 0x40) * 16 + 16], 8
+        else:
+            gl, duree = minus[:, c * 10:c * 10 + 10], 5
+        lettres.append((t, gl))
+        t += duree
+    fin = t + fa.CHARG_FIN_APRES
+    larg = (2 * fin + 2 + fa.CHARG_VISIBLE + 32 + 15) // 16 * 16
+    bande = np.zeros((16, larg), np.uint8)
+    for tp, gl in lettres:
+        x = fa.CHARG_POSE - fa.CHARG_VISIBLE0 + 2 * tp
+        bande[:, x:x + gl.shape[1]] |= gl
+    print(f"chargement {texte} : {len([c for c in coul if c])} couleurs, {len(lettres)} lettres, fin a la VBL {fin}")
+    return (struct.pack(">16H", *[ste12(c) for c in coul]) + struct.pack(">3H", ste12(CHARG_TEXTE_COUL), larg // 8, fin)
+            + image + np.packbits(bande, axis=1).tobytes())
 
 
 BANDE = 97                     # bandeau fixe de l ecran de titre (ciel fige, lune, logo) : lignes 0-96 (tout le ciel)
@@ -231,7 +295,10 @@ def main():
     with open(os.path.join(sortie, "titre.h"), "w") as f:
         f.write("// genere par tools-py/make_ecrans.py - ne pas modifier\n")
         f.write(f"static const s16 TITRE_BANDE = {BANDE};\t\t// bandeau fixe de l'ecran de titre (lignes)\n")
-    print("ecrans.h, titre.h, CRANE.BIN, TITREL.BIN")
+    for nom, texte in CHARG_ECRANS.items():
+        with open(os.path.join(sortie, f"CH{nom}.BIN"), "wb") as f:
+            f.write(chargement(texte))
+    print("ecrans.h, titre.h, CRANE.BIN, TITREL.BIN, CH*.BIN")
 
 
 if __name__ == "__main__":

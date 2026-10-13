@@ -12,3 +12,8 @@
 - **Lecture des fichiers a la mort** (CRANE.BIN, SONFIN.BIN/.COR, sous AGT) : sur disquette et disque dur.
 - Ecran du materiel : TOS 1.62 / 2.06 (version, annee), Mega STE, STF (message), moniteur monochrome
   (message en haute resolution), 1 / 2 Mo (message), retour au bureau dans la bonne resolution.
+- **Ecran de chargement** (`BEASTL.PRG`, ou BEAST.PRG : bouton sur l'ecran de titre) : passage en moyenne
+  resolution a la ligne 175 et retour en basse a la ligne 192 (sous Hatari, effet des la ligne precedente ; sur vrai
+  STE, a confirmer : la queue des f, g, y doit etre entiere sur la ligne 190) (ecriture de `$ff8260` par la liste, dans la bordure
+  droite, des que le compteur d'adresse video atteint la ligne) : texte net, sans ligne decalee ni parasite au bord
+  gauche, image du dessus intacte ; partie qui suit en basse resolution partout ; STE et Mega STE.
