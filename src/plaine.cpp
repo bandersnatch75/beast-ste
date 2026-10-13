@@ -2087,6 +2087,16 @@ int AGT_EntryPoint()
 #endif
 #if ECRANS
 			bool quitter = false;
+			if (niveau_demande)					// puits (provisoire : ecrans de chargement, retour devant le puits)
+			{
+				niveau_demande = 0;
+				if (!puits_provisoire())
+					titre_entrer();				// (Echap sur un ecran de chargement)
+				plans_deja = false;
+				structure_ver++;
+				vbl_prec = g_vbl;
+				continue;
+			}
 #endif
 			for (s16 t = 0; t < ticks; t++)
 			{
@@ -2154,6 +2164,13 @@ int AGT_EntryPoint()
 					frapper_heros();
 #endif
 				logique(j);
+				if (niveau_demande)			// entree prise : une derniere image (sub_327f8), puis le niveau (en
+				{							//  haut de la boucle)
+#if !ECRANS
+					niveau_demande = entree_t = heros_img = 0;	// (sans les ecrans : on reste dans la plaine)
+#endif
+					break;
+				}
 #if ECRANS
 				if (fin_partie)				// fin de la mort : ecran de fin, puis l'ecran de titre
 				{
