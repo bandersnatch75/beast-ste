@@ -497,3 +497,7 @@ du monde en plus). Palettes du premier plan de la zone 4 (4 passages de plus, `m
 - Mesure (`PLAINEK4`, cameras 10200 au chateau, son, droite + coups, **sans les ennemis de la zone 4**, pas portes) :
   89 % d'images a l'heure, moyenne 2.13 VBL (murs du chateau : groupes pleins, gratuits).
 
+- Mur absent devant le chateau (idee du proprietaire) : a partir de la base `$19a0` (`MUR_CHATEAU`, camera 13120),
+  comme une foret qui va jusqu'au chateau ; le mur finit de defiler juste avant le premier pilier (colonne 424).
+  Piliers et ruines (`PLAINEP4`) : mur 0.32 -> 0.08 VBL (transition comprise), moyenne 2.90 -> 2.80, 47 -> 49 % a
+  l'heure ; reste : arbres 0.80 (153 lignes composees pour quelques groupes de pilier), retouches, bord, liste.

@@ -16,11 +16,11 @@ Format de OBJETS.BIN (gros-boutiste), offsets en tete (mots longs) : voir objets
   masque, puis des plans de chaque zone (variantes identiques partagees) dans DATA.
 - DATA : plans [ligne][groupe 0..w+1][4 plans] ; masque [ligne][groupe 0..w+1] (1 = pixel de
   l'image). Groupes 0 et w + 1 vides (lus par le Blitter quand il decale l'image).
-- ENB : systemes B et A de la plaine, format enb8.bin de beast-falcon (make_assets.py enb_bin),
+- ENB : systemes B (zones 0 et 4) et A de la plaine, format enb8.bin de beast-falcon (make_assets.py enb_bin),
   sans les images : dans les en-tetes d'images (largeur, hauteur, taille, decalage), le decalage
   est le rang de l'image dans IMG.
-- CREA : creatures, format creatures8.bin de beast-falcon (make_assets.py creatures), zone 0 et
-  monstre de la statue ; decalages d'images remplaces par les rangs dans IMG (pas d'images).
+- CREA : creatures, format creatures8.bin de beast-falcon (make_assets.py creatures), zones 0 et 4,
+  monstre de la statue, "LIGHT!" ; decalages d'images remplaces par les rangs dans IMG (pas d'images).
 - SAUT, MORT, CHUTE : tables du saut, de la mort et de la chute des debris (comme beast-falcon).
 - PALS : couleurs 9-15 (premier plan) de l'eclair (obstacle touche), puis de l'explosion.
 - PP : palettes du premier plan selon la position : mots nombre de palettes, de passages, rang de
@@ -257,6 +257,19 @@ def hud(imgs, cst):
     for k in range(1, ma.HUD_COEUR_IMAGES):
         a2 = ma.HUD_COEUR + k * 0x88
         image_b(bits(a2, 15) | (bits(a2 + 0x44, 15) << 2))
+    # icone de la torche (zone 4, $3c328 recopiee dans les sprites 6-7 de l'affichage : lignes 1-14, x 280,
+    # couleurs 16-31 du haut de l'ecran), dans les couleurs du bandeau
+    z4 = open(os.path.join(ETAT, f"{ma.ZONE4_ETAT}.bin"), "rb").read()
+    w_ = np.frombuffer(z4[ma.HUD_TORCHE:ma.HUD_TORCHE + 112], ">u2").reshape(2, 14, 2).astype(int)
+    b_ = (w_[..., None] >> np.arange(15, -1, -1)) & 1
+    ind = (b_[0, :, 0] | (b_[0, :, 1] << 1)) | ((b_[1, :, 0] | (b_[1, :, 1] << 1)) << 2)
+    mots = np.zeros(ind.shape, np.int32)
+    for y in range(ind.shape[0]):
+        for x in range(16):
+            if ind[y, x]:
+                mots[y, x] = pal5[1 + y][16 + ind[y, x]]
+    cst["OB_BTORCHE"] = imgs.ajouter_couleurs(mots, ind > 0, places_b)
+    cst["HUD_TORCHE_X"], cst["HUD_TORCHE_Y"] = ma.HUD_TORCHE_X, 1
     cst["BANDEAU_PAL"] = "{ " + ", ".join(f"0x{mp.ste(c):03x}" for c in BANDEAU_PAL[1:]) + " }"
     cst["BANDEAU_DEGRADE"] = "{ " + ", ".join(f"0x{mp.ste(c):03x}" for c in BANDEAU_DEGRADE) + " }"
     cst["BANDEAU_FOND"] = BANDEAU_FOND
@@ -296,9 +309,11 @@ def ennemis(imgs, cst):
     ma.eb_images_bin = images_ste
     try:
         etat7 = open(os.path.join(ETAT, "etat7.bin"), "rb").read()
-        # zone 0 seulement (la zone 4, fin de la plaine, n'est pas portee)
+        z4 = open(os.path.join(ETAT, f"{ma.ZONE4_ETAT}.bin"), "rb").read()
+        # zone 0, puis zone 4 (fin de la plaine : $3916e, 6 groupes ; pas de systeme A)
         groupes = ma.eb_groupes(etat7, ma.ENNEMIS_B_TABLE, ma.ENNEMIS_B_NB)
-        enb, ecst = ma.enb_bin([(0, [groupes[g] for g in ma.ENNEMIS_B_PORTES])], {0: etat7},
+        groupes4 = ma.eb_groupes(z4, ma.ENNEMIS_B_Z4, ma.ENNEMIS_B_Z4_NB)
+        enb, ecst = ma.enb_bin([(0, [groupes[g] for g in ma.ENNEMIS_B_PORTES]), (4, groupes4)], {0: etat7, 4: z4},
                                ma.ENNEMIS_A_TABLE, ma.ENNEMIS_A_NB, (0, ma.GOBELIN_SCRIPT))
     finally:
         ma.eb_images_bin = garde
@@ -317,44 +332,115 @@ def sprite2(m, adr, hh):
     return (bits[:, 0] | (bits[:, 1] << 1)).astype(np.uint8)
 
 
+def lignes_creature(m, f, maxt=4000, debut=0):
+    """Comme make_assets.simuler_creature : {adresse de l'etape : (ligne min, ligne max)} des lignes de
+    l'ecran couvertes (y VSTART - 44, hauteur de l'etape) jusqu'a la fin du parcours."""
+    x, xlim = struct.unpack(">hh", f[4:8])
+    table, y, yfin = struct.unpack(">L", f[8:12])[0], f[0x22], f[0x26]
+    e_ = lambda i: m[table + 14 * i:table + 14 * (i + 1)]  # noqa: E731
+    idx, cnt, dur, vues = debut, {}, e_(debut)[8], {}
+    for _ in range(maxt):
+        if dur == 0:
+            e = e_(idx)
+            ret, saut = struct.unpack(">h", e[10:12])[0], False
+            if ret:
+                k = e[13]
+                cnt[k] = cnt.get(k, 0) or e[12]
+                cnt[k] -= 1
+                if cnt[k]:
+                    idx, saut = idx - ret // 14, True
+            if not saut:
+                idx = 0 if e[9] else idx + 1
+            e = e_(idx)
+            dur, y = e[8], (y + struct.unpack("b", e[4:5])[0]) & 255
+        dur -= 1
+        e = e_(idx)
+        a = table + 14 * idx
+        y0, y1 = y - M_VSTART, y - M_VSTART + e[7]
+        p_ = vues.get(a, (y0, y1))
+        vues[a] = (min(p_[0], y0), max(p_[1], y1))
+        x += struct.unpack("b", e[5:6])[0]
+        if -1 <= x - xlim <= 2 or y == yfin:
+            break
+        y = (y + struct.unpack("b", e[6:7])[0]) & 255
+    return vues
+
+
+M_VSTART = 44           # y VSTART de l'original -> ligne de l'ecran
+LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
+
+
 def creatures(imgs, cst):
-    """Comme make_assets.creatures (plaine, zone 0 et monstre de la statue), images en IMG."""
-    m = open(os.path.join(ETAT, "statue.bin"), "rb").read()
-    liste = [ma.CREATURES_TABLE + 0x28 * i for i in range(ma.CREATURES_NB)] + [ma.MONSTRE_FICHE]
-    fiches = [m[a:a + 0x28] for a in liste]
+    """Comme make_assets.creatures (plaine : zones 0 et 4, monstre de la statue, "LIGHT!"), images en IMG.
+    Fiches : zone 0 (CREATURES_NB), zone 4 (CREATURES_Z4_NB), puis CR_STATUE et CR_LIGHT (lancees par le jeu) ;
+    mot zone de chaque fiche (+16) et de chaque base d'arret (+4) : les deux zones chargent des donnees
+    differentes aux memes adresses (cles (zone, adresse))."""
+    mems = {0: open(os.path.join(ETAT, "statue.bin"), "rb").read(),
+            4: open(os.path.join(ETAT, f"{ma.ZONE4_ETAT}.bin"), "rb").read()}
+    table_zones = ([(0, ma.CREATURES_TABLE + 0x28 * i) for i in range(ma.CREATURES_NB)]
+                   + [(4, ma.CREATURES_Z4 + 0x28 * i) for i in range(ma.CREATURES_Z4_NB)])
+    liste = table_zones + [(0, ma.MONSTRE_FICHE), (4, ma.LIGHT_FICHE)]
+    fiches = [(z, mems[z][a:a + 0x28]) for z, a in liste]
     tables, images = {}, []
-    for k_f, f in enumerate(fiches):
+    lignes = {}  # (zone, adresse de l'etape) -> (ligne min, ligne max) : zones de palette des images
+    def noter(z, vues, frappe):
+        for a, (y0, y1) in vues.items():
+            if frappe:  # projetee, elle tombe jusqu'au bas de l'ecran
+                y1 = AP_H
+            p_ = lignes.get((z, a), (y0, y1))
+            lignes[(z, a)] = (min(p_[0], y0), max(p_[1], y1))
+    for k_f, (z, f) in enumerate(fiches):
+        m = mems[z]
         assert f[0x24] in (0, 1, 0xFF) and f[0x25] == 1
         table, n = ma.simuler_creature(m, f)
+        noter(z, lignes_creature(m, f), f[0x27])
         e0 = m[table:table + 14]
-        if k_f < ma.CREATURES_NB and e0[9] and e0[8] == 1:  # attend l'evenement de la base $63a
+        if z == 0 and k_f < len(table_zones) and e0[9] and e0[8] == 1:  # attend l'evenement de la base $63a
             n = max(n, ma.simuler_creature(m, f, debut=1)[1])
+            noter(z, lignes_creature(m, f, debut=1), f[0x27])
         coul = struct.unpack(">6H", f[0xE:0x1A])
-        n = max(n, tables.get(table, (0,))[0])
-        assert tables.get(table, (n, coul, f[0x24]))[1:] == (coul, f[0x24]), "table partagee"
-        tables[table] = (n, coul, f[0x24])
-    d_tab, off_tab = bytearray(), {}
-    for table, (n, coul, att) in tables.items():
-        off_tab[table] = len(d_tab)
+        cle = (z, table)
+        n = max(n, tables.get(cle, (0,))[0])
+        assert tables.get(cle, (n, coul, f[0x24]))[1:] == (coul, f[0x24]), "table partagee"
+        tables[cle] = (n, coul, f[0x24])
+    d_tab, off_tab, zones_img = bytearray(), {}, {}
+    for (z, table), (n, coul, att) in tables.items():
+        off_tab[(z, table)] = len(d_tab)
         for i in range(n):
-            e = m[table + 14 * i:table + 14 * (i + 1)]
+            e = mems[z][table + 14 * i:table + 14 * (i + 1)]
             img, dy, dx, dyt, hh, dur, boucle, ret, cn, c = struct.unpack(">LbbbBBBhBB", e)
-            cle = (img, hh, coul, att)
+            assert ret % 14 == 0 and 0 < hh < 200, (z, hex(table), i)
+            cle = (z, img, hh, coul, att)
             if cle not in images:
                 images.append(cle)
+            y0, y1 = lignes.get((z, table + 14 * i), (0, AP_H))  # (etape jamais atteinte : partout)
+            zi = images.index(cle)
+            zl = zones_img.get(zi, (y0, y1))
+            zones_img[zi] = (min(zl[0], y0), max(zl[1], y1))
             d_tab += struct.pack(">hhhhhhhhhh", images.index(cle), dy, dx, dyt, hh,
                                  dur, 1 if boucle else 0, ret // 14, cn, c)
     d_fiches = bytearray()
-    for f in fiches:
+    for z, f in fiches:
         base, sz, x, xlim = struct.unpack(">HHhh", f[:8])
         derriere = ((1 if struct.unpack(">H", f[0x1E:0x20])[0] == 0x23 else 0)
                     | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0))
-        d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[struct.unpack(">L", f[8:12])[0]],
-                                sz, f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], 0, derriere)
-    arrets = b"".join(m[ma.CREATURES_ARRETS + 4 * i:ma.CREATURES_ARRETS + 4 * i + 4] + struct.pack(">H", 0)
-                      for i in range(ma.CREATURES_NB_ARRETS))
+        d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[(z, struct.unpack(">L", f[8:12])[0])],
+                                sz, f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], z, derriere)
+    les_arrets = ((0, ma.CREATURES_ARRETS, ma.CREATURES_NB_ARRETS),
+                  (4, ma.CREATURES_Z4_ARRETS, ma.CREATURES_Z4_NB_ARRETS))
+    arrets = b"".join(mems[z][a + 4 * i:a + 4 * i + 4] + struct.pack(">H", z)  # base, sous-zone, zone
+                      for z, a, n in les_arrets for i in range(n))
     rangs = []
-    for adr, hh, coul, att in images:
+    coul_light = struct.unpack(">6H", mems[4][ma.LIGHT_FICHE + 0xE:ma.LIGHT_FICHE + 0x1A])
+    cst["LIGHT_PLACE"], cst["LIGHT_ROUGE"] = mp.PLACES["welcome"], f"0x{mp.ste(mp.WELCOME_ROUGE):03x}"
+    for k_i, (z, adr, hh, coul, att) in enumerate(images):
+        m = mems[z]
+        y0, y1 = zones_img[k_i]
+        y0, y1 = y0 - LIGNES_MARGE, y1 + LIGNES_MARGE
+        zs = [k for k, (a, b, _) in enumerate(imgs.zones) if a < y1 and y0 < b] or [0]
+        z_premiere = zs[0]
+        if os.environ.get("TOUTES_ZONES"):  # verification : toutes les variantes (avant le 2026-10-13)
+            zs = None
         c29 = list(coul[:3])
         c25 = [c or ma.HEROS_PAL[9 + k] for k, c in enumerate(coul[3:])]
         if att == 1:  # attaches : 16 couleurs (heros ; 25-27 et 29-31 de la fiche)
@@ -364,14 +450,22 @@ def creatures(imgs, cst):
         else:  # 2 sprites cote a cote : couleurs 29-31
             ind = np.hstack([sprite2(m, adr, hh), sprite2(m, adr + 4 * hh + 8, hh)])
             pal = [0] + c29
-        rangs.append(imgs.ajouter_pal(ind, pal))
+        if coul == coul_light:
+            # "LIGHT!" (rouges sombres 800/600/400 ; lignes 82-92) : en rouge et noir comme WELCOME et le "IN" de
+            # la porte (choix du proprietaire) : la place de WELCOME prend ce rouge jusqu'a la ligne 96 devant le
+            # chateau (plaine.cpp, LIGHT_CAMERA : le mur du chateau y cache les nuages)
+            places = {0: 0, mp.PLACES["welcome"]: mp.WELCOME_ROUGE}
+            rangs.append(imgs.ajouter_couleurs(np.array(pal, np.int32)[ind], ind > 0, places))
+            continue
+        rangs.append(imgs.ajouter_pal(ind, pal, zs))
     offs = b"".join(struct.pack(">L", r) for r in rangs)
     o_arr = ma.CR_ENTETE + len(d_fiches)
     o_tab = o_arr + len(arrets)
     o_offs = o_tab + len(d_tab)
     o_img = o_offs + len(offs)
-    tete = struct.pack(">LLLLHH", o_tab, o_offs, o_img, o_arr, ma.CREATURES_NB, len(arrets) // 6)
-    cst["CR_STATUE"] = ma.CREATURES_NB
+    tete = struct.pack(">LLLLHH", o_tab, o_offs, o_img, o_arr, len(table_zones), len(arrets) // 6)
+    cst["CR_STATUE"] = len(table_zones)
+    cst["CR_LIGHT"] = len(table_zones) + 1
     cst["CR_DEPART"] = ma.CREATURES_DEPART
     cst["CR_ENTETE"] = ma.CR_ENTETE
     return tete + bytes(d_fiches) + arrets + bytes(d_tab) + offs

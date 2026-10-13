@@ -54,6 +54,8 @@ static const s8 *fosse_table;
 static s16 cri_mort, welcome, eclair, coeur_cpt = 1, coeur_img;
 static s16 coup_k, coup_zone;
 static s16 fin_partie;
+static s16 zone;								// 0 ou 4 (fin de la plaine, chateau : zones_logique)
+static s16 lumiere;								// torche prise ($382db : zone 4)
 static u16 alea = 1;
 
 static const s16 ENERGIE_MAX = 20, ENERGIE_MORT = 8, ANIM_TICKS = 5, MORT_TICKS = 5, INVULN_TICKS = 80;
@@ -133,8 +135,14 @@ static void ennemis_logique()
 		vivant |= enb[i].actif != 0;
 	if (!vivant)								// aucun objet : un groupe a faire apparaitre ?
 	{
-		const u8 *g = ob_enb + ENB_ENTETE;
-		for (s16 n = lw(ob_enb); n > 0; n--)
+		const u8 *g = ob_enb + ENB_ENTETE;		// table de la zone ($29544)
+		s16 n = lw(ob_enb);
+		if (zone == 4)
+		{
+			g = ob_enb + ll(ob_enb + 24);
+			n = lw(ob_enb + 28);
+		}
+		for (; n > 0; n--)
 		{
 			u16 b = lw(g), nb = lw(g + 2);
 			g += 4;
@@ -322,7 +330,7 @@ static void obstacles_logique()
 			a.etat = 0;
 		actifs |= a.etat != 0;
 	}
-	if (actifs)
+	if (actifs || zone)							// (zone 4 : pas de systeme A, sub_2bee6)
 		return;
 	const u8 *g = enb_a();
 	for (s16 n = lw(ob_enb + 6); n > 0; n--)
@@ -359,7 +367,6 @@ static void obstacles_logique()
 // tuiles sont choisies par colonne, make_plaine.py) ; au passage de ZONE0_RETOUR en zone 4 : retour en zone 0 (loc_314b4).
 static const s16 ZONE4_DEBUT = 0x13de, ZONE0_RETOUR = 0x13a6;
 static const s16 ZONE4_FIN = 0x1c86;			// zone 4 : plus de pas a droite ($2f602 : le heros contre la tour)
-static s16 zone;								// 0 ou 4
 static s16 musique = -1;						// morceau a lancer (pris par la boucle de plaine.cpp) ; -1 : rien
 
 static void zones_logique()
@@ -419,6 +426,18 @@ static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore vi
 	m_img = sw(m_table);
 	m_h = sw(m_table + 8);
 	m_cpt = sw(m_table + 10);
+}
+
+// objet pris (attache 1 : $35714, puis loc_3165e selon le x de depart de la fiche) : dans la plaine, la torche de la
+// zone 4 (x $1c50, $31772) : lumiere, son $300, "LIGHT!" (fiche $3fe90), icone dans le bandeau
+static void monstre_pris()
+{
+	m_actif = 0;
+	if (sw(m_fiche + 2) != 0x1c50)
+		return;
+	lumiere = 1;
+	bruit(0x300);
+	monstre_apparait(cr_fiches() + CF_TAILLE * CR_LIGHT);
 }
 
 static void monstre_logique()					// loc_35412
@@ -508,7 +527,7 @@ static void monstre_logique()					// loc_35412
 	if (lw(m_fiche + 18) & 1)					// derriere le premier plan (souterrains)
 		return;
 	if (att == 1)
-		m_actif = 0;							// objet pris (pas dans la plaine)
+		monstre_pris();
 	else
 		frapper_heros();
 }
@@ -518,7 +537,7 @@ static void creatures_logique()					// sub_29c68
 	s16 base = base_monde();
 	const u8 *f = cr_fiches();
 	for (s16 i = 0; i < lw(ob_crea + 16); i++, f += CF_TAILLE)
-		if (sw(f) == base && !lw(f + 8))
+		if (sw(f) == base && !lw(f + 8) && lw(f + 16) == zone)
 		{
 			monstre_apparait(f);
 			monstre_logique();
@@ -526,7 +545,7 @@ static void creatures_logique()					// sub_29c68
 		}
 	const u8 *a = ob_crea + ll(ob_crea + 12);		// bases d'arret
 	for (s16 i = 0; i < lw(ob_crea + 18); i++, a += 6)
-		if (sw(a) == base && !lw(a + 2) && m_actif)
+		if (sw(a) == base && !lw(a + 2) && lw(a + 4) == zone && m_actif)
 		{
 			if (m_fiche[13] || m_fiche[12])
 				m_actif = 0;
@@ -1111,6 +1130,7 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	coeur_img = 0;
 	pp_depart();
 	zone = base_monde() >= ZONE4_DEBUT ? 4 : 0;	// (variantes de test placees en zone 4)
+	lumiere = 0;
 	musique = zone ? 3 : 2;
 }
 

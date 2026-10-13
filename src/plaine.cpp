@@ -599,6 +599,10 @@ static void espacer_entrees()
 // le grand arbre du depart cachait le mur.) Ecran entierement dans un trou : lignes 179-199 en herbe directe (mode B).
 static bool mur_foret = MUR_FORET, mur_visible = true, mur_bascule;
 static const s16 MUR_DENSITE = 1500, MUR_CLAIRIERE = 46;
+// devant le chateau (zone 4, idee du proprietaire : piliers et ruines couvrent toutes les lignes, ~0.3 VBL de mur en
+// moins) : plus de mur a partir de cette base, comme une foret qui va jusqu'au chateau ; le premier pilier (colonne
+// 424) entre a la camera ~13245, le mur a fini de defiler (~46 pas) juste avant
+static const s16 MUR_CHATEAU = 0x19a0;
 static const int MUR_TROUS_MAX = 32;
 static s16 mur_trous[MUR_TROUS_MAX][2], nb_mur_trous;	// [G1, G2[ en groupes du monde du mur
 static s16 plan_mur_w0 = -1000;
@@ -734,7 +738,7 @@ static void preparer_trous_mur()
 					densite += arbre_groupe[w];
 				wd = w0;
 			}
-			f = densite > MUR_DENSITE;
+			f = densite > MUR_DENSITE || b >= MUR_CHATEAU;
 		}
 		if (f && bs < 0)
 			bs = b;
@@ -934,16 +938,24 @@ static void fin_entree(code_t &c, etat_liste &e)
 static const s16 FLASH_LIGNE = 97, FLASH_PLACE = 8;
 static u16 *flash_imm[NB_TAMPONS];
 
+// "LIGHT!" (torche de la zone 4, lignes 82-92) en rouge et noir comme WELCOME : la place de WELCOME (LIGHT_PLACE),
+// remise au gris des nuages a la ligne LIGHT_LIGNE, garde son rouge jusqu'a la ligne 96 a partir de la camera
+// LIGHT_CAMERA (le mur du chateau couvre alors toute la largeur des lignes 76-96 : pas de nuages visibles)
+static const s16 LIGHT_LIGNE = 80;
+static const s32 LIGHT_CAMERA = 14046;
+static u16 *light_imm[NB_TAMPONS];
+
 // bandeau : les places 9-15 y servent au degrade des chiffres ; a la ligne BANDEAU, la liste ecrit les couleurs des
 // arbres, qui changent (position, eclair, explosion) : immediats de ces ecritures par tampon, reecrits a chaque image
 static u16 *arbres_imm[NB_TAMPONS][7];
 
-static void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0)
+// flash : immediat de la place `place` (flash du heros, LIGHT!)
+static void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0, s16 place = FLASH_PLACE)
 {
 	for (s16 i = a; i <= z; )
 	{
-		if (flash && (i == FLASH_PLACE || (i + 1 == FLASH_PLACE && i < z)))
-			*flash = c.p + (i == FLASH_PLACE ? 1 : 2);	// (move.w #v,adr / move.l #(v1:v2),adr)
+		if (flash && (i == place || (i + 1 == place && i < z)))
+			*flash = c.p + (i == place ? 1 : 2);	// (move.w #v,adr / move.l #(v1:v2),adr)
 		if (arbres)
 		{
 			if (i >= 9)
@@ -1041,6 +1053,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	}
 	liste_ver[b] = structure_ver;
 	flash_imm[b] = 0;
+	light_imm[b] = 0;
 	for (s16 k = 0; k < 7; k++)
 		arbres_imm[b][k] = 0;
 #if LISTE_DUMP
@@ -1083,7 +1096,8 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			c.octet(r.lw, 0x820F);
 		}
 		if (z >= 0)
-			couleurs(c, p, a, z, y == FLASH_LIGNE ? &flash_imm[b] : 0, BANDEAU && y == BANDEAU ? arbres_imm[b] : 0);
+			couleurs(c, p, a, z, y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : 0,
+					 BANDEAU && y == BANDEAU ? arbres_imm[b] : 0, y == LIGHT_LIGNE ? LIGHT_PLACE : FLASH_PLACE);
 		fin_entree(c, e);
 		rt++;
 		n++;
@@ -1373,21 +1387,26 @@ static void remplir_bandeau(u8 *d, s16 n)
 			*m++ = (BANDEAU_FOND >> p) & 1 ? 0xffff : 0;
 }
 
-// bandeau du tampon b : compteur redessine seulement s'il a change depuis la derniere image de ce tampon (zone du
-// compteur remise au noir : groupes 1-4, lignes 0-15)
-static void dessiner_bandeau(s16 b, s16 coeur, s16 dz, s16 u)
+// bandeau du tampon b : compteur et icone de la torche redessines seulement s'ils ont change depuis la derniere image
+// de ce tampon (zones remises a la couleur du fond : groupes 1-4 et 17-18, lignes 0-15)
+static void dessiner_bandeau(s16 b, s16 coeur, s16 dz, s16 u, bool torche)
 {
 	static s16 sig[NB_TAMPONS] = { -1, -1, -1 };
-	s16 g = (s16)((coeur << 8) | (dz << 4) | u);
+	s16 g = (s16)((torche ? 0x1000 : 0) | (coeur << 8) | (dz << 4) | u);
 	if (sig[b] == g)
 		return;
 	sig[b] = g;
 	u8 *t = bandeau[b];
 	for (s16 y = 0; y < 16; y++)
+	{
 		remplir_bandeau(t + BANDEAU_LIGNE * y + 8, 4);
+		remplir_bandeau(t + BANDEAU_LIGNE * y + 8 * (HUD_TORCHE_X >> 4), 2);
+	}
 	objet_fixe(t, BANDEAU_LIGNE, OB_BCOEUR + coeur, HUD_COEUR_X, 0);
 	objet_fixe(t, BANDEAU_LIGNE, OB_BCHIFFRES + dz, HUD_DIZ_X, HUD_CHIFFRES_Y);
 	objet_fixe(t, BANDEAU_LIGNE, OB_BCHIFFRES + u, HUD_UNI_X, HUD_CHIFFRES_Y);
+	if (torche)
+		objet_fixe(t, BANDEAU_LIGNE, OB_BTORCHE, HUD_TORCHE_X, HUD_TORCHE_Y);
 }
 
 static inline s16 img_enb(s16 i) { return (s16)ll(enb_entete(i) + 8); }	// image du systeme B / A -> rang dans IMG
@@ -1461,7 +1480,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	u16 u;
 	u16 dz = divu16((u32)e, 10, &u);
 #if BANDEAU
-	dessiner_bandeau(b, COMPTEUR_ANIME ? coeur_img : COMPTEUR_IMAGE, dz, u);
+	dessiner_bandeau(b, COMPTEUR_ANIME ? coeur_img : COMPTEUR_IMAGE, dz, u, lumiere);
 #else
 	objet(OB_COEUR + coeur_img, HUD_COEUR_X, 0);
 	objet(OB_CHIFFRES + dz, HUD_DIZ_X, HUD_CHIFFRES_Y);
@@ -1673,6 +1692,8 @@ static void composer(s16 b, s32 camera)
 	preparer_liste(b, w0, camera, p0);
 	if (flash_imm[b])
 		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
+	if (light_imm[b])
+		*light_imm[b] = camera >= LIGHT_CAMERA ? LIGHT_ROUGE : pal[LIGHT_LIGNE * 16 + LIGHT_PLACE];
 #if BANDEAU
 	{
 		const u16 *pa = palette_arbres();
@@ -1965,6 +1986,9 @@ int AGT_EntryPoint()
 				j = J_DROITE | (ticks_jeu % FEU_PERIODE < FEU_DUREE ? J_FEU : 0);	// combat : droite et coups de poing
 #elif AUTOTEST == 4
 				j = J_GAUCHE;				// gauche en permanence (fosse de l'extremite gauche)
+#elif AUTOTEST == 6
+				// droite jusqu'a la camera AUTOTEST_CIBLE, puis saut sur place toutes les 2 s (torche de la zone 4)
+				j = cam < AUTOTEST_CIBLE ? J_DROITE : ticks_jeu % 100 < 2 ? J_HAUT : 0;
 #elif AUTOTEST == 5
 				{							// actions : accroupi + poing accroupi, saut + coup de pied, saut en avant
 					u16 t = (u16)(ticks_jeu % 300);

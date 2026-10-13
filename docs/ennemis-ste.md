@@ -113,7 +113,7 @@ par le Blitter.
 - Verification : `scripts/serie.sh PROG VBL N PAS [dossier]` puis `tools-py/planche.py`.
 
 ## Non portes / provisoire
-Ennemis et creatures de la zone 4 (decor, palettes, musique et fin du chemin portes : docs/plaine-ste.md), ecran de fin de partie (apres la mort : nouvelle partie directement),
+Ecran de fin de partie (apres la mort : nouvelle partie directement),
 arbre mort, entree du puits.
 Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget deja trop juste : estimes
 ~0.3-0.4 VBL pour la lune, ~0.2 pour les dirigeables, derriere les nuages et les arbres, sans sprites ; et
@@ -122,3 +122,23 @@ Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget dej
 Mesures a jour : voir docs/plaine-ste.md ("Correction des mesures", 2026-10-13) : zone 0 seule (PLAINEKZ),
 67.5 % d'images a l'heure avec son, ennemis et bandeau ; les chiffres "toute la plaine" plus haut incluent la
 zone 4 (tuiles pas portees) et l'au-dela du niveau.
+
+## Zone 4 (2026-10-13)
+- Systeme B : les 6 groupes de la zone 4 (etat z4_1, `$3916e` : griffes geantes, dragon et sa bombe, insectes...),
+  table choisie selon `zone` (`ennemis_logique`) ; pas de systeme A en zone 4 (sub_2bee6).
+- Creatures : les 17 fiches de la zone 4 (serpent, gobelins verts, panneau "IN" de la porte, torche) et "LIGHT!" ;
+  mot zone des fiches et des bases d'arret (`creatures_logique`). Torche prise (`monstre_pris`, x `$1c50`) :
+  `lumiere`, son `$300`, "LIGHT!", icone dans le bandeau (`OB_BTORCHE`, x 280, couleurs du bandeau).
+- "LIGHT!" (800/600/400, lignes 82-92) : en rouge et noir comme WELCOME et le "IN" de la porte (choix du
+  proprietaire ; sinon violet 323 illisible sur le mur) : a partir de la camera 14046 (`LIGHT_CAMERA` : le mur du
+  chateau couvre toute la largeur des lignes 76-96, pas de nuages visibles), la place de WELCOME garde son rouge
+  a00 jusqu'a la ligne 96 (immediat de l'entree de la ligne 80 reecrit a chaque image, comme le flash du heros).
+- Memoire : creatures en couleurs seulement dans les zones de palette ou elles passent (lignes simulees,
+  `lignes_creature`, marge 4 ; projetees : jusqu'au sol) : OBJETS.BIN 944 -> 827 Ko (avant la zone 4 : 712 Ko).
+  Verifie : combats de la zone 0 (PLAINEK, KC, KS) avec et sans cette reduction (`TOUTES_ZONES=1 make_objets.py`) :
+  memes couleurs (les seuls ecarts : etat du jeu a un VBL donne, le chargement n'ayant pas la meme duree).
+  Memoire libre du jeu : 171 Ko (`PLAINEMJ`). Variantes avec PLAINE.BIN (rendu exact) : ne tiennent plus en 4 Mo,
+  `MEMSIZE=8` (outils de verification seulement).
+- Variantes : `PLAINEK5` (combat de la zone 4 depuis 10200, invincible), `PLAINEKT` (torche : `AUTOTEST=6`, droite
+  jusqu'a `AUTOTEST_CIBLE` puis sauts).
+
