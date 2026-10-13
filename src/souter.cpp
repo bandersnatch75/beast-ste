@@ -97,6 +97,30 @@ static const int NB_TAMPONS = 3;
 static u8 *ruban[NB_TAMPONS];
 static s16 prec_w[NB_TAMPONS] = { -1000, -1000, -1000 }, prec_y[NB_TAMPONS] = { -1000, -1000, -1000 };
 static u8 *bandeau;
+static u8 *fondb[NB_TAMPONS];					// mode B : fond (version 0) de chaque tampon, le heros y est dessine
+static const u8 *heros_dat;						// [image] plans (52 lignes de 4 groupes), masque (52 lignes de 4 mots)
+static const int HEROS_IMG = SO_HEROS_H * 32 + SO_HEROS_H * 8;
+
+// heros (Blitter, src/objets.s) : passes dessinees dans ce tampon, a effacer avant de le recomposer
+struct passe_t
+{
+	u8 *dst;									// premier mot dessine, premiere ligne
+	s16 dpas, n;
+	const u8 *src;								// plans : groupe du mot lu d'avance (FXSR), premiere ligne
+	s16 spas, mots;
+	const u8 *msk;								// masque : idem
+	s16 mpas, skew;
+	u16 *tampon;								// masque decale
+	s16 coul;									// flash : couleur (sinon -1)
+	s16 debut;									// 1 : le premier mot dessine est le mot 0 de l'objet
+};
+struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis le fond)
+static const int TRACES = 8, SAUVE_TAILLE = 3 * 8 * SO_HEROS_H + 64;
+static trace_t traces[NB_TAMPONS][TRACES];
+static s16 nb_traces[NB_TAMPONS];
+static u8 sauve[NB_TAMPONS][SAUVE_TAILLE];
+static u16 masque_tampon[3 * SO_HEROS_H];
+static s16 heros_img;							// image du heros (rang dans SO_HEROS)
 
 static shifter_ste shift;
 
@@ -131,11 +155,13 @@ extern "C"
 	extern const u16 *liste_pal0;
 	extern u8 * volatile liste_armee;
 	void boucle_etalon(long n);
+	void objet_passe(const passe_t *p);
+	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
 	void prof_demarrer();
 	u32 prof_temps();
 }
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
-static u32 prof[8];
+static u32 prof[9];
 #if TOUR
 static u32 tour_t[TOUR_N];
 static s16 tour_nb[TOUR_N];
@@ -164,6 +190,7 @@ static bool charger(const char *nom)
 	tdata = (const u32 *)(dat + offs[SO_TDATA]);
 	fond = dat + offs[SO_FOND];
 	pal = (const u16 *)(dat + offs[SO_PAL]);
+	heros_dat = dat + offs[SO_HEROS];
 	ctab = (u32 *)(dat + offs[SO_CTAB]);
 	u32 code = (u32)(dat + offs[SO_CODE]);
 	for (s16 i = 0; i < 3 * SO_NTUILES * 25; i++)
@@ -236,15 +263,98 @@ static void pleins(s16 b, s16 w0, s16 y0)
 		pleins_rect(b, pw + NG, w0 + NG, ca, cz);
 }
 
+// Lignes en mode B de l'image en cours (declarees ici : le heros en a besoin)
+static const int B_MAX = 16, B_MIN = 8;		// (un segment B coute ~9000 cycles par image : 2 entrees, 2 segments A)
+static s16 nb_b, b_s[B_MAX], b_e[B_MAX];
+static s16 fen_q;								// camera / 2 (fond)
+
+static void heros_effacer(s16 b)
+{
+	s32 vers_fond = (s32)(fond - fondb[b]);
+	for (s16 i = nb_traces[b] - 1; i >= 0; i--)
+	{
+		const trace_t &t = traces[b][i];
+		if (t.sauve)
+			copie_rect(t.sauve, 4 * t.nlongs, t.dst, t.pas, t.nlongs, t.n);
+		else
+			copie_rect(t.dst + vers_fond, t.pas, t.dst, t.pas, t.nlongs, t.n);
+	}
+	nb_traces[b] = 0;
+}
+
+// heros (image heros_img) a (SO_HEROS_X, SO_HEROS_Y) de la fenetre : une passe par suite de lignes de meme mode (A :
+// ruban, coupee a la fin de l'anneau ; B : fond du tampon) ; ce qu'il recouvre dans le ruban est sauve
+static void heros_dessiner(s16 b, s16 cam, s16 y0)
+{
+	const u8 *plans = heros_dat + (u32)HEROS_IMG * heros_img, *masque = plans + SO_HEROS_H * 32;
+	s16 qq = fen_q % 320;
+	u8 *sv = sauve[b];
+	s16 L = Y_DECOR + SO_HEROS_Y, Lf = L + SO_HEROS_H;
+	s16 ib = 0;
+	while (L < Lf && nb_traces[b] < TRACES)
+	{
+		while (ib < nb_b && b_e[ib] <= L)
+			ib++;
+		bool mb = ib < nb_b && b_s[ib] <= L;
+		s16 z = Lf;
+		if (mb && b_e[ib] < z)
+			z = b_e[ib];
+		if (!mb && ib < nb_b && b_s[ib] < z)
+			z = b_s[ib];
+		s16 px;
+		u8 *ligne;
+		s16 pas;
+		if (mb)
+		{
+			px = qq + SO_HEROS_X;
+			ligne = fondb[b] + (u16)(FOND_LIGNE * (L - Y_DECOR));
+			pas = FOND_LIGNE;
+		}
+		else
+		{
+			s16 p = (s16)((y0 + L - Y_DECOR) % R);
+			if (p + (z - L) > R)
+				z = L + (R - p);				// (fin de l'anneau)
+			px = cam + SO_HEROS_X;
+			ligne = ruban[b] + (u16)(RUBAN_LIGNE * p);
+			pas = RUBAN_LIGNE;
+		}
+		s16 s = px & 15, n = z - L, l = L - Y_DECOR - SO_HEROS_Y;
+		passe_t pa;
+		pa.dst = ligne + 8 * (px >> 4);
+		pa.dpas = pas;
+		pa.n = n;
+		pa.src = plans + 32 * l;
+		pa.spas = 32;
+		pa.mots = s ? 3 : 2;
+		pa.msk = masque + 8 * l;
+		pa.mpas = 8;
+		pa.skew = s;
+		pa.tampon = masque_tampon;
+		pa.coul = -1;
+		pa.debut = 1;
+		trace_t &t = traces[b][nb_traces[b]++];
+		t.dst = pa.dst;
+		t.pas = pas;
+		t.nlongs = 2 * pa.mots;
+		t.n = n;
+		t.sauve = 0;
+		if (!mb)
+		{
+			copie_rect(pa.dst, pas, sv, 8 * pa.mots, t.nlongs, n);
+			t.sauve = sv;
+			sv += 8 * pa.mots * n;
+		}
+		objet_passe(&pa);
+		L = z;
+	}
+}
+
 static bool proche(s16 a, s16 b) { return a != b && a - b < 2 && b - a < 2; }
 
 // Lignes en mode B (lignes d'ecran [s, e) : sans aucun pixel de tuile dans la fenetre, elles montrent le fond, rien a
 // composer) : au moins B_MIN lignes, pas a une ligne d'une autre entree de la liste (ligne 16, bandes de couleurs,
 // autres changements de mode : entrees espacees de 2 lignes au moins)
-static const int B_MAX = 16, B_MIN = 8;		// (un segment B coute ~9000 cycles par image : 2 entrees, 2 segments A)
-static s16 nb_b, b_s[B_MAX], b_e[B_MAX];
-static s16 fen_q;								// camera / 2 (fond)
-
 static void composer_fenetre(s16 b, s16 cam, s16 y0)
 {
 	s16 w0 = cam >> 4;
@@ -255,6 +365,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0)
 	fen_w0 = w0;
 	fen_y0 = y0;
 	fen_q = q;
+	PROF(8, heros_effacer(b));
 	PROF(0, pleins(b, w0, y0));
 	u32 t_dec = prof_temps();
 	// tuiles des rangees de la fenetre : 11 (paires ; demi-tuile au bord), et lignes ou elles ont des pixels
@@ -388,7 +499,8 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0)
 	prof[7] += prof_temps() - t_2;
 	for (s16 k = 0; k < COMPO_FOIS; k++)
 		PROF(1, souter_composer(&cfg));
-	// lignes 0 et 1 de l'anneau recopiees apres sa fin (changement d'adresse retarde)
+	PROF(8, heros_dessiner(b, cam, y0));
+	// lignes 0 et 1 de l'anneau recopiees apres sa fin (changement d'adresse retarde ; apres le heros)
 	u32 *s = (u32 *)(ruban[b] + 8 * w0), *d = (u32 *)(ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w0);
 	for (s16 k = 0; k < 2 * RUBAN_LIGNE / 4; k++)
 		d[k] = s[k];
@@ -479,7 +591,7 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 	u8 hs_a = cam & 15, lw_a = hs_a ? 0 : 4;
 	s16 qq = fen_q % 320;						// mode B : fond (version 0) a la colonne qq
 	u8 hs_b = qq & 15, lw_b = hs_b ? (FOND_LIGNE - 168) / 2 : (FOND_LIGNE - 160) / 2;
-	const u8 *fb = fond + 8 * (qq >> 4);
+	const u8 *fb = fondb[b] + 8 * (qq >> 4);
 	static ev_t ev[3 * B_MAX + 8];
 	s16 n = 0;
 	// sources des segments : A depuis la ligne 16 (ou la fin d'un segment B), B ; plus les bandes
@@ -566,6 +678,28 @@ static void composer(s16 b, s16 cam, s16 y0)
 
 }
 
+// image du heros (prototype : pas encore la logique du jeu) : echelle si on monte ou descend (26-30 en aller-retour,
+// une tous les 4 ticks, ECHELLE_TICKS de beast-falcon), course (1-6, une tous les 5 ticks : ANIM_TICKS de jeu.inl)
+// si on avance, sinon debout ; retournee vers la gauche
+static void heros_tick(s16 dx, s16 dy)
+{
+	static s16 dir = 1, action = 0, t = 0;
+	s16 a = dy ? 2 : dx ? 1 : 0;
+	if (a != action)
+	{
+		action = a;
+		t = 0;
+	}
+	if (dx)
+		dir = dx > 0 ? 1 : -1;
+	static const s8 echelle[8] = { 7, 8, 9, 10, 11, 10, 9, 8 };
+	if (a == 2)
+		heros_img = echelle[(t >> 2) & 7];
+	else
+		heros_img = (a ? 1 + (t / 5) % 6 : 0) + (dir < 0 ? SO_HEROS_RET : 0);
+	t++;
+}
+
 static void montrer(s16 b)
 {
 #if !BENCH
@@ -608,6 +742,13 @@ int AGT_EntryPoint()
 			return echec("memoire insuffisante");
 		ruban[b] = (u8 *)(((u32)m + 255) & ~255);
 	}
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		fondb[b] = (u8 *)Malloc((s32)FOND_LIGNE * FH);
+		if (!fondb[b])
+			return echec("memoire insuffisante");
+		memcpy(fondb[b], fond, (s32)FOND_LIGNE * FH);
+	}
 	bandeau = (u8 *)Malloc(BANDEAU_LIGNE * Y_DECOR + 256);
 	if (!bandeau)
 		return echec("memoire insuffisante");
@@ -649,7 +790,7 @@ int AGT_EntryPoint()
 #endif
 		composer(0, cam, y0);
 		liste_active = (u8 *)listes[0];
-		for (s16 k = 0; k < 8; k++)
+		for (s16 k = 0; k < 9; k++)
 			prof[k] = 0;
 		u32 __attribute__((unused)) t_debut = prof_temps();
 		s16 b = 0;
@@ -684,6 +825,7 @@ int AGT_EntryPoint()
 #endif
 			for (s16 t = 0; t < ticks; t++)
 			{
+				s16 cam_av = cam, y0_av = y0;
 #if AUTOTEST || BENCH
 				if (AUTOTEST != 3 && AUTOTEST != 9)
 				{
@@ -707,6 +849,7 @@ int AGT_EntryPoint()
 				if (key_states[0x50] && y0 < Y_MAX)
 					y0++;
 #endif
+				heros_tick(cam - cam_av, y0 - y0_av);
 			}
 			b = tampon_libre(b);
 			composer(b, cam, y0);
@@ -727,8 +870,9 @@ int AGT_EntryPoint()
 	long c100 = bench_vbl * 100 / BENCH;
 	printf("BENCH souterrain camera %d y %d (AUTOTEST %d) : %ld.%02ld VBL par image (%d images)\r\n", CAMERA, Y0,
 		AUTOTEST, c100 / 100, c100 % 100, BENCH);
-	static const char *nom[8] = { "pleins", "composition", "liste", "total", "decoupe", " tuiles", " lignes B", " segments" };
-	for (s16 k = 0; k < 8; k++)
+	static const char *nom[9] = { "pleins", "composition", "liste", "total", "decoupe", " tuiles", " lignes B", " segments",
+		"heros" };
+	for (s16 k = 0; k < 9; k++)
 	{
 		long c = (long)(prof[k] * 651 / BENCH * 100 / 160256);
 		printf("BENCH   %-12s %ld.%02ld VBL\r\n", nom[k], c / 100, c % 100);

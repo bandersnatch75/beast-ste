@@ -18,8 +18,9 @@ Blocs de SOUTER.BIN (table d'offsets en tete) :
   FOND   PAD lignes vides, [version 16][ligne 184][groupe 40] 4 plans : version s, groupe k = colonnes
          16 k + s a 16 k + s + 15 du fond (repete) ; place des couleurs FOND_PLACES ; PAD lignes vides
   PAL    [bande 3][16] mots STE
+  HEROS  [image] : plans (52 lignes de 4 groupes, groupes 0 et 3 vides), masque (52 lignes de 4 mots)
 Usage : make_souter.py sortie [seuil | Rseuil] (-> SOUTER.BIN, SOUTER<seuil>.BIN : trous figes, SOUTERR<seuil>.BIN :
-trous remplis) | --ref CAMERA Y0 sortie.png [seuil des trous remplis]
+trous remplis) | --ref CAMERA Y0 sortie.png [seuil des trous remplis] [image du heros]
 """
 import os
 import struct
@@ -42,10 +43,30 @@ BANDEAU = 16                             # lignes 0-15 : bandeau fixe (energie) 
 NG_SRC = 40
 # premier plan a l'arrivee dans l'arbre : table $4238a (les 3 bandes de la copperlist $27620)
 PAL_ARRIVEE = 0x4238A
-# fond : couleurs 9-15 de l'original ($305be), index 1-7 du fichier ; 5-7 (888 555 333) n'ont que
-# 98, 178, 245 pixels : fusionnables pour laisser des places au heros (a decider avec lui)
-FOND_COUL = [0x000, 0x654, 0x543, 0x432, 0x321, 0x888, 0x555, 0x333]
-FOND_PLACES = [0, 8, 9, 10, 11, 12, 13, 14]   # index du fichier -> place (prototype : sans fusion)
+# Places 8-15 (fixes) : le fond et le heros (choix du proprietaire, option 2 de apercu_heros_souter.py) : les bruns
+# du fond (couleurs 9-12 de l'original, $305be : 654 543 432 321) rapproches d'un cran de bleu et partages avec les
+# gris du heros (545 434 323), puis 4 places du heros ; les 3 couleurs rares du fond (888 555 333 : 98, 178, 245
+# pixels) fusionnees dans les plus proches.
+PLACES_FIXES = [0x654, 0x544, 0x433, 0x322, 0x767, 0xA00, 0xDDD, 0x348]   # places 8-15
+FOND_COUL = [0x000, 0x654, 0x543, 0x432, 0x321, 0x888, 0x555, 0x333]     # index du fichier -> couleur d'origine
+
+
+def rgb(c):
+    return np.array([(c >> 8) & 15, (c >> 4) & 15, c & 15])
+
+
+def place_fixe(c):
+    """Place (0 ou 8-15) de la couleur fixe la plus proche de c."""
+    dispo = [(0, 0)] + [(8 + k, v) for k, v in enumerate(PLACES_FIXES)]
+    return min(dispo, key=lambda kv: int(((rgb(kv[1]) - rgb(c)) ** 2).sum()))[0]
+
+
+FOND_PLACES = [0] + [place_fixe(c) for c in FOND_COUL[1:]]   # index du fichier -> place
+# Heros (beast-falcon tools-py/heros.py : 32x52, 16 couleurs) : debout, course (1-6), echelle (26-30) ; puis les
+# 7 premieres retournees (vers la gauche). Y : ligne de la fenetre du haut de l'image (comme beast-falcon S_HEROS_Y).
+HEROS_IMAGES = [0, 1, 2, 3, 4, 5, 6, 26, 27, 28, 29, 30]
+HEROS_RETOURNEES = 7
+HEROS_X, HEROS_Y = 140, 101
 
 
 def tuiles_arbre():
@@ -128,7 +149,7 @@ def construire(seuil=0, remplir=False):
     blocs = [("CARTE", bytes(carte)), ("TTYPES", bytes(ttypes)), ("TDATA", bytes(tdata)),
              ("CODE", bytes(code)), ("CTAB", struct.pack(f">{len(tab)}L", *tab)),
              ("LMASK", struct.pack(f">{len(lmask)}L", *lmask)), ("CDEB", struct.pack(f">{len(deb)}L", *deb)), ("FOND", bytes(fond)),
-             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal]))]
+             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("HEROS", heros_bloc())]
     return blocs
 
 
@@ -197,13 +218,38 @@ def tuile_code(lignes):
 def palettes(mem):
     """[bande 3][16] couleurs $0RGB de l'Amiga."""
     pp = palette_pp(mem, PAL_ARRIVEE)
-    p = [0] * 16
-    for k in range(7):
-        p[1 + k] = pp[k]
-    for i, pl in enumerate(FOND_PLACES):
-        if pl:
-            p[pl] = FOND_COUL[i]
+    p = [0] + pp + PLACES_FIXES
     return p * 3
+
+
+def heros_images():
+    """[(image (52, 32) : places, 0 = transparent)] : HEROS_IMAGES puis les HEROS_RETOURNEES premieres retournees."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import heros as h
+    import make_assets as ma
+    hmem = bytes(0x20000) + open(os.path.join(mp.JEU, "385f0.bin"), "rb").read()
+    vers = {k: place_fixe(c) for k, c in enumerate(ma.HEROS_PAL)}
+    res = []
+    for i in HEROS_IMAGES:
+        f = h.frame16(hmem, 0x20004 + i * 2 * h.FRAME)
+        res.append(np.vectorize(lambda v: vers[v] if v else 0)(f).astype(np.uint8))
+    return res + [np.fliplr(f) for f in res[:HEROS_RETOURNEES]]
+
+
+def heros_bloc():
+    """HEROS : par image, plans puis masque (format de src/objets.s : lignes de 4 groupes, les groupes 0 et 3
+    vides ; masque : 1 = pixel de l'image)."""
+    d = bytearray()
+    for f in heros_images():
+        large = np.zeros((f.shape[0], 64), np.uint8)
+        large[:, 16:48] = f
+        for y in range(f.shape[0]):
+            for g in range(4):
+                d += struct.pack(">4H", *mp.plans(large[y, 16 * g:16 * g + 16]))
+        for y in range(f.shape[0]):
+            for g in range(4):
+                d += struct.pack(">H", mp.plans((large[y, 16 * g:16 * g + 16] != 0) * 1)[0])
+    return bytes(d)
 
 
 def fenetres_heros(carte, tuiles):
@@ -263,6 +309,9 @@ def ecrire(sortie, seuil=0, remplir=False):
         f.write(f"#define SO_RANGEES {RANGEES}\n#define SO_COLS {COLS}\n#define SO_NTUILES {NTUILES}\n")
         f.write(f"#define SO_FH {FH}\n#define SO_BANDEAU {BANDEAU}\n#define SO_NG_SRC {NG_SRC}\n")
         f.write(f"#define SO_PAD {PAD}  // lignes de marge avant le fond\n")
+        f.write(f"#define SO_HEROS_NB {len(HEROS_IMAGES) + HEROS_RETOURNEES}  // puis les {HEROS_RETOURNEES} premieres "
+                f"retournees\n#define SO_HEROS_RET {len(HEROS_IMAGES)}\n#define SO_HEROS_H 52\n"
+                f"#define SO_HEROS_X {HEROS_X}\n#define SO_HEROS_Y {HEROS_Y}\n")
     print(f"{nom_fichier(seuil)} : {off} octets")
 
 
@@ -283,7 +332,7 @@ def trous_figes(camera, y0, seuil):
     return m
 
 
-def reference(camera, y0, png, remplir=0):
+def reference(camera, y0, png, remplir=0, heros=None):
     """Ecran attendu (320x200) : bandeau noir (lignes 0-15), puis 184 lignes du souterrain : premier
     plan du monde (x = camera + px, y = y0 + ligne), sinon fond a la colonne (px + camera / 2) mod 320."""
     from PIL import Image
@@ -300,6 +349,12 @@ def reference(camera, y0, png, remplir=0):
             X = camera + x
             v = tuiles[carte[(X // 32) * RANGEES + r]][ly, X % 32]
             img[BANDEAU + i, x] = pal[v] if v else pal[f[i, (x + camera // 2) % 320]]
+    if heros is not None:                # image `heros` (rang dans heros_images), devant le decor
+        hi = heros_images()[heros]
+        for ly in range(hi.shape[0]):
+            for x in range(32):
+                if hi[ly, x]:
+                    img[BANDEAU + HEROS_Y + ly, HEROS_X + x] = pal[hi[ly, x]]
     rgb = np.stack([(img >> 8) & 15, (img >> 4) & 15, img & 15], -1).astype(np.uint8) * 17
     Image.fromarray(rgb).save(png)
     print(png)
@@ -316,7 +371,8 @@ if __name__ == "__main__":
         print(f"{d.sum()} pixels differents, dont {(d & ~m).sum()} hors des trous figes ({m.sum()} pixels de trous)")
         sys.exit(1 if (d & ~m).any() else 0)
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
-        reference(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], int(sys.argv[5]) if len(sys.argv) > 5 else 0)
+        reference(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], int(sys.argv[5]) if len(sys.argv) > 5 else 0,
+                  int(sys.argv[6]) if len(sys.argv) > 6 else None)
     else:
         a = sys.argv[2] if len(sys.argv) > 2 else "0"   # n : trous figes ; Rn : trous remplis
         ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data", int(a.lstrip("R")), a.startswith("R"))

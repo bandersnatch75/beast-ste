@@ -165,6 +165,21 @@ Mesures d'images (rendu exact, BENCH) : marche depuis l'arrivee 1.60 -> 1.36, ec
 Etape suivante possible : tuiles au Blitter dans les lignes B qui en ont peu (le modele : moyenne encore en baisse,
 pire inchange).
 
+### Heros (2026-10-13)
+Couleurs (choix du proprietaire, option 2 de `tools-py/apercu_heros_souter.py`, planche `shots/heros_couleurs.png`) :
+places 8-15 fixes = 654, 544, 433, 322 (les bruns du fond rapproches d'un cran de bleu, partages avec les gris du
+heros 545 434 323), puis 767, a00, ddd, 348 (heros) ; couleurs rares du fond fusionnees (555 -> 654, 333 -> 433,
+888 -> 767). Le fond est plus gris qu'avant (visible en plein ecran).
+Images (`make_souter.py heros_bloc`) : debout, course 1-6 et leurs retournees, echelle 26-30 ; animation provisoire
+(pas encore la logique du jeu : `heros_tick`). Dessin par le Blitter (`objet_passe` de `src/objets.s`) apres la
+composition, a x 140, ligne 101 de la fenetre (comme beast-falcon) : une passe par suite de lignes de meme mode ;
+lignes A : dans le ruban (coupee a la fin de l'anneau), ce qui est recouvert est sauve puis remis avant la
+composition suivante du tampon ; lignes B : dans une copie du fond par tampon (`fondb`, 59 Ko chacune), remise
+depuis le fond. Les lignes 0-1 de l'anneau sont recopiees apres le heros. Verifie au pixel pres (images figees et
+en marche, lignes A et B : `--ref CAM Y0 png REMPLIR HEROS`).
+Cout : 0.23-0.27 VBL. Images completes (rendu exact) : marche depuis l'arrivee 1.60, echelle 1.66, fenetre a 10
+segments B 1.40, pire fenetre 2.26.
+
 ### Ou on en est par rapport au budget
 A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
 ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele
