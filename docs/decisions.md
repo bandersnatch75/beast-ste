@@ -28,3 +28,5 @@
   trame (Timer B) et/ou bandes redessinees ; combien de bandes vraiment animees a 50 Hz ?
 - Cadence visee (25 img/s comme l'original, ou 50 ?) : a mesurer sur le prototype.
 - Point de comparaison : la version ST officielle de 1990.
+- 2026-10-13 (plaine) : pas de lune ni de dirigeables (budget, palette du ciel pleine ; a mettre sur l'ecran titre),
+  pas d'arbre mort (trop couteux), pas de mode Performance pour le moment (2 VBL deja difficiles a tenir).

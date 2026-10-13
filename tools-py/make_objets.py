@@ -367,6 +367,7 @@ def lignes_creature(m, f, maxt=4000, debut=0):
 
 
 M_VSTART = 44           # y VSTART de l'original -> ligne de l'ecran
+TORCHE_FICHE, TORCHE_PLACE, TORCHE_JAUNE = 14, 2, 0xA94  # torche de la zone 4 : fiche, place et couleur du jaune
 LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
 
 
@@ -432,6 +433,9 @@ def creatures(imgs, cst):
                       for z, a, n in les_arrets for i in range(n))
     rangs = []
     coul_light = struct.unpack(">6H", mems[4][ma.LIGHT_FICHE + 0xE:ma.LIGHT_FICHE + 0x1A])
+    f_torche = ma.CREATURES_Z4 + 0x28 * TORCHE_FICHE
+    coul_torche = struct.unpack(">6H", mems[4][f_torche + 0xE:f_torche + 0x1A])
+    cst["TORCHE_PLACE"], cst["TORCHE_JAUNE"] = TORCHE_PLACE, f"0x{mp.ste(TORCHE_JAUNE):03x}"
     cst["LIGHT_PLACE"], cst["LIGHT_ROUGE"] = mp.PLACES["welcome"], f"0x{mp.ste(mp.WELCOME_ROUGE):03x}"
     for k_i, (z, adr, hh, coul, att) in enumerate(images):
         m = mems[z]
@@ -450,6 +454,23 @@ def creatures(imgs, cst):
         else:  # 2 sprites cote a cote : couleurs 29-31
             ind = np.hstack([sprite2(m, adr, hh), sprite2(m, adr + 4 * hh + 8, hh)])
             pal = [0] + c29
+        if coul == coul_torche and z == 4:
+            # torche accrochee au mur (lignes 69-109) : flamme en jaune et rouge devant le chateau (choix du
+            # proprietaire ; sinon grise) : places 2 (jaune, lignes 76-96, plaine.cpp TORCHE_LIGNE) et de WELCOME
+            # (rouge, lignes 70-96) ; le mur du chateau y cache les nuages (LIGHT_CAMERA), le heros n'utilise pas
+            # la place 2 sur ces lignes
+            mots, alpha = np.array(pal, np.int32)[ind], ind > 0
+            rouge = {mp.PLACES["welcome"]: mp.WELCOME_ROUGE}
+            vz = []
+            for k_z, (_, _, st) in enumerate(imgs.zones):
+                pl = dict(st)
+                if k_z in (0, 1):
+                    pl.update(rouge)
+                if k_z == 1:
+                    pl[TORCHE_PLACE] = TORCHE_JAUNE
+                vz.append(imgs.ajouter_couleurs_z(mots, alpha, pl))
+            rangs.append(imgs.ajouter_indices(vz, alpha))
+            continue
         if coul == coul_light:
             # "LIGHT!" (rouges sombres 800/600/400 ; lignes 82-92) : en rouge et noir comme WELCOME et le "IN" de
             # la porte (choix du proprietaire) : la place de WELCOME prend ce rouge jusqu'a la ligne 96 devant le

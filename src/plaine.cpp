@@ -947,6 +947,12 @@ static const s16 LIGHT_LIGNE = 80;
 static const s32 LIGHT_CAMERA = 14046;
 static u16 *light_imm[NB_TAMPONS];
 
+// torche accrochee au mur (zone 4) : jaune de sa flamme dans la place TORCHE_PLACE (gris clair du ciel, que le heros
+// n'utilise pas sur ces lignes), ecrite a la ligne TORCHE_LIGNE (bas du ciel), a partir de LIGHT_CAMERA ; le rouge :
+// la place de WELCOME, comme LIGHT! (make_objets.py)
+static const s16 TORCHE_LIGNE = 76;
+static u16 *torche_imm[NB_TAMPONS];
+
 // bandeau : les places 9-15 y servent au degrade des chiffres ; a la ligne BANDEAU, la liste ecrit les couleurs des
 // arbres, qui changent (position, eclair, explosion) : immediats de ces ecritures par tampon, reecrits a chaque image
 static u16 *arbres_imm[NB_TAMPONS][7];
@@ -1056,6 +1062,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	liste_ver[b] = structure_ver;
 	flash_imm[b] = 0;
 	light_imm[b] = 0;
+	torche_imm[b] = 0;
 	for (s16 k = 0; k < 7; k++)
 		arbres_imm[b][k] = 0;
 #if LISTE_DUMP
@@ -1098,8 +1105,10 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			c.octet(r.lw, 0x820F);
 		}
 		if (z >= 0)
-			couleurs(c, p, a, z, y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : 0,
-					 BANDEAU && y == BANDEAU ? arbres_imm[b] : 0, y == LIGHT_LIGNE ? LIGHT_PLACE : FLASH_PLACE);
+			couleurs(c, p, a, z,
+					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
+					 BANDEAU && y == BANDEAU ? arbres_imm[b] : 0,
+					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE);
 		fin_entree(c, e);
 		rt++;
 		n++;
@@ -1710,6 +1719,8 @@ static void composer(s16 b, s32 camera)
 		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
 	if (light_imm[b])
 		*light_imm[b] = camera >= LIGHT_CAMERA ? LIGHT_ROUGE : pal[LIGHT_LIGNE * 16 + LIGHT_PLACE];
+	if (torche_imm[b])
+		*torche_imm[b] = camera >= LIGHT_CAMERA ? TORCHE_JAUNE : pal[TORCHE_LIGNE * 16 + TORCHE_PLACE];
 #if BANDEAU
 	{
 		const u16 *pa = palette_arbres();

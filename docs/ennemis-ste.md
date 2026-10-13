@@ -114,7 +114,9 @@ par le Blitter.
 
 ## Non portes / provisoire
 Ecran de fin de partie (apres la mort : nouvelle partie directement),
-arbre mort, entree du puits.
+entree du puits.
+Arbre mort : **pas porte** (decision du proprietaire, 2026-10-13 : trop couteux). Mode Performance (50 img/s) :
+**pas pour le moment** (2 VBL deja difficiles a tenir).
 Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget deja trop juste : estimes
 ~0.3-0.4 VBL pour la lune, ~0.2 pour les dirigeables, derriere les nuages et les arbres, sans sprites ; et
 8 couleurs de plus dans le ciel, deja presque plein). A integrer a l'ecran titre.
@@ -142,3 +144,7 @@ zone 4 (tuiles pas portees) et l'au-dela du niveau.
 - Variantes : `PLAINEK5` (combat de la zone 4 depuis 10200, invincible), `PLAINEKT` (torche : `AUTOTEST=6`, droite
   jusqu'a `AUTOTEST_CIBLE` puis sauts).
 
+- Torche accrochee au mur (lignes 69-109 ; flamme 600/a00/950/a94 : grise dans les places stables du ciel) : flamme
+  en rouge et jaune devant le chateau (demande du proprietaire). Places : rouge = celle de WELCOME (comme LIGHT!), jaune
+  a94 = place 2 (gris clair aaa, que le heros n'utilise pas sur ces lignes), ecrite a la ligne 76 (`TORCHE_LIGNE`) a
+  partir de `LIGHT_CAMERA` (le mur du chateau cache les nuages). Manche : bruns violaces (434/323, places stables).
