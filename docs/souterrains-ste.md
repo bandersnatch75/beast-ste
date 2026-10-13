@@ -1,0 +1,183 @@
+# Les souterrains sur STE : etude du moteur (2026-10-13)
+
+Souterrains = arbre-maison (zone 1), souterrain du puits (zones 2-3) et le puits lui-meme, chateau
+(zones 5-7) ; le jetpack (zone 8) a la meme structure sur une carte de 8 rangees. Sur le Falcon :
+`src/souterrain.i`, `src/arbre.i`, `src/puits.i`, `src/chateau.i` (un seul moteur). Etat sur STE :
+entree du puits provisoire (ecrans de chargement puis retour), on saute encore l'arbre et le chateau.
+
+## Ce que fait l'original (docs/analyse-chargement.md de beast-falcon)
+- **Premier plan** (playfield 1) : carte de 91 colonnes x 59 rangees de tuiles 32x25 en 3 plans
+  (7 couleurs + transparent), 256 tuiles (192 pour le puits). Defilement horizontal de 2 px par pas,
+  vertical sur les echelles (1 ligne par tick, une rangee en 25 ticks).
+- **Fond** (playfield 2) : image 320x184 en 3 plans, 7 couleurs (`654 543 432 321 888 555 333` dans
+  l'arbre), qui se repete ; defilement horizontal a mi-vitesse (1 px par pas), **jamais vertical**.
+  Noir dans le puits.
+- Fenetre de **184 lignes** ; 3 jeux de couleurs du premier plan par bandes (lignes 0-74, 75-149,
+  150-183 ; 0-29 en zone 3 a un endroit), changes selon la position (tables de 7 couleurs).
+- Objets dans le premier plan (colles par le blitter) : chenilles 80x45, guerriers 32-64x57, monstre de
+  la zone 2 (160x150 !), porte, statue ; sprites : heros, creatures du systeme B, gouttes, projectile.
+
+## Le probleme sur STE
+Comme dans la plaine : 4 plans seulement, pas de dual playfield. Premier plan 7 couleurs + fond 7
+couleurs + noir = **15 couleurs** : ca tient dans 16, mais il faut **composer** fond et tuiles par
+logiciel (le fond ne defile pas a la meme vitesse, ni verticalement).
+
+## Architecture proposee : celle de la plaine, en deux dimensions
+- **Ecran a defilement materiel qui suit le premier plan** ; les groupes de 16 px **pleins** (tuile
+  opaque : la roche, 34 % de la carte) ne coutent rien, le fond est recompose dans les groupes vides
+  (copie) et melanges (masque). Mode B par ligne possible (la ligne montre le tampon du fond, tuiles
+  dessinees dessus) quand il coute moins.
+- **Ruban en 2D** : la largeur de ligne du STE (`$ff820f`, 255 mots au plus : 670 octets) ne permet
+  pas un ecran virtuel de la largeur de la carte (2912 px = 1456 octets par ligne). Mais le ruban de
+  la plaine se generalise : lignes de 168 octets (21 groupes) qui se suivent, groupe w de la ligne y
+  du monde a `168 * (y mod R) + 8 w`. Deux cellules visibles en meme temps n'ont jamais la meme
+  adresse (il faudrait 21 groupes d'ecart sur la meme ligne) ; un groupe plein reste valable s'il
+  etait deja dans la fenetre precedente de ce tampon (comme la plaine, mais en rectangle).
+  **Anneau vertical** de R lignes (R >= 184 + marge, ~200) : quand la fenetre passe la fin de
+  l'anneau, **un changement d'adresse video en cours de trame** (un evenement de plus dans la liste
+  du Timer B, `src/liste.s`). Memoire : ~35 Ko par tampon (au lieu de 2 Mo pour toute la carte).
+- **Echelles** : 1 ligne par tick = 2 lignes nouvelles par image (tous les groupes, pleins compris :
+  42 groupes, negligeable).
+- **Fond** : decale au dessin (16 versions precalculees : 184 x 20 groupes x 3 plans = ~350 Ko), ou le
+  Blitter avec decalage (`skew`) qui remplit d'abord tous les groupes non pleins, puis le 68000 pose les
+  tuiles melangees par-dessus (a mesurer : pas de versions decalees en memoire).
+- **Couleurs** : 3 bandes de premier plan par la liste du Timer B (lignes 75, 150 ; 30 en zone 3),
+  couleurs du fond fixes. **Energie dans un bandeau fixe de 16 lignes en haut** (lignes 0-15, decor
+  en 16-199), avec sa propre palette, comme le bandeau de la plaine : l'original et le Falcon la
+  dessinent par-dessus le haut du decor, mais sur STE elle y prendrait des couleurs du decor (il n'en
+  reste qu'une) et serait a redessiner a chaque image.
+- Objets : heros et creatures par le Blitter, decales au dessin (`src/objets.s`, comme la plaine).
+  Les objets colles dans le premier plan (chenille, guerriers, monstre) salissent des groupes pleins :
+  a refaire a l'image suivante (cout a mesurer, surtout le monstre de 160x150).
+- Logique : celle de beast-falcon (`arbre.i` et suivants) en C++, comme `src/jeu.inl` pour la plaine.
+
+## Cout de la composition (tools-py/groupes_souterrains.py)
+Toutes les fenetres ou le heros est dans un passage (tuile sous ses pieds pas pleine) ; couts de la
+plaine mesures par `BENCHC.PRG` (vide 41 cycles, melange 111 ; mode B : 114 + 32 de restauration).
+En VBL de 20 ms (budget a 25 img/s : 2 VBL pour tout).
+
+| souterrain | mode A : moyenne / 90 % / pire | > 1 VBL | hybride A/B : moyenne / 90 % / pire | > 1 VBL |
+|---|---|---|---|---|
+| arbre (zone 1) | 0.92 / 1.13 / 1.47 | 26 % | 0.48 / 0.95 / 1.36 | 7 % |
+| souterrain du puits (2-3) | 0.80 / 0.99 / 1.46 | 7 % | 0.28 / 0.68 / 1.31 | 4 % |
+| chateau (5-7) | 0.79 / 0.99 / 1.21 | 5 % | 0.20 / 0.62 / 1.14 | 1 % |
+
+Pour comparer : tout recomposer (sans defilement materiel) coute 0.99 VBL en copie seule, 2.68 en
+melange : impossible a 25 img/s. Avec le ruban, c'est du meme ordre que la zone 0 de la plaine
+(qui tient 67 % d'images a l'heure) ; le pire (arbre, fenetre des colonnes 42-52, rangees 45-52 ; le puits lui-meme,
+colonne 80) reste sous 1.5 VBL de decor. Il reste a ajouter le heros, les objets, 2 ticks de logique
+et le son : l'arbre sera juste dans ses pires endroits, le chateau a l'aise.
+
+## Couleurs du heros (le point dur)
+15 couleurs prises par le decor, une seule libre. Le heros de l'original a 12 couleurs (gris clairs
+`ddd bbb 999 888`, rouge `a00`, bleu `348`...). En prenant la plus proche parmi les couleurs du decor
+(comme les objets de la plaine), dans l'arbre : les 4 gris clairs deviennent `888`, le rouge devient
+un brun (`532`), le bleu `555`. Pistes :
+1. La couleur libre pour le rouge (ou un gris clair), le reste au plus proche (le plus simple).
+2. Fusionner des couleurs du fond (4 bruns + 3 gris, proches des bruns `643 532 421 311` du premier plan)
+   pour liberer 2-3 places pour le heros : le fond change un peu de teinte, partout.
+3. Couleurs du heros changees en cours de trame sur ses lignes seulement : impossible (decor et heros
+   sur les memes lignes).
+A juger a l'oeil par le proprietaire sur un prototype.
+
+## Memoire (4 Mo)
+La plaine (`PLAINM8.BIN`, 1,6 Mo) est dechargee sous terre et relue a la sortie (comme le Falcon).
+Estimation : tampons 3 x 35 Ko, fond decale 350 Ko (ou 60 Ko au Blitter), tuiles de l'arbre et du puits
+(3 plans + masque : ~180 Ko), images des creatures, chenilles, guerriers, monstre (a chiffrer),
+musique des souterrains. Tient largement dans la place de la plaine.
+
+## Prototype SOUTER.PRG (2026-10-13)
+`src/souter.cpp` + `src/compo_sout.s`, donnees `tools-py/make_souter.py` -> `SOUTER.BIN` (1,5 Mo : carte et tuiles
+de l'arbre de l'etat `maison3`, fond en 16 versions decalees). Fleches : gauche/droite 2 px par tick, haut/bas 1
+ligne par tick (deplacement libre, sans heros). Bandeau noir en lignes 0-15, souterrain en 16-199.
+- **Ruban 2D et anneau vertical** : comme prevu (lignes de 168 octets, anneau de R lignes) ; la liste du Timer B
+  change l'adresse video a la fin de l'anneau. Les 2 premieres lignes de l'anneau sont recopiees apres sa fin : le
+  changement peut etre retarde de 1 ou 2 lignes quand il tombe a une ligne d'un changement de couleurs (entrees
+  espacees de 2 lignes au moins).
+- **Verifie au pixel pres** contre le rendu de reference (`make_souter.py --ref CAMERA Y0 png`, `compare_ref.py`) :
+  image figee a l'arrivee (`SOUTERF1`), marche en diagonale de 150 images (`SOUTERF2` : groupes pleins qui entrent,
+  passage de la fin de l'anneau), fin de l'anneau a 1 ligne d'une bande, sur la bande, en haut (`SOUTERF3-5`) :
+  0 pixel different.
+
+### Mesures (BENCH : 50 images de 2 ticks sans attente ; decor seul, sans heros ni son)
+| | marche depuis l'arrivee (B1) | marche, pire fenetre (B2) | echelle (B4) | immobile, pire (B5) |
+|---|---|---|---|---|
+| 1er essai (tuiles compilees par ligne, comme la plaine) | 3.10 | 3.62 | 3.04 | 3.32 |
+| tuiles compilees entieres, groupes pleins en assembleur | **1.60** | **2.00** | **1.70** | **2.00** |
+| dont composition | 1.27 | 1.67 | 1.24 | 1.76 |
+Ce qui a change (chaque etape identique au pixel pres) :
+1. Les groupes pleins qui entrent : bandes et colonnes nouvelles seulement, en assembleur (`souter_pleins`) ; la
+   liste : ses 3-4 entrees seulement (le C++ parcourait les 184 lignes : 0.26 VBL).
+2. **Aiguillage** : avec une routine par ligne de tuile (plaine), 11 sauts par ligne coutaient 0.84 VBL fixes par
+   image (modele cale sur 64 fenetres de toute la carte, `SOUTERT` + `tools-py/modele_souter.py` : 731 cycles par
+   ligne quel que soit le decor). Une routine par **tuile entiere** (25 lignes, `tuile_code`) : 4 cycles par tuile
+   et par rangee. Pour que les rangees ne soient jamais coupees par la fin de l'anneau, **R = 225 lignes (9
+   rangees)** ; on compose des rangees entieres (lignes hors de la fenetre comprises, jamais montrees).
+Modele actuel (cale a 1.5 % pres) : 49 cycles par groupe vide, 123 par melange, ~0 par plein. Composition sur
+l'echantillon de la carte : moyenne 1.17 VBL, pire 1.69.
+
+### Trous figes (2026-10-13)
+Comme la plaine : un groupe melange d'au plus 6 pixels transparents (35 % des melanges de l'arbre) est traite comme
+plein : compose une seule fois, quand il entre dans la fenetre (`souter_pleins`, avec le fond du moment) ; ses trous
+gardent ce fond-la (ecart visible seulement en mouvement). `SOUTER6.BIN` (defaut de `SOUTER.PRG`) ; `SOUTER.BIN` =
+rendu exact (variantes de verification). Verifie : image figee identique (`SOUTERF6`), en marche les seuls ecarts
+sont dans les trous figes (`SOUTERF7`, `make_souter.py --figes`). Composition sur la carte : moyenne 1.17 -> 1.03,
+pire 1.69 -> 1.56.
+
+### Trous remplis plutot que figes (2026-10-13, choix du proprietaire)
+Essai dans Hatari : les trous figes **scintillent** aux bords des tuiles. Chacun des 3 tampons fige ses trous quand
+le groupe entre dans *sa* fenetre, a 1-2 images d'ecart : le fond y differe d'un tampon a l'autre. Verifie par le
+temoin `SOUTERX` (rendu exact) : plus de scintillement. Retenu : **trous remplis** (comme le ciel de la plaine,
+`PLAINM8`) : dans un groupe d'au plus 6 pixels transparents, chaque trou prend la couleur du pixel opaque le plus
+proche de sa ligne ; le groupe devient plein. Meme gain que les trous figes (composition + decoupage : moyenne 0.66,
+pire 1.54), pas de scintillement ; quelques interstices bouches (racines). `SOUTERR6.BIN` (defaut de `SOUTER.PRG`,
+`make_souter.py build/data R6`), verifie au pixel pres contre sa reference (`SOUTERFR` : `--ref 748 150 png 6`).
+
+### Mode hybride (2026-10-13)
+Le pire est fait de groupes melanges (1453 sur la pire fenetre : 1.11 VBL sur 1.67) : ils coutent autant en mode B
+(tuile dessinee au Blitter sur le fond) qu'en mode A. Le mode B ne gagne que sur les groupes vides : il baisse la
+moyenne, pas le pire. Premiere etape faite : **mode B pour les lignes sans aucune tuile** dans la fenetre (35 % des
+lignes en moyenne) : la ligne montre le fond (version 0, defilement materiel a la colonne camera / 2), rien a
+composer ni a effacer.
+- Il faut sauter des lignes dans la composition : routines de tuile avec **entree a chaque ligne** (relais lea, lea,
+  bra.w quand la position attendue n'est pas le debut de la ligne) et **sortie avant la ligne b** par un bra.w ecrit
+  au debut de la ligne b de chaque routine du segment puis remis (code automodifie : pas de cache sur le 68000 ;
+  remis dans l'ordre inverse, une routine peut servir a plusieurs tuiles du segment). Une rangee entiere ne coute
+  rien de plus qu'avant ; les lignes hors de la fenetre ne sont plus composees.
+- Liste : un segment B = 2 entrees (debut, fin) ; chaque entree coute ~800 cycles par VBL (elle attend sa ligne) et
+  la generation ; contraintes : pas a une ligne d'une autre entree (ligne 16, bandes de couleurs, fin de l'anneau
+  dans un segment A : 0 a 2 lignes plus tard). Un segment B coute ~9000 cycles par image (2 entrees, 2 segments A
+  de plus) : au moins **8 lignes** (`B_MIN`).
+- La comptabilite en C++ etait trop lente sur le 68000 (0.2-0.4 VBL : divisions 32 bits, champs de structure ecrits
+  octet par octet) : en assembleur (`souter_rangees` : tuiles et masques des rangees depuis une carte de travail
+  tuile * 25 / 26 / 4, gardee tant que colonne et rangee ne changent pas ; `souter_segments` ; `souter_liste`).
+  Decoupage restant : 0.08-0.12 VBL (0.25 sur une fenetre a 10 segments B).
+- Verifie au pixel pres : 10 segments B (`SOUTERF8`), tout en B (`SOUTERF9`), marche a travers (`SOUTERFA`), et les
+  verifications precedentes.
+
+| composition + decoupage (64 fenetres, SOUTERT6 / SOUTERT7) | moyenne | 90 % | pire |
+|---|---|---|---|
+| avant l'hybride (tuiles entieres, trous figes) | 1.03 | 1.30 | 1.56 |
+| nouveau code, tout en A (`MODE_B=0`) | 1.04 | 1.28 | 1.52 |
+| **hybride** (avec le cout des entrees de liste) | **0.66** | 1.26 | 1.54 |
+Mesures d'images (rendu exact, BENCH) : marche depuis l'arrivee 1.60 -> 1.36, echelle 1.70 -> 1.40, pire fenetre
+2.00 -> 2.04 a 2.12 (decoupage), fenetre a 10 segments B 1.10.
+Etape suivante possible : tuiles au Blitter dans les lignes B qui en ont peu (le modele : moyenne encore en baisse,
+pire inchange).
+
+### Ou on en est par rapport au budget
+A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
+ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele
+(composition seule ; moyenne / pire sur les fenetres du heros) :
+| piste | moyenne | pire | travail |
+|---|---|---|---|
+| actuel (rangees entieres) | 1.21 | 1.96 | - |
+| rangees partielles (seulement les 184 lignes visibles) | 1.08 | 1.68 | moyen (points d'entree par ligne dans les tuiles) |
+| hybride A/B par ligne (B : la ligne montre le fond, tuiles par le Blitter, 60-140 cycles par groupe) | 0.47-0.63 | 1.19-1.49 | gros (tampon du fond, tuiles decalees au Blitter, restauration) |
+Immobile, rien ne bouge par rapport au ruban : la composition pourrait etre sautee (gain au repos seulement, pas
+sur les pics). Couleurs du heros (fusions dans le fond) : pas encore faites.
+
+## Questions ouvertes
+- Bandeau de l'energie en haut (lignes 0-15) : decor 16 lignes plus bas que sur le Falcon (qui le met en 0-183, bas noir).
+- Cadence : 25 img/s comme la plaine (Quality) ; rien ne s'oppose a garder cette cible.
+- Le jetpack (zone 8, defilement horizontal seul, fond qui defile) : meme moteur, a etudier avec le chateau.

@@ -85,6 +85,18 @@ ce qui etait impossible avec le Videl du Falcon.
   l'enregistrement (`scripts/son.sh`, `tools-py/compare_son.py` contre `son.py` de beast-falcon).
   Options : `FREQ`, `MORCEAU`, `BRUITAGE`, `DUREE`, `SOLO=n` (la voix n seule), `ESSAI` (mixage
   seul / lecteur seul, morceaux par appel : `SONTESTX.PRG`).
+- **Souterrains** (`docs/souterrains-ste.md`) : prototype `SOUTER.PRG` (`src/souter.cpp`, `src/compo_sout.s`, donnees
+  `tools-py/make_souter.py` -> `SOUTER.BIN` : arbre-maison ; fleches = deplacement libre). Rendu de reference :
+  `make_souter.py --ref CAMERA Y0 png` puis `compare_ref.py`. Variantes `SOUTER_VAR` : `SOUTERF1-5` (images figees :
+  arrivee, marche en diagonale 150 images -> camera 748 y 150, fin de l'anneau aux lignes 92 / 91 / 17), `SOUTERB1-7`
+  (mesures : marche depuis l'arrivee, depuis la pire fenetre, echelle, immobile au pire, sans / avec composition en
+  double), `SOUTERT` (composition sur 64 fenetres de la carte, `tools-py/modele_souter.py mesure.txt` : modele de
+  cout). Options : `CAMERA`, `Y0`, `AUTOTEST` (1 diagonale, 3 bas, 9 immobile), `BENCH`, `FIGE`, `COMPO_FOIS`.
+  `SOUTERR6.BIN` (trous de 6 px remplis, defaut : choix du proprietaire), `SOUTER.BIN` (exact : `-DFICHIER`,
+  `SOUTERX` = jeu avec), `SOUTER6.BIN` (trous figes : scintillent avec le triple tampon ; `make_souter.py --figes CAM Y0
+  6 capture ref`, `SOUTERF7`) ; reference des trous remplis : `--ref CAM Y0 png 6` (`SOUTERFR`) ; mode hybride (`MODE_B`, lignes sans tuile en mode B) :
+  `SOUTERF8-A` (segments B), `SOUTERB8` (mesure), `SOUTERT7` (tour sans mode B), `SOUTERC*` (mesures avec SOUTER6) ;
+  `-DETALON` (BENCH : boucle etalon, part des interruptions). Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 - Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.

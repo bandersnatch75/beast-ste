@@ -1,0 +1,322 @@
+"""Prototype des souterrains (STE) : donnees de l'arbre-maison -> build/data/SOUTER.BIN + souter.h.
+
+Voir docs/souterrains-ste.md. Carte de l'arbre (etat maison3 de beast-falcon : 91 colonnes x 59
+rangees, colonne par colonne), tuiles 32x25 en 3 plans (etat maison3 : transformees apres le
+chargement), fond 320x184 en 3 plans (fichier $38610).
+Couleurs (places de la palette du STE) : 0 noir ; 1-7 premier plan (changent selon la bande et la
+position) ; 8-15 fixes : le fond (FOND_PLACES) et, plus tard, le heros.
+Blocs de SOUTER.BIN (table d'offsets en tete) :
+  CARTE  [colonne][rangee] octets
+  TTYPES [tuile][ligne 25][groupe 2] : 0 vide, 1 melange, 2 plein, 3 fige (melange d'au plus `seuil` pixels
+         transparents : compose une seule fois, en entrant dans la fenetre ; ses trous gardent ce fond-la)
+  TDATA  [tuile][ligne 25][groupe 2] : masque.l (1 = fond garde), plans 0-1.l, plans 2-3.l, 0.l (16 octets ;
+         groupes pleins et figes : entree dans la fenetre)
+  CODE   tuiles compilees : une routine par tuile, entree a chaque ligne (tuile_code)
+  CTAB   [variante 3 : paire, groupe 0, groupe 1][tuile][ligne 25] offsets des entrees dans CODE
+  LMASK  [variante 3][tuile] u32 : bit ly = la ligne ly a un pixel de tuile
+  CDEB   [variante 3][tuile][26] offsets du code de chaque ligne (fin de segment : bra.w ecrit la), puis la sortie
+  FOND   PAD lignes vides, [version 16][ligne 184][groupe 40] 4 plans : version s, groupe k = colonnes
+         16 k + s a 16 k + s + 15 du fond (repete) ; place des couleurs FOND_PLACES ; PAD lignes vides
+  PAL    [bande 3][16] mots STE
+Usage : make_souter.py sortie [seuil | Rseuil] (-> SOUTER.BIN, SOUTER<seuil>.BIN : trous figes, SOUTERR<seuil>.BIN :
+trous remplis) | --ref CAMERA Y0 sortie.png [seuil des trous remplis]
+"""
+import os
+import struct
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(__file__))
+import make_plaine as mp  # noqa: E402
+
+FALCON = mp.FALCON
+from planar import planar_to_indices  # noqa: E402
+from tiles import tile_indices  # noqa: E402
+
+ETAT_ARBRE = "maison3"
+RANGEES, COLS = 59, 91
+NTUILES = 256
+FH = 184                                 # lignes du fond (fenetre des souterrains)
+BANDEAU = 16                             # lignes 0-15 : bandeau fixe (energie) ; decor en 16-199
+NG_SRC = 40
+# premier plan a l'arrivee dans l'arbre : table $4238a (les 3 bandes de la copperlist $27620)
+PAL_ARRIVEE = 0x4238A
+# fond : couleurs 9-15 de l'original ($305be), index 1-7 du fichier ; 5-7 (888 555 333) n'ont que
+# 98, 178, 245 pixels : fusionnables pour laisser des places au heros (a decider avec lui)
+FOND_COUL = [0x000, 0x654, 0x543, 0x432, 0x321, 0x888, 0x555, 0x333]
+FOND_PLACES = [0, 8, 9, 10, 11, 12, 13, 14]   # index du fichier -> place (prototype : sans fusion)
+
+
+def tuiles_arbre():
+    mem = open(os.path.join(mp.ETAT, ETAT_ARBRE + ".bin"), "rb").read()
+    carte = mem[0x44E00:0x44E00 + RANGEES * COLS]
+    jeu = mem[0x46300:0x46300 + 300 * NTUILES]
+    return mem, carte, [tile_indices(jeu, t) for t in range(NTUILES)]
+
+
+def palette_pp(mem, adr):
+    return [struct.unpack(">H", mem[adr + 2 * k:adr + 2 * k + 2])[0] for k in range(7)]
+
+
+def fond_indices():
+    return planar_to_indices(open(os.path.join(mp.JEU, "38610.bin"), "rb").read(), 320, FH, 3)
+
+
+def remplir_trous(tuiles, seuil):
+    """Trous remplis (comme PLAINM8 dans la plaine) : dans un groupe de 16 px d'au plus `seuil` pixels transparents,
+    chaque pixel transparent prend la couleur du pixel opaque le plus proche de sa ligne dans le groupe (a gauche si
+    egalite) : le groupe devient plein, sans le scintillement des trous figes (triple tampon)."""
+    res = []
+    for t in tuiles:
+        t = t.copy()
+        for ly in range(25):
+            for g in range(2):
+                px = t[ly, 16 * g:16 * g + 16]
+                trous = np.flatnonzero(px == 0)
+                if 0 < len(trous) <= seuil:
+                    op = np.flatnonzero(px != 0)
+                    for i in trous:
+                        px[i] = px[op[np.argmin(abs(op - i) * 2 + (op > i))]]
+        res.append(t)
+    return res
+
+
+def construire(seuil=0, remplir=False):
+    mem, carte, tuiles = tuiles_arbre()
+    if remplir:
+        tuiles = remplir_trous(tuiles, seuil)
+        seuil = 0
+    assert max(carte) < NTUILES
+    ttypes, tdata, gs_all = bytearray(), bytearray(), []
+    for t in tuiles:
+        for ly in range(25):
+            for g in range(2):
+                px = t[ly, 16 * g:16 * g + 16]
+                op = int((px != 0).sum())
+                ty = 0 if op == 0 else 2 if op == 16 else 3 if 16 - op <= seuil else 1
+                p = mp.plans(px)                   # places 1-7 = index de la tuile (plan 3 nul)
+                m = mp.plans((px == 0) * 1)[0]     # 1 = fond garde
+                ttypes.append(ty)
+                tdata += struct.pack(">2H4H2H", m, m, *p, 0, 0)
+                gs_all.append((ty, (m << 16) | m, (p[0] << 16) | p[1], (p[2] << 16) | p[3]))
+    # tuiles compilees : une routine par tuile et par variante (paire, groupe 0, groupe 1), entree a chaque ligne ;
+    # LMASK : bit ly = la ligne ly de la variante a un pixel de tuile (sinon la ligne peut montrer le fond : mode B)
+    code, uniques, tab, deb, lmask = bytearray(), {}, [], [], []
+    for var in range(3):
+        for k in range(NTUILES):
+            gl = [[gs_all[(k * 25 + ly) * 2 + g] for g in ((0, 1), (0,), (1,))[var]] for ly in range(25)]
+            c, ent, dl = tuile_code(gl)
+            if c not in uniques:
+                uniques[c] = len(code)
+                code += c
+            tab.extend(uniques[c] + e for e in ent)
+            deb.extend(uniques[c] + d for d in dl)
+            lmask.append(sum(1 << ly for ly in range(25) if any(g[0] for g in gl[ly])))
+    print(f"tuiles compilees : {len(uniques)} routines, {len(code)} octets")
+    # fond : [version 16][ligne 184][groupe 40] (le fond se repete tous les 320 px) ; PAD lignes de marge avant et
+    # apres (lignes hors de la fenetre des rangees du haut et du bas : composees, jamais montrees)
+    f = np.array(FOND_PLACES, np.uint8)[fond_indices()]
+    triple = np.concatenate([f, f, f], axis=1)
+    fond = bytearray(PAD * FOND_LIGNE)
+    for sh in range(16):
+        for y in range(FH):
+            for k in range(NG_SRC):
+                fond += struct.pack(">4H", *mp.plans(triple[y, 16 * k + sh:16 * k + sh + 16]))
+    fond += bytes(PAD * FOND_LIGNE)
+    pal = palettes(mem)
+    blocs = [("CARTE", bytes(carte)), ("TTYPES", bytes(ttypes)), ("TDATA", bytes(tdata)),
+             ("CODE", bytes(code)), ("CTAB", struct.pack(f">{len(tab)}L", *tab)),
+             ("LMASK", struct.pack(f">{len(lmask)}L", *lmask)), ("CDEB", struct.pack(f">{len(deb)}L", *deb)), ("FOND", bytes(fond)),
+             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal]))]
+    return blocs
+
+
+PAD = 25                                 # lignes de marge du fond (avant et apres)
+FOND_LIGNE = NG_SRC * 8                  # 320 octets entre deux lignes d'une version du fond
+RUBAN_LIGNE = 168
+LEA_A0, LEA_A1 = 0x41E8, 0x43E9          # lea d16(a0),a0 ; lea d16(a1),a1
+
+
+def tuile_code(lignes):
+    """Routine d'une tuile (lignes : 25 listes de groupes (type, masque.l, p01.l, p23.l)) -> (code, entrees, debuts) :
+    entrees[k] = offset (octets) ou commencer a la ligne k ; debuts[k] = offset du code de la ligne k (25 : la
+    sortie) : pour finir avant la ligne k, l'aiguillage y ecrit un bra.w vers la sortie, puis remet le code.
+    Registres : a0 = fond, a1 = ruban (a l'entree : debut de la ligne k de la tuile), a3 / a4 = ces memes adresses
+    (gardees par l'aiguillage). Vide : copie, melange : (fond & masque) | tuile, plein ou fige : rien (deja dans le
+    ruban). Les sauts (lignes, groupes pleins) sont regroupes en un lea avant l'acces suivant ; sortie : a0 / a1 sur
+    la meme ligne de la tuile suivante (a3 / a4 + largeur), puis move.l (a2)+,a5 ; move.l a0,a3 ; move.l a1,a4 ;
+    jmp (a5)."""
+    larg = 8 * len(lignes[0])
+    mots = []
+    pos = [0, 0]                         # position courante de a0, a1 (octets depuis le debut de la tuile)
+    debuts = []                          # (mot de debut de ligne, position attendue)
+
+    def aller(c0, c1):
+        for k, (c, op) in enumerate(((c0, LEA_A0), (c1, LEA_A1))):
+            d = c - pos[k]
+            if d:
+                assert -32768 <= d < 32768
+                mots.extend([op, d & 0xFFFF])
+                pos[k] = c
+    for ly, gs in enumerate(lignes):
+        debuts.append((len(mots), tuple(pos)))
+        for j, (ty, m, p01, p23) in enumerate(gs):
+            if ty >= 2:                      # plein ou fige : deja dans le ruban
+                continue
+            aller(ly * FOND_LIGNE + 8 * j, ly * RUBAN_LIGNE + 8 * j)
+            if ty == 0:
+                mots.extend(mp.OP_COPIE)
+            else:
+                for p in (p01, p23):
+                    mots.extend([0x2018, 0x0280, m >> 16, m & 0xFFFF, 0x0080, p >> 16, p & 0xFFFF, 0x22C0])
+            pos[0] += 8
+            pos[1] += 8
+    if any(len(mots) - m == 1 for m, _ in debuts):
+        mots.append(0x4E71)              # nop : un bra.w ecrit en debut de ligne ne doit pas deborder sur la sortie
+    sortie = len(mots)
+    mots.extend([0x41EB, larg, 0x43EC, larg,  # lea larg(a3),a0 ; lea larg(a4),a1
+                 0x2A5A, 0x2648, 0x2849, 0x4ED5])  # move.l (a2)+,a5 ; a0->a3 ; a1->a4 ; jmp (a5)
+    # entrees : directes si la position attendue en debut de ligne est celle de l'entree (debut de la ligne),
+    # sinon un relais : lea, lea, bra.w
+    entrees = []
+    for ly, (m0, p) in enumerate(debuts):
+        d0, d1 = p[0] - ly * FOND_LIGNE, p[1] - ly * RUBAN_LIGNE
+        if not d0 and not d1:
+            entrees.append(2 * m0)
+            continue
+        entrees.append(2 * len(mots))
+        if d0:
+            mots.extend([LEA_A0, d0 & 0xFFFF])
+        if d1:
+            mots.extend([LEA_A1, d1 & 0xFFFF])
+        mots.extend([0x6000, (2 * (m0 - len(mots)) - 2) & 0xFFFF])
+    return struct.pack(f">{len(mots)}H", *mots), entrees, [2 * m for m, _ in debuts] + [2 * sortie]
+
+
+def palettes(mem):
+    """[bande 3][16] couleurs $0RGB de l'Amiga."""
+    pp = palette_pp(mem, PAL_ARRIVEE)
+    p = [0] * 16
+    for k in range(7):
+        p[1 + k] = pp[k]
+    for i, pl in enumerate(FOND_PLACES):
+        if pl:
+            p[pl] = FOND_COUL[i]
+    return p * 3
+
+
+def fenetres_heros(carte, tuiles):
+    """Fenetres (groupe de 16 px, rangee du haut) ou le heros (x 140, y 101) est dans un passage : tuile sous ses
+    pieds (c + 4, r + 5) pas pleine a plus de moitie (comme groupes_souterrains.py)."""
+    pleine = np.array([(t != 0).mean() > 0.5 for t in tuiles])
+    res = []
+    for r in range(RANGEES - 7):
+        for g0 in range(0, COLS * 2 - 21):
+            c = g0 // 2
+            if c + 4 < COLS and not pleine[carte[(c + 4) * RANGEES + r + 4]]:
+                res.append((g0, r))
+    return res
+
+
+TOUR_N = 64  # fenetres mesurees par SOUTERT (une sur len / TOUR_N)
+
+
+def ecrire_tour(sortie, carte, tuiles):
+    f = fenetres_heros(carte, tuiles)
+    pas = len(f) / TOUR_N
+    choix = [f[int(k * pas)] for k in range(TOUR_N)]
+    with open(os.path.join(sortie, "souter_tour.h"), "w") as fh:
+        fh.write("// genere par tools-py/make_souter.py : fenetres mesurees par SOUTERT (groupe, rangee)\n")
+        fh.write(f"#define TOUR_N {TOUR_N}\nstatic const s16 tour_pos[TOUR_N][2] = {{\n")
+        fh.write(",\n".join(f"\t{{ {g}, {r} }}" for g, r in choix) + "\n};\n")
+
+
+def nom_fichier(seuil, remplir=False):
+    if remplir:
+        return f"SOUTERR{seuil}.BIN"
+    return f"SOUTER{seuil}.BIN" if seuil else "SOUTER.BIN"
+
+
+def ecrire(sortie, seuil=0, remplir=False):
+    blocs = construire(seuil, remplir)
+    _, carte, tuiles = tuiles_arbre()
+    if not seuil:                        # (en-tetes : ceux du fichier exact, les blocs sont les memes)
+        ecrire_tour(sortie, carte, tuiles)
+    os.makedirs(sortie, exist_ok=True)
+    off, offs = 4 * len(blocs), []
+    for _, d in blocs:
+        offs.append(off)
+        off += (len(d) + 3) & ~3
+    with open(os.path.join(sortie, nom_fichier(seuil, remplir)), "wb") as f:
+        f.write(struct.pack(f">{len(blocs)}L", *offs))
+        for _, d in blocs:
+            f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
+    if seuil:
+        print(f"{nom_fichier(seuil, remplir)} : {off} octets")
+        return
+    with open(os.path.join(sortie, "souter.h"), "w") as f:
+        f.write("// genere par tools-py/make_souter.py\n#pragma once\n")
+        for k, (b, d) in enumerate(blocs):
+            f.write(f"#define SO_{b} {k}  // {len(d)} octets\n")
+        f.write(f"#define SO_NBLOCS {len(blocs)}\n#define SO_TAILLE {off}\n")
+        f.write(f"#define SO_RANGEES {RANGEES}\n#define SO_COLS {COLS}\n#define SO_NTUILES {NTUILES}\n")
+        f.write(f"#define SO_FH {FH}\n#define SO_BANDEAU {BANDEAU}\n#define SO_NG_SRC {NG_SRC}\n")
+        f.write(f"#define SO_PAD {PAD}  // lignes de marge avant le fond\n")
+    print(f"{nom_fichier(seuil)} : {off} octets")
+
+
+def trous_figes(camera, y0, seuil):
+    """[200][320] : pixels transparents des groupes figes (seuil) de la fenetre : la seule difference permise entre
+    une capture en mouvement de SOUTER<seuil>.BIN et le rendu de reference."""
+    _, carte, tuiles = tuiles_arbre()
+    m = np.zeros((200, 320), bool)
+    for i in range(FH):
+        y = y0 + i
+        r, ly = divmod(y, 25)
+        for x in range(320):
+            X = camera + x
+            t = tuiles[carte[(X // 32) * RANGEES + r]]
+            g = t[ly, (X % 32) // 16 * 16:(X % 32) // 16 * 16 + 16]
+            n0 = int((g == 0).sum())
+            m[BANDEAU + i, x] = 0 < n0 <= seuil and t[ly, X % 32] == 0
+    return m
+
+
+def reference(camera, y0, png, remplir=0):
+    """Ecran attendu (320x200) : bandeau noir (lignes 0-15), puis 184 lignes du souterrain : premier
+    plan du monde (x = camera + px, y = y0 + ligne), sinon fond a la colonne (px + camera / 2) mod 320."""
+    from PIL import Image
+    mem, carte, tuiles = tuiles_arbre()
+    if remplir:
+        tuiles = remplir_trous(tuiles, remplir)
+    pal = palettes(mem)
+    f = np.array(FOND_PLACES)[fond_indices()]
+    img = np.zeros((200, 320), np.int32)
+    for i in range(FH):
+        y = y0 + i
+        r, ly = divmod(y, 25)
+        for x in range(320):
+            X = camera + x
+            v = tuiles[carte[(X // 32) * RANGEES + r]][ly, X % 32]
+            img[BANDEAU + i, x] = pal[v] if v else pal[f[i, (x + camera // 2) % 320]]
+    rgb = np.stack([(img >> 8) & 15, (img >> 4) & 15, img & 15], -1).astype(np.uint8) * 17
+    Image.fromarray(rgb).save(png)
+    print(png)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--figes":
+        # --figes CAMERA Y0 SEUIL capture.png reference.png : differences hors des trous figes
+        from PIL import Image
+        cap, ref = [np.array(Image.open(f).convert("RGB")).astype(int) for f in sys.argv[5:7]]
+        cap = cap[::2, ::2] if cap.shape[0] == 400 else cap
+        d = ((cap + 8) // 17 != (ref + 8) // 17).any(axis=2)
+        m = trous_figes(int(sys.argv[2], 0), int(sys.argv[3], 0), int(sys.argv[4]))
+        print(f"{d.sum()} pixels differents, dont {(d & ~m).sum()} hors des trous figes ({m.sum()} pixels de trous)")
+        sys.exit(1 if (d & ~m).any() else 0)
+    if len(sys.argv) > 1 and sys.argv[1] == "--ref":
+        reference(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], int(sys.argv[5]) if len(sys.argv) > 5 else 0)
+    else:
+        a = sys.argv[2] if len(sys.argv) > 2 else "0"   # n : trous figes ; Rn : trous remplis
+        ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data", int(a.lstrip("R")), a.startswith("R"))

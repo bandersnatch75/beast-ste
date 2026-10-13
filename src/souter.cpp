@@ -1,0 +1,742 @@
+//======================================================================================================================
+//	Prototype des souterrains (STE, AGT) : voir docs/souterrains-ste.md
+//
+//	Lignes 0-15 : bandeau fixe (noir ; plus tard l'energie). Lignes 16-199 : 184 lignes du souterrain, un "ruban" en
+//	2D qui defile en materiel avec le premier plan : lignes de 21 groupes de 16 px qui se suivent, la ligne y du monde
+//	a la position y mod R d'un anneau de R lignes (groupe w a ruban + 168 (y mod R) + 8 w : deux groupes visibles en
+//	meme temps n'ont jamais la meme adresse). Quand la fenetre passe la fin de l'anneau, la liste du Timer B
+//	(src/liste.s) change l'adresse video en cours de trame. Les 2 premieres lignes de l'anneau sont recopiees apres
+//	sa fin : le changement peut etre retarde de 1 ou 2 lignes s'il tombe trop pres d'un changement de couleurs
+//	(entrees espacees de 2 lignes au moins).
+//	A chaque image : groupes pleins qui entrent dans la fenetre de ce tampon (pleins), puis le fond est recompose dans
+//	les groupes vides (copie) et melanges (masque) par les tuiles compilees (src/compo_sout.s, tools-py/make_souter.py).
+//	Fond : 16 versions decalees ; il defile a mi-vitesse (colonne du fond = (x + camera / 2) mod 320), jamais en y.
+//
+//	Commandes : fleches (gauche/droite : 2 px par tick, haut/bas : 1 ligne par tick), Echap.
+//	Variantes : -DCAMERA=n -DY0=n (depart : x et y du monde du coin haut gauche), -DAUTOTEST=1 (droite et bas, demi-
+//	tour aux bords ; 3 : bas seulement ; 9 : immobile ; BENCH sans AUTOTEST : droite), -DBENCH=n (mesure : n images de 2 ticks sans attente),
+//	-DFIGE=n (un tick par image, l'image n reste affichee : comparaison au rendu de reference, make_souter.py --ref).
+//======================================================================================================================
+
+#include <mint/sysbind.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "agtsys/common_cpp.h"
+#include "agtsys/ealloc.h"
+#include "agtsys/system.h"
+#include "agtsys/shifter.h"
+#include "agtsys/input.h"
+#include "agtsys/spritesheet.h"
+#include "agtsys/slabsheet.h"
+#include "agtsys/entity.h"
+
+#include "souter.h"
+#if TOUR
+#include "souter_tour.h"
+#endif
+
+machine machinestate;
+
+S_SUPER_SSP(AGT_CONFIG_STACK);
+
+AGT_MAIN;
+
+#ifndef CAMERA
+#define CAMERA 448
+#endif
+#ifndef Y0
+#define Y0 0
+#endif
+#ifndef AUTOTEST
+#define AUTOTEST 0
+#endif
+#ifndef BENCH
+#define BENCH 0
+#endif
+#ifndef FIGE
+#define FIGE 0
+#endif
+#ifndef FICHIER									// donnees : SOUTERR6.BIN (trous de 6 px au plus remplis), SOUTER.BIN (exact),
+#define FICHIER "SOUTERR6.BIN"					//  SOUTER6.BIN (figes : scintillent, triple tampon)
+#endif
+#ifndef TOUR										// mesure de la composition seule sur TOUR_N fenetres (souter_tour.h)
+#define TOUR 0
+#endif
+#ifndef MODE_B									// 1 : les lignes sans tuile montrent le fond (rien a composer) ; 0 : toutes en A
+#define MODE_B 1
+#endif
+#ifndef COMPO_FOIS								// mesure : composition faite 0, 1 ou 2 fois par image
+#define COMPO_FOIS 1
+#endif
+
+static const int H = 200;
+static const int FH = SO_FH;					// lignes du souterrain (16-199)
+static const int Y_DECOR = SO_BANDEAU;			// premiere ligne du souterrain a l'ecran
+static const int NG = 21;
+static const int RUBAN_LIGNE = NG * 8;
+static const int R = 9 * 25;					// lignes de l'anneau : 9 rangees (une rangee n'est jamais coupee)
+static const int RUBAN_TAILLE = RUBAN_LIGNE * (R + 2) + 8 * (SO_COLS * 2 + NG) + 256;
+static const int BANDEAU_LIGNE = 160;
+static const int FOND_LIGNE = SO_NG_SRC * 8;	// fond : [version 16][ligne 184][groupe 40]
+static const int CAM_MAX = SO_COLS * 32 - 336;	// fenetre de 21 groupes dans la carte
+static const int Y_MAX = SO_RANGEES * 25 - FH;
+static const s16 BANDES_Y[2] = { Y_DECOR + 75, Y_DECOR + 150 };	// couleurs du premier plan (copperlist $27620)
+
+// donnees (SOUTER.BIN, make_souter.py)
+static u8 *dat;
+static const u8 *carte, *ttypes, *fond;
+static const u32 *tdata;
+static const u16 *pal;							// [bande 3][16]
+static u32 *ctab;								// [variante 3][tuile][ligne 25] adresses des entrees
+static const u32 *lmask;						// [variante 3][tuile] : bit ly = ligne avec un pixel de tuile
+static u32 *cdeb;								// [variante 3][tuile][26] : debut du code de chaque ligne, sortie
+static u16 *cases;								// carte de travail : [colonne][rangee] tuile * 25, * 26, * 4
+
+static const int NB_TAMPONS = 3;
+static u8 *ruban[NB_TAMPONS];
+static s16 prec_w[NB_TAMPONS] = { -1000, -1000, -1000 }, prec_y[NB_TAMPONS] = { -1000, -1000, -1000 };
+static u8 *bandeau;
+
+static shifter_ste shift;
+
+static const int SEGS_MAX = 40;					// segments de composition (lignes en mode A d'une rangee)
+struct so_patch_t { u32 adr; s16 dep; } __attribute__((packed));
+struct so_seg_t { const u8 *fond; u8 *ruban; const u32 *plan; s16 np; so_patch_t p[11]; } __attribute__((packed));	// ligne a
+struct so_compo_t { s16 n; s16 libre; so_seg_t s[SEGS_MAX]; };
+struct so_rangees_t { const u16 *cas; const u32 *lmask; u16 *tu25; u32 *masque; s16 nr, impair; u16 *tu26; const u32 *cdeb;
+	u32 *plan0; u32 fin; };
+struct so_compo_t;
+struct so_segs_t { so_compo_t *cfg; s16 nr, ly0, nb, ra; const s16 *bs, *be; const u8 *fv; u8 *ruban; const u32 *plan0;
+	const u16 *tu25, *tu26; const u32 *ctab, *cdeb; u32 *plans; u32 fin; };
+struct ev_t { s16 y; u8 f; u8 libre; u32 adr; u16 pas; u8 hs, lw; };	// liste : source montree a partir de la ligne y
+struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien; };
+struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n; };
+extern "C"
+{
+	void souter_composer(const so_compo_t *cfg);
+	void souter_pleins(const so_pleins_t *p);
+	struct so_rangees_t;
+	void souter_rangees(const so_rangees_t *p);
+	void souter_segments(const so_segs_t *p);
+	struct so_liste_t;
+	void souter_liste(const so_liste_t *p);
+	void souter_fin_segment();
+	void liste_vbl();
+	void liste_arret();
+	void liste_rien();
+	extern u8 *liste_active;
+	extern u8 * volatile liste_attente;
+	extern u16 liste_rythme;
+	extern const u16 *liste_pal0;
+	extern u8 * volatile liste_armee;
+	void boucle_etalon(long n);
+	void prof_demarrer();
+	u32 prof_temps();
+}
+// profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
+static u32 prof[8];
+#if TOUR
+static u32 tour_t[TOUR_N];
+static s16 tour_nb[TOUR_N];
+#endif
+#define PROF(k, x) { u32 t0_ = prof_temps(); x; prof[k] += prof_temps() - t0_; }
+
+static u32 plans[SEGS_MAX][12];					// plan de chaque segment (11 tuiles + fin de segment)
+
+static bool charger(const char *nom)
+{
+	long f = Fopen(nom, 0);
+	if (f < 0)
+		return false;
+	long taille = Fseek(0, (short)f, 2);
+	Fseek(0, (short)f, 0);
+	dat = (u8 *)Malloc(taille);
+	if (!dat)
+		return false;
+	long lu = Fread((short)f, taille, dat);
+	Fclose((short)f);
+	if (lu != taille)
+		return false;
+	const u32 *offs = (const u32 *)dat;
+	carte = dat + offs[SO_CARTE];
+	ttypes = dat + offs[SO_TTYPES];
+	tdata = (const u32 *)(dat + offs[SO_TDATA]);
+	fond = dat + offs[SO_FOND];
+	pal = (const u16 *)(dat + offs[SO_PAL]);
+	ctab = (u32 *)(dat + offs[SO_CTAB]);
+	u32 code = (u32)(dat + offs[SO_CODE]);
+	for (s16 i = 0; i < 3 * SO_NTUILES * 25; i++)
+		ctab[i] += code;
+	lmask = (const u32 *)(dat + offs[SO_LMASK]);
+	cdeb = (u32 *)(dat + offs[SO_CDEB]);
+	cases = (u16 *)Malloc((s32)SO_COLS * SO_RANGEES * 6);
+	if (!cases)
+		return false;
+	for (s16 i = 0; i < SO_COLS * SO_RANGEES; i++)
+	{
+		u16 t = carte[i];
+		cases[3 * i] = 25 * t;
+		cases[3 * i + 1] = 26 * t;
+		cases[3 * i + 2] = 4 * t;
+	}
+	for (s16 i = 0; i < 3 * SO_NTUILES * 26; i++)
+		cdeb[i] += code;
+	fond += (u32)SO_PAD * FOND_LIGNE;			// (marges avant et apres : lignes hors de la fenetre)
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//	Composition
+
+// groupes pleins des groupes [wa, wz) des lignes [ya, yz) du monde : ecrits dans le ruban (une colonne de groupes
+// par appel de souter_pleins, src/compo_sout.s)
+static const u8 *fond_fen;						// fond de l'image : ligne 0 de la fenetre, groupe w0 (fige)
+static s16 fen_w0, fen_y0;
+
+static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
+{
+	if (wa >= wz || ya >= yz)
+		return;
+	static so_pleins_t p;
+	p.anneau = (u32)RUBAN_LIGNE * R;
+	p.ly = ya % 25;
+	p.n = yz - ya;
+	u16 off = (u16)(RUBAN_LIGNE * (ya % R));
+	for (s16 w = wa; w < wz; w++)
+	{
+		p.dst = ruban[b] + off + 8 * w;
+		p.fin = ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w;
+		p.col = carte + (w >> 1) * SO_RANGEES + ya / 25;
+		p.ttypes = ttypes + (w & 1);
+		p.tdata = (const u8 *)tdata + 16 * (w & 1);
+		p.fond = fond_fen + (s32)FOND_LIGNE * (ya - fen_y0) + 8 * (w - fen_w0);
+		souter_pleins(&p);
+	}
+}
+
+// groupes pleins de la fenetre (w0, y0) absents de la fenetre precedente de ce tampon (les autres y sont encore : une
+// cellule visible garde son adresse tant qu'elle reste visible) : lignes nouvelles, puis colonnes nouvelles
+static void pleins(s16 b, s16 w0, s16 y0)
+{
+	s16 pw = prec_w[b], py = prec_y[b];
+	prec_w[b] = w0;
+	prec_y[b] = y0;
+	if (w0 - pw >= NG || pw - w0 >= NG || y0 - py >= FH || py - y0 >= FH)
+	{
+		pleins_rect(b, w0, w0 + NG, y0, y0 + FH);
+		return;
+	}
+	s16 ca = y0 > py ? y0 : py, cz = y0 < py ? y0 + FH : py + FH;	// lignes communes [ca, cz)
+	pleins_rect(b, w0, w0 + NG, y0, ca);
+	pleins_rect(b, w0, w0 + NG, cz, y0 + FH);
+	if (w0 < pw)
+		pleins_rect(b, w0, pw, ca, cz);
+	else
+		pleins_rect(b, pw + NG, w0 + NG, ca, cz);
+}
+
+static bool proche(s16 a, s16 b) { return a != b && a - b < 2 && b - a < 2; }
+
+// Lignes en mode B (lignes d'ecran [s, e) : sans aucun pixel de tuile dans la fenetre, elles montrent le fond, rien a
+// composer) : au moins B_MIN lignes, pas a une ligne d'une autre entree de la liste (ligne 16, bandes de couleurs,
+// autres changements de mode : entrees espacees de 2 lignes au moins)
+static const int B_MAX = 16, B_MIN = 8;		// (un segment B coute ~9000 cycles par image : 2 entrees, 2 segments A)
+static s16 nb_b, b_s[B_MAX], b_e[B_MAX];
+static s16 fen_q;								// camera / 2 (fond)
+
+static void composer_fenetre(s16 b, s16 cam, s16 y0)
+{
+	s16 w0 = cam >> 4;
+	s16 q = cam >> 1;							// fond : colonne (16 w0 - q) mod 320 au debut du groupe w0
+	s16 cf = (s16)(((16 * (s32)w0 - q) % 320 + 320) % 320);
+	const u8 *fv = fond + (u32)FOND_LIGNE * FH * (cf & 15) + 8 * (cf >> 4);
+	fond_fen = fv;
+	fen_w0 = w0;
+	fen_y0 = y0;
+	fen_q = q;
+	PROF(0, pleins(b, w0, y0));
+	u32 t_dec = prof_temps();
+	// tuiles des rangees de la fenetre : 11 (paires ; demi-tuile au bord), et lignes ou elles ont des pixels
+	s16 r0 = (s16)(y0 / (s16)25), ly0 = (s16)(y0 - 25 * r0);
+	s16 nr = (s16)((s16)(ly0 + (s16)(FH + 24)) / (s16)25);
+	s16 c0 = w0 >> 1;
+	// (gardees tant que la colonne et la rangee du haut ne changent pas)
+	static u16 tu25[9][11];						// (variante * 256 + tuile) * 25 : indices des entrees dans ctab
+	static u16 tu26[9][11];						//  * 26 : dans cdeb
+	static u32 rmask[9];
+	static u32 plan0[9][12];					// plan des rangees entieres (lignes 0-24)
+	static s16 cle_w0 = -1, cle_r0 = -1, cle_nr = -1;
+	if (w0 != cle_w0 || r0 != cle_r0 || nr != cle_nr)
+	{
+		cle_w0 = w0;
+		cle_r0 = r0;
+		cle_nr = nr;
+		static so_rangees_t sr;
+		sr.cas = cases + 3 * (c0 * SO_RANGEES + r0);
+		sr.lmask = lmask;
+		sr.tu25 = &tu25[0][0];
+		sr.masque = rmask;
+		sr.nr = nr;
+		sr.impair = w0 & 1;
+		sr.tu26 = &tu26[0][0];
+		sr.cdeb = cdeb;
+		sr.plan0 = &plan0[0][0];
+		sr.fin = (u32)souter_fin_segment;
+		souter_rangees(&sr);
+	}
+	u32 t_1 = prof_temps();
+	prof[5] += t_1 - t_dec;
+	// mode B : suites de lignes sans tuile (lignes d'ecran), puis contraintes de la liste
+	nb_b = 0;
+#if MODE_B
+	{
+		s16 s0 = -1;							// debut de la suite en cours (ligne d'ecran)
+		s16 L = Y_DECOR;
+		for (s16 k = 0; k < nr; k++)
+		{
+			s16 la = k ? 0 : ly0, lz = 25;
+			if ((s16)(25 * k + lz - ly0) > FH)
+				lz = (s16)(FH + ly0 - 25 * k);
+			u32 m = rmask[k] >> la;
+			u32 tout = ((u32)1 << (lz - la)) - 1;	// lignes de la rangee dans la fenetre
+			if ((m & tout) == tout)				// toutes avec des tuiles
+			{
+				if (s0 >= 0)
+				{
+					if (nb_b < B_MAX)
+					{
+						b_s[nb_b] = s0;
+						b_e[nb_b++] = L;
+					}
+					s0 = -1;
+				}
+				L += lz - la;
+				continue;
+			}
+			if (!(m & tout))					// aucune
+			{
+				if (s0 < 0)
+					s0 = L;
+				L += lz - la;
+				continue;
+			}
+			for (s16 ly = la; ly < lz; ly++, L++, m >>= 1)
+			{
+				if (!(m & 1))
+				{
+					if (s0 < 0)
+						s0 = L;
+				}
+				else if (s0 >= 0)
+				{
+					if (nb_b < B_MAX)
+					{
+						b_s[nb_b] = s0;
+						b_e[nb_b++] = L;
+					}
+					s0 = -1;
+				}
+			}
+		}
+		if (s0 >= 0 && nb_b < B_MAX)
+		{
+			b_s[nb_b] = s0;
+			b_e[nb_b++] = H;
+		}
+		s16 n = 0, der = Y_DECOR;				// derniere entree
+		for (s16 i = 0; i < nb_b; i++)
+		{
+			s16 sb = b_s[i], eb = b_e[i];
+			while (proche(sb, der) || proche(sb, BANDES_Y[0]) || proche(sb, BANDES_Y[1]))
+				sb++;
+			if (eb < H)
+				while (proche(eb, BANDES_Y[0]) || proche(eb, BANDES_Y[1]))
+					eb--;
+			if (eb - sb < B_MIN)
+				continue;
+			b_s[n] = sb;
+			b_e[n++] = eb;
+			der = eb < H ? eb : sb;
+		}
+		nb_b = n;
+	}
+#endif
+	u32 t_2 = prof_temps();
+	prof[6] += t_2 - t_1;
+	// segments de composition : lignes de chaque rangee hors du mode B (et dans la fenetre)
+	static so_compo_t cfg;
+	static so_segs_t ss;
+	ss.cfg = &cfg;
+	ss.nr = nr;
+	ss.ly0 = ly0;
+	ss.nb = nb_b;
+	ss.ra = r0 % 9;
+	ss.bs = b_s;
+	ss.be = b_e;
+	ss.fv = fv;
+	ss.ruban = ruban[b] + 8 * w0;
+	ss.plan0 = &plan0[0][0];
+	ss.tu25 = &tu25[0][0];
+	ss.tu26 = &tu26[0][0];
+	ss.ctab = ctab;
+	ss.cdeb = cdeb;
+	ss.plans = &plans[0][0];
+	ss.fin = (u32)souter_fin_segment;
+	souter_segments(&ss);
+	prof[4] += prof_temps() - t_dec;
+	prof[7] += prof_temps() - t_2;
+	for (s16 k = 0; k < COMPO_FOIS; k++)
+		PROF(1, souter_composer(&cfg));
+	// lignes 0 et 1 de l'anneau recopiees apres sa fin (changement d'adresse retarde)
+	u32 *s = (u32 *)(ruban[b] + 8 * w0), *d = (u32 *)(ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w0);
+	for (s16 k = 0; k < 2 * RUBAN_LIGNE / 4; k++)
+		d[k] = s[k];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//	Liste d'affichage (src/liste.s ; generateur repris de plaine.cpp)
+
+static const int LISTE_ENTETE = 10;
+static const int LISTE_MOTS = 3200;			// (au plus ~50 entrees de 54 mots au plus)
+static u16 listes[NB_TAMPONS][LISTE_MOTS];
+
+struct code_t
+{
+	u16 *p;
+	u16 *suivant;
+	inline void mot(u16 m) { *p++ = m; }
+	inline void octet(u8 v, u16 adr) { mot(0x11FC); mot(v); mot(adr); }
+	inline void long_(u32 v, u16 adr) { mot(0x21FC); mot(v >> 16); mot((u16)v); mot(adr); }
+	inline void mot_(u16 v, u16 adr) { mot(0x31FC); mot(v); mot(adr); }
+};
+struct etat_liste { s16 n, y_prec; u16 *tbdr1, *tbdr2; };
+
+static void entree(code_t &c, u16 *liste, etat_liste &e, s16 y, u16 cible)
+{
+	if (e.n == 0)
+	{
+		liste[0] = y - 1;
+		liste[1] = 0;
+		*(u32 *)&liste[2] = (u32)c.p;
+	}
+	else
+	{
+		if (e.n == 1)
+			liste[1] = y - e.y_prec;
+		else
+			*e.tbdr2 = y - e.y_prec;
+		c.suivant[0] = (u16)((u32)c.p >> 16);
+		c.suivant[1] = (u16)(u32)c.p;
+	}
+	e.y_prec = y;
+	e.n++;
+	c.mot(0x48E7); c.mot(0xC080);				// movem.l d0-d1/a0,-(sp)
+	c.mot(0x41F8); c.mot(0x8207);				// lea $ffff8207.w,a0
+	c.mot(0x7228);								// moveq #40,d1
+	c.mot(0x0108); c.mot(0x0000);				// .w: movep.w 0(a0),d0
+	c.mot(0x0C40); c.mot(cible);				// cmp.w #cible,d0
+	c.mot(0x57C9); c.mot(0xFFF6);				// dbeq d1,.w
+}
+
+static void fin_entree(code_t &c, etat_liste &e)
+{
+	c.mot(0x11FC); e.tbdr2 = e.tbdr1; e.tbdr1 = c.p; c.mot(0); c.mot(0xFA21);	// move.b #ecart,tbdr
+	u32 rien = (u32)liste_rien;
+	c.mot(0x21FC); c.suivant = c.p; c.mot(rien >> 16); c.mot((u16)rien); c.mot(0x0120);	// move.l #suivante,$120.w
+	c.mot(0x08B8); c.mot(0); c.mot(0xFA0F);		// bclr #0,isra
+	c.mot(0x4CDF); c.mot(0x0103);				// movem.l (sp)+,d0-d1/a0
+	c.mot(0x4E73);								// rte
+}
+
+static void couleurs_pp(code_t &c, const u16 *p)	// places 1-7
+{
+	c.long_(((u32)p[1] << 16) | p[2], 0x8242);
+	c.long_(((u32)p[3] << 16) | p[4], 0x8246);
+	c.long_(((u32)p[5] << 16) | p[6], 0x824A);
+	c.mot_(p[7], 0x824E);
+}
+
+static void video(code_t &c, u32 adr, u8 hs, u8 lw)
+{
+	c.octet((u8)(adr >> 16), 0x8205);
+	c.octet((u8)(adr >> 8), 0x8207);
+	c.octet((u8)adr, 0x8209);
+	c.octet(hs, 0x8265);
+	c.octet(lw, 0x820F);
+}
+
+// Entrees de la liste : ligne 16 (debut du souterrain), bandes de couleurs, debuts et fins des segments B, et fin de
+// l'anneau dans un segment A (lignes 0 et 1 de l'anneau recopiees apres sa fin : le changement d'adresse peut venir
+// 0 a 2 lignes apres la fin de l'anneau, pas a une ligne d'une autre entree).
+enum { E_VIDEO = 1, E_BANDE1 = 2, E_BANDE2 = 4 };
+
+static void preparer_liste(s16 b, s16 cam, s16 y0)
+{
+	u16 *l = listes[b];
+	while (liste_armee == (u8 *)l) { }
+	s16 w0 = cam >> 4;
+	u8 hs_a = cam & 15, lw_a = hs_a ? 0 : 4;
+	s16 qq = fen_q % 320;						// mode B : fond (version 0) a la colonne qq
+	u8 hs_b = qq & 15, lw_b = hs_b ? (FOND_LIGNE - 168) / 2 : (FOND_LIGNE - 160) / 2;
+	const u8 *fb = fond + 8 * (qq >> 4);
+	static ev_t ev[3 * B_MAX + 8];
+	s16 n = 0;
+	// sources des segments : A depuis la ligne 16 (ou la fin d'un segment B), B ; plus les bandes
+	s16 ib = 0;
+	s16 L = Y_DECOR;
+	while (L < H)
+	{
+		bool mode_b = ib < nb_b && b_s[ib] == L;
+		ev_t &e = ev[n++];
+		e.y = L;
+		e.f = E_VIDEO;
+		if (mode_b)
+		{
+			e.adr = (u32)fb + (u16)(FOND_LIGNE * (L - Y_DECOR));
+			e.pas = FOND_LIGNE;
+			e.hs = hs_b;
+			e.lw = lw_b;
+			L = b_e[ib++];
+			continue;
+		}
+		s16 p = (s16)((y0 + L - Y_DECOR) % R);
+		e.adr = (u32)ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0;
+		e.pas = RUBAN_LIGNE;
+		e.hs = hs_a;
+		e.lw = lw_a;
+		s16 fin = ib < nb_b ? b_s[ib] : H;		// fin du segment A
+		s16 wl = L + (R - p);					// ligne qui lirait la position R de l'anneau
+		if (wl + 2 < fin)						// changement d'adresse necessaire (sinon : positions R, R + 1)
+		{
+			s16 j = wl;
+			for (s16 d = 0; d < 3; d++)
+			{
+				j = wl + d;
+				if (!proche(j, L) && !proche(j, BANDES_Y[0]) && !proche(j, BANDES_Y[1]) && !proche(j, fin))
+					break;
+			}
+			ev_t &w = ev[n++];
+			w.y = j;
+			w.f = E_VIDEO;
+			w.adr = (u32)ruban[b] + (u16)(RUBAN_LIGNE * (j - wl)) + 8 * w0;
+			w.pas = RUBAN_LIGNE;
+			w.hs = hs_a;
+			w.lw = lw_a;
+		}
+		L = fin;
+	}
+	// bandes de couleurs : fusionnees avec une entree de la meme ligne, sinon inserees (ordre des lignes)
+	for (s16 k = 0; k < 2; k++)
+	{
+		s16 yb = BANDES_Y[k];
+		s16 i = 0;
+		while (i < n && ev[i].y < yb)
+			i++;
+		if (i < n && ev[i].y == yb)
+		{
+			ev[i].f |= k ? E_BANDE2 : E_BANDE1;
+			continue;
+		}
+		for (s16 j = n; j > i; j--)
+			ev[j] = ev[j - 1];
+		n++;
+		ev[i].y = yb;
+		ev[i].f = k ? E_BANDE2 : E_BANDE1;
+	}
+	static so_liste_t sl;
+	sl.l = l;
+	sl.ev = ev;
+	sl.n = n;
+	sl.pal1 = pal + 16;
+	sl.pal2 = pal + 32;
+	sl.src = (u32)bandeau;
+	sl.pas = BANDEAU_LIGNE;
+	sl.rien = (u32)liste_rien;
+	souter_liste(&sl);
+}
+
+static void composer(s16 b, s16 cam, s16 y0)
+{
+	composer_fenetre(b, cam, y0);
+	PROF(2, preparer_liste(b, cam, y0));
+#ifdef ETALON
+	PROF(7, boucle_etalon(10000));				// (essai : 120000 cycles sans interruption = 0.75 VBL)
+#endif
+
+}
+
+static void montrer(s16 b)
+{
+#if !BENCH
+	while (liste_attente) { }
+#endif
+	liste_attente = (u8 *)listes[b];
+}
+
+static s16 tampon_libre(s16 b)
+{
+	for (;;)
+	{
+		b = b + 1 == NB_TAMPONS ? 0 : b + 1;
+		u8 *l = (u8 *)listes[b];
+		if (l != liste_armee && l != liste_attente)
+			return b;
+	}
+}
+
+static int echec(const char *m)
+{
+	printf("%s\r\n", m);
+	Crawcin();
+	return -1;
+}
+
+int AGT_EntryPoint()
+{
+	g_tracked_allocation_ += (int)(&end);
+	machinestate.configure();
+	printf("Souterrains (prototype STE) : chargement...\r\n");
+	if (!bSTE)
+		return echec("STE requis");
+	if (!charger(FICHIER))
+		return echec(FICHIER " : lecture impossible");
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		u8 *m = (u8 *)Malloc(RUBAN_TAILLE);
+		if (!m)
+			return echec("memoire insuffisante");
+		ruban[b] = (u8 *)(((u32)m + 255) & ~255);
+	}
+	bandeau = (u8 *)Malloc(BANDEAU_LIGNE * Y_DECOR + 256);
+	if (!bandeau)
+		return echec("memoire insuffisante");
+	bandeau = (u8 *)(((u32)bandeau + 255) & ~255);
+	memset(bandeau, 0, BANDEAU_LIGNE * Y_DECOR);
+	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
+
+	s16 cam = CAMERA, y0 = Y0;
+	s16 dx = 1, dy = 1;
+	long __attribute__((unused)) bench_vbl = 0;
+	{
+		machinestate.save();
+		shift.configure();
+		shift.save();
+		machinestate.claim();
+		AGT_InstallInputService();
+		shift.set_fieldmode(false);
+		shift.init(STLow200);
+		for (s16 bb = 0; bb < 2; bb++)
+			for (s16 k = 0; k < 16; k++)
+				shift.setcolour(bb, 0, k, pal[k]);
+		liste_pal0 = pal;
+		*(volatile u32 *)0xa0 = (u32)liste_vbl;
+#if BENCH
+		liste_rythme = 1;
+		prof_demarrer();
+#endif
+#if TOUR
+		for (s16 k = 0; k < TOUR_N; k++)
+		{
+			cam = 16 * tour_pos[k][0];
+			y0 = 25 * tour_pos[k][1];
+			composer_fenetre(1, cam, y0);		// (tampons hors de l'ecran : pleins deja ecrits ensuite)
+			prof[1] = prof[4] = 0;
+			composer_fenetre(1, cam, y0);
+			tour_t[k] = prof[1] + prof[4];		// composition et decoupe
+			tour_nb[k] = nb_b;					// segments B (2 entrees de liste chacun)
+		}
+#endif
+		composer(0, cam, y0);
+		liste_active = (u8 *)listes[0];
+		for (s16 k = 0; k < 8; k++)
+			prof[k] = 0;
+		u32 __attribute__((unused)) t_debut = prof_temps();
+		s16 b = 0;
+		s16 vbl_prec = g_vbl;
+		s16 image = 0;
+#if BENCH
+		s16 vbl_debut = g_vbl;
+#endif
+		for (;;)
+		{
+			if (key_states[1])
+				break;
+#if BENCH
+			if (image == BENCH)
+			{
+				bench_vbl = (s16)(vbl_debut - g_vbl);
+				prof[3] = prof_temps() - t_debut;
+				break;
+			}
+			s16 ticks = 2;
+#else
+			while ((s16)(vbl_prec - g_vbl) < 2) { }
+			s16 ticks = (s16)(vbl_prec - g_vbl);
+			vbl_prec = g_vbl;
+			if (ticks > 4)
+				ticks = 4;
+#endif
+#if FIGE
+			ticks = 1;
+			if (image >= FIGE)
+				continue;
+#endif
+			for (s16 t = 0; t < ticks; t++)
+			{
+#if AUTOTEST || BENCH
+				if (AUTOTEST != 3 && AUTOTEST != 9)
+				{
+					if (cam + 2 * dx > CAM_MAX || cam + 2 * dx < 0)
+						dx = -dx;
+					cam += 2 * dx;
+				}
+				if (AUTOTEST == 1 || AUTOTEST == 3)
+				{
+					if (y0 + dy > Y_MAX || y0 + dy < 0)
+						dy = -dy;
+					y0 += dy;
+				}
+#else
+				if (key_states[0x4b] && cam >= 2)
+					cam -= 2;
+				if (key_states[0x4d] && cam + 2 <= CAM_MAX)
+					cam += 2;
+				if (key_states[0x48] && y0 > 0)
+					y0--;
+				if (key_states[0x50] && y0 < Y_MAX)
+					y0++;
+#endif
+			}
+			b = tampon_libre(b);
+			composer(b, cam, y0);
+			montrer(b);
+			image++;
+		}
+		*(volatile u32 *)0xa0 = 0;
+		liste_arret();
+		shift.restore();
+		AGT_RemoveInputService();
+		machinestate.restore();
+	}
+#if TOUR
+	for (s16 k = 0; k < TOUR_N; k++)
+		printf("BENCH tour %d %d %ld %d\r\n", tour_pos[k][0], tour_pos[k][1], (long)(tour_t[k] * 651), tour_nb[k]);
+#endif
+#if BENCH
+	long c100 = bench_vbl * 100 / BENCH;
+	printf("BENCH souterrain camera %d y %d (AUTOTEST %d) : %ld.%02ld VBL par image (%d images)\r\n", CAMERA, Y0,
+		AUTOTEST, c100 / 100, c100 % 100, BENCH);
+	static const char *nom[8] = { "pleins", "composition", "liste", "total", "decoupe", " tuiles", " lignes B", " segments" };
+	for (s16 k = 0; k < 8; k++)
+	{
+		long c = (long)(prof[k] * 651 / BENCH * 100 / 160256);
+		printf("BENCH   %-12s %ld.%02ld VBL\r\n", nom[k], c / 100, c % 100);
+	}
+#endif
+	return 0;
+}
+
+entitydef_t entity_dictionary[] =
+{
+};
