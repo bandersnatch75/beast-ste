@@ -222,6 +222,23 @@ couleurs 1-7 de la bande 0 (la meme entree que l'adresse video).
 Verifie tick par tick contre beast-falcon (scripts ajoutes a une copie : 30 coups, 31 chute et mort dans la fosse) :
 coups (`SOUTERL6`, 159 ticks), mort (`SOUTERL7`, 90 ticks), accroupi (script 2, `SOUTERL2`, 100 ticks) : identiques.
 
+### Creatures de l'arbre (2026-10-14)
+Systeme des creatures de la plaine (`jeu.inl` : fiches, etapes, contact, projetee par un coup) repris dans
+`arbre.inl` avec les branches des souterrains de beast-falcon : apparition seulement au bord d'une rangee, sous-zone
+= rangee, objets pris (cle, potions) qui ne reapparaissent plus, prise (cle : message "FIND THE DOOR IT OPENS" et icone
+dans le bandeau ; potion : "FULL STRENGTH", energie au maximum), y qui suit le defilement vertical, evenement de la
+base `$63a`. Donnees (`make_souter.py creatures_bloc`, bloc CREA, format de la plaine) : les 8 fiches de la zone 1
+(etat `maison3`) et les 2 messages ; couleurs : la plus proche parmi les places fixes (0, 8-15).
+Verifie tick par tick contre beast-falcon (trace etendue : creature active, x, y, energie) : scripts 1 et 2
+(212 et 250 ticks), cle (`SOUTERC7`, script 5 de beast-falcon, 75 ticks), cle puis potion (`SOUTERC8`, script 6,
+125 ticks) : identiques. Image figee apres la prise de la cle : `SOUTERC9`.
+Pas encore : les creatures derriere le premier plan (fiches 2-4, rangee `$33`) sont dessinees devant.
+Plantage trouve par le proprietaire (coup sur la guepe) : deux defauts du dessin des images. (1) pas de decoupe
+horizontale : une image au bord ecrivait hors des 21 groupes de la ligne (dans les lignes B : avant le fond du
+tampon) ; decoupee comme la plaine (mot lu d'avance au bord gauche : `debut`). (2) la zone de sauvegarde sous les
+images (heros, extension, creature) debordait : agrandie, avec une garde. Le test au hasard (`SOUTERH1-3`) a maintenant
+aussi les coups : 3 x 40 000 ticks sans erreur.
+
 ### Ou on en est par rapport au budget
 A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
 ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele

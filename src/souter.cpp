@@ -126,7 +126,7 @@ struct passe_t
 	s16 debut;									// 1 : le premier mot dessine est le mot 0 de l'objet
 };
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis le fond)
-static const int TRACES = 16, SAUVE_TAILLE = 2 * 3 * 8 * SO_HEROS_H + 64;
+static const int TRACES = 24, SAUVE_TAILLE = 10 * 8 * 64;	// (heros, extension, creature : 8 groupes de 52 lignes)
 static trace_t traces[NB_TAMPONS][TRACES];
 static s16 nb_traces[NB_TAMPONS];
 static u8 sauve[NB_TAMPONS][SAUVE_TAILLE];
@@ -179,7 +179,7 @@ extern "C"
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
 static u32 prof[9];
 #ifdef TRACE
-static s16 trace[TRACE][5];
+static s16 trace[TRACE][9];
 #endif
 #if TOUR
 static u32 tour_t[TOUR_N];
@@ -211,6 +211,7 @@ static bool charger(const char *nom)
 	pal = (const u16 *)(dat + offs[SO_PAL]);
 	img_dat = dat + offs[SO_IMG];
 	mort_table = dat + offs[SO_MORT];
+	ob_crea = dat + offs[SO_CREA];
 	apal = (const u16 *)(dat + offs[SO_APAL]);
 	saut_table = (const s8 *)(dat + offs[SO_SAUT]);
 	ctab = (u32 *)(dat + offs[SO_CTAB]);
@@ -337,12 +338,13 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 			z = b_e[ib];
 		if (!mb && ib < nb_b && b_s[ib] < z)
 			z = b_s[ib];
-		s16 px;
+		s16 px, glo;							// glo : premier groupe visible de la ligne
 		u8 *ligne;
 		s16 pas;
 		if (mb)
 		{
 			px = qq + x;
+			glo = qq >> 4;
 			ligne = fondb[b] + (u16)(FOND_LIGNE * (L - Y_DECOR));
 			pas = FOND_LIGNE;
 		}
@@ -352,23 +354,41 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 			if (p + (z - L) > R)
 				z = L + (R - p);				// (fin de l'anneau)
 			px = cam + x;
+			glo = cam >> 4;
 			ligne = ruban[b] + (u16)(RUBAN_LIGNE * p);
 			pas = RUBAN_LIGNE;
 		}
-		s16 s = px & 15, n = z - L, l = l0 + L - Y_DECOR - y;
+		s16 g = px >> 4, s = px & 15, n = z - L, l = l0 + L - Y_DECOR - y;
+		s16 nw = s ? w + 1 : w;					// groupes couverts, decoupes aux 21 groupes visibles (comme la plaine)
+		s16 i0 = glo - g, i1 = glo + NG - g;
+		if (i0 < 0)
+			i0 = 0;
+		if (i1 > nw)
+			i1 = nw;
+		if (i1 <= i0)
+		{
+			L = z;
+			continue;
+		}
 		passe_t pa;
-		pa.dst = ligne + 8 * (px >> 4);
+		pa.dst = ligne + 8 * (g + i0);
 		pa.dpas = pas;
 		pa.n = n;
-		pa.src = plans + spas * l;
+		pa.src = plans + spas * l + 8 * i0;
 		pa.spas = spas;
-		pa.mots = s ? w + 1 : w;
-		pa.msk = masque + mpas * l;
+		pa.mots = i1 - i0;
+		pa.msk = masque + mpas * l + 2 * i0;
 		pa.mpas = mpas;
 		pa.skew = s;
 		pa.tampon = masque_tampon;
 		pa.coul = coul;
-		pa.debut = 1;
+		pa.debut = i0 == 0;
+		u16 taille = (u16)(8 * pa.mots * n);
+		if (!mb && d_sauve + taille > sauve[b] + SAUVE_TAILLE)	// (garde : la passe ne tient pas, pas dessinee)
+		{
+			L = z;
+			continue;
+		}
 		trace_t &t = traces[b][nb_traces[b]++];
 		t.dst = pa.dst;
 		t.pas = pas;
@@ -379,7 +399,7 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 		{
 			copie_rect(pa.dst, pas, d_sauve, 8 * pa.mots, t.nlongs, n);
 			t.sauve = d_sauve;
-			d_sauve += 8 * pa.mots * n;
+			d_sauve += taille;
 		}
 		objet_passe(&pa);
 		L = z;
@@ -395,6 +415,12 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 #if LOGIQUE
 	if (!(mort || flash || !invuln || (image_compte & 1)))
 		return;
+	if (m_actif && !m_retard && m_y >= 0x3c)	// creature (comme dessiner_monstre de beast-falcon) ; derriere le
+	{											//  premier plan (fiches 2-4) : pas encore, dessinee devant
+		s16 d = m_x - arbre_base();
+		if (d >= -0x4e && d < 0x52)
+			dessiner_image(b, cam, y0, cr_image(m_img), SO_HEROS_X + 2 * d, m_y - M_VSTART);
+	}
 	bool g = direction < 0;
 	s16 c = flash && !mort ? FLASH_COUL : -1;
 	dessiner_image(b, cam, y0, heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0), SO_HEROS_X, heros_y,
@@ -440,7 +466,7 @@ static void bandeau_dessiner(s16 b)
 	if (e > 99)
 		e = 99;
 	s16 dz = e / 10, u = e % 10;
-	s16 g = (s16)((coeur_img << 8) | (dz << 4) | u);
+	s16 g = (s16)((cle << 12) | (coeur_img << 8) | (dz << 4) | u);
 	if (sig[b] == g)
 		return;
 	sig[b] = g;
@@ -450,6 +476,10 @@ static void bandeau_dessiner(s16 b)
 	image_fixe(t, SO_COEUR + coeur_img, SO_HUD_COEUR_X, 0);
 	image_fixe(t, SO_CHIFFRES + dz, SO_HUD_DIZ_X, 1);
 	image_fixe(t, SO_CHIFFRES + u, SO_HUD_UNI_X, 1);
+	for (s16 y = 0; y < Y_DECOR; y++)			// icone de la cle (groupes 16-17)
+		memset(t + BANDEAU_LIGNE * y + 8 * (SO_HUD_CLE_X >> 4), 0, 16);
+	if (cle)
+		image_fixe(t, SO_ICONE_CLE, SO_HUD_CLE_X, 1);
 #else
 	(void)b;
 #endif
@@ -957,6 +987,10 @@ int AGT_EntryPoint()
 					tr[2] = s_sous;
 					tr[3] = heros_img;
 					tr[4] = direction;
+					tr[5] = m_actif;
+					tr[6] = m_x;
+					tr[7] = m_y;
+					tr[8] = energie;
 				}
 				if (a_ticks == TRACE)
 					fin = true;
@@ -1014,7 +1048,8 @@ int AGT_EntryPoint()
 	for (s16 t = 1; t <= TRACE; t++)
 	{
 		const s16 *tr = trace[t - 1];
-		printf("BENCH tick %d a_x %d rang %d sous %d img %d dir %d\r\n", t, tr[0], tr[1], tr[2], tr[3], tr[4]);
+		printf("BENCH tick %d a_x %d rang %d sous %d img %d dir %d m_actif %d m_x %d m_y %d energie %d\r\n", t, tr[0],
+			tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], tr[8]);
 	}
 #endif
 #if BENCH

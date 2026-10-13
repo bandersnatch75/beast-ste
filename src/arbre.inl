@@ -35,7 +35,16 @@ static s16 demi_tour, saut, montee, saut_avant, pied, pied_pas;
 static s16 poing, poing_bas, poing_pas, poing_tests, accroupi, acc_pas;
 static s16 invuln, flash, mort, cri_mort, heros_ligne0, heros_haut = SO_HEROS_H, coeur_cpt = 1, coeur_img;
 static bool fin_partie;
-static const u8 *mort_table;						// (SOUTER.BIN, MORT : image, premiere ligne, hauteur, dy)
+static const u8 *mort_table;
+// creatures (voir plus bas)
+static s16 m_actif, m_retard, m_idx, m_cpt, m_x, m_y, m_y0, m_img, m_h, m_mort, m_chute, m_arret;
+static u8 m_cpts[8];
+static const u8 *m_fiche, *m_table;
+static s16 cle, potion;							// objets pris ($382d8, $382dc)
+static s16 eb0_etape;							// (systeme B : pas encore ; evt_63a)
+static s16 coup_k, coup_zone;
+static s16 a_ycam;								// ligne du haut de la fenetre au tick precedent (les creatures suivent)
+						// (SOUTER.BIN, MORT : image, premiere ligne, hauteur, dy)
 static s16 a_echelle, a_approche, a_pas, a_monte, a_descend, a_quitte, p_cpt, p_img, p_sens;
 static s16 a_chute, a_chute_pas, a_chute_lignes, a_cible, a_trou, a_atterri;
 static s16 s_fond_p;							// colonne du fond au pixel 0 de la fenetre de l'original
@@ -120,6 +129,8 @@ static void arbre_depart()
 	heros_haut = SO_HEROS_H;
 	energie = ENERGIE_MAX;
 	fin_partie = false;
+	m_actif = cle = potion = eb0_etape = 0;
+	a_ycam = 25 * s_rang + s_sous;
 }
 
 // --- coups et coup recu : comme la plaine (src/jeu.inl) ; les coups ne touchent encore rien ------------------------
@@ -135,7 +146,237 @@ static void frapper_heros()						// coup recu (sub_2ca1e)
 	energie--;
 }
 
-static void poing_test_touche() { }				// (rien a toucher : ni creature ni ennemi pour le moment)
+// --- creatures (sub_29c68, loc_35412) : comme la plaine (src/jeu.inl), avec les branches des souterrains de
+// beast-falcon (src/beast.s) : apparition seulement au bord d'une rangee (s_sous = 0), sous-zone = rangee, cle et
+// potions prises : plus d'apparition ; y qui suit le defilement vertical (arbre_tick, fin)
+static const u8 *ob_crea;						// (SOUTER.BIN, CREA : make_souter.py creatures_bloc)
+static const int CF_TAILLE = 20, CR_ETAPE = 20;
+static const s16 M_VSTART = 44;					// y de l'original (VSTART) de la ligne 0 de la fenetre
+static const s8 m_chute8[] = { -5,-4,-3,-3,-2,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,2,3,3,4,5,6 };	// $29c24
+
+static inline s16 aw(const u8 *p) { return *(const s16 *)p; }
+static inline u32 al(const u8 *p) { return *(const u32 *)p; }
+static inline const u8 *cr_fiches() { return ob_crea + SO_CR_ENTETE; }
+static inline const u8 *cr_tables() { return ob_crea + al(ob_crea); }
+static inline s16 cr_image(s16 i) { return (s16)al(ob_crea + al(ob_crea + 4) + 4 * i); }	// rang dans IMG
+
+static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore visible n'est pas remplacee ($29efa)
+{
+	if (s_sous)									// (sous terre : seulement au bord d'une rangee)
+		return;
+	if (m_actif && !m_retard)
+	{
+		s16 d = arbre_base() - m_x;
+		if (d <= 0x5a && d > -0x52 && m_y <= 0xf4 && m_y + m_h > 0x2c)
+			return;
+	}
+	m_fiche = f;
+	m_table = cr_tables() + aw(f + 6);
+	m_actif = 1;
+	m_arret = 0;
+	m_idx = 0;
+	m_mort = 0;
+	for (s16 k = 0; k < 8; k++)
+		m_cpts[k] = 0;
+	m_x = aw(f + 2);
+	m_y = m_y0 = f[10];
+	m_retard = f[11];
+	m_img = aw(m_table);
+	m_h = aw(m_table + 8);
+	m_cpt = aw(m_table + 10);
+}
+
+// objet pris (attache 1 : $35714, puis loc_3165e selon le x de depart de la fiche) : cle, potions
+static void monstre_pris()
+{
+	m_actif = 0;
+	s16 x = aw(m_fiche + 2);
+	if (x == 0x61a)								// cle ($3166e) : son $300, "FIND THE DOOR IT OPENS", icone
+	{
+		cle = 1;
+		bruit(0x300);
+		monstre_apparait(cr_fiches() + CF_TAILLE * SO_CR_CLE_MSG);
+	}
+	else if (x == 0x6a5)						// potion ($31704) : "FULL STRENGTH", son $30e, energie au maximum
+	{
+		potion = 1;
+		bruit(0x30e);
+		energie = ENERGIE_MAX;
+		monstre_apparait(cr_fiches() + CF_TAILLE * SO_CR_POTION_MSG);
+	}
+}
+
+static void monstre_logique()					// loc_35412
+{
+	if (!m_actif)
+		return;
+	if (m_retard)
+	{
+		m_retard--;
+		return;
+	}
+	const u8 *a1;
+	if (!m_cpt)									// etape suivante
+	{
+		a1 = m_table + CR_ETAPE * m_idx;
+		s16 ret = aw(a1 + 14);
+		bool saute = false;
+		if (ret)
+		{
+			u8 &c = m_cpts[aw(a1 + 18)];
+			if (!c)
+				c = a1[17];
+			if (--c)
+			{
+				m_idx -= ret;
+				saute = true;
+			}
+		}
+		if (!saute)
+			m_idx = aw(a1 + 12) ? 0 : m_idx + 1;
+		a1 = m_table + CR_ETAPE * m_idx;
+		m_cpt = aw(a1 + 10);
+		if (!m_mort)
+			m_y = (m_y + aw(a1 + 2)) & 0xff;
+	}
+	m_cpt--;
+	a1 = m_table + CR_ETAPE * m_idx;
+	if (m_mort)									// projete : +/- 2, chute
+	{
+		m_x += m_mort == 2 ? 2 : -2;
+		s16 c = m_chute++;
+		m_y = (m_y + m_chute8[c < 23 ? c : 22]) & 0xff;
+		if (m_y >= 0xdc)
+		{
+			m_actif = 0;
+			return;
+		}
+	}
+	else
+	{
+		m_img = aw(a1);
+		m_h = aw(a1 + 8);
+		m_x += aw(a1 + 4);
+		s16 dx = m_x - aw(m_fiche + 4);
+		if ((dx >= -1 && dx <= 2) || m_fiche[14] == m_y)	// x limite ($3556a), y de fin ($35584)
+		{
+			if (m_fiche[13] || m_arret)			// fin du cycle : disparait, ou recommence
+				m_actif = 0;
+			else
+			{
+				m_x = aw(m_fiche + 2);
+				m_y = m_y0;						// (que le defilement vertical a suivi)
+				m_idx = 0;
+				for (s16 k = 0; k < 8; k++)
+					m_cpts[k] = 0;
+				m_img = aw(m_table);
+				m_h = aw(m_table + 8);
+				m_cpt = aw(m_table + 10);
+			}
+			return;
+		}
+		m_y = (m_y + aw(a1 + 6)) & 0xff;
+	}
+	u8 att = m_fiche[12];						// contact ($35610)
+	if (att == 0xff)
+		return;
+	s16 d1 = m_x - arbre_base();
+	if (d1 < (att == 1 ? -2 : -8) || d1 > 10)
+		return;
+	s16 d2 = heros_y + M_VSTART + 2;
+	s16 b = m_y + m_h;
+	if (accroupi == ACC_BAS)
+		b -= 14;
+	if (b < d2 || d2 + 0x2d < m_y)
+		return;
+	if (aw(m_fiche + 18) & 1)					// derriere le premier plan : ni coup ni prise ($3568a)
+		return;
+	if (att == 1)
+		monstre_pris();
+	else
+		frapper_heros();
+}
+
+static void creatures_logique()					// sub_29c68 ; sous-zone = rangee $382e2
+{
+	s16 base = arbre_base();
+	const u8 *f = cr_fiches();
+	for (s16 i = 0; i < aw(ob_crea + 16); i++, f += CF_TAILLE)
+		if (aw(f) == base && aw(f + 8) == s_rang && aw(f + 16) == 1)
+		{
+			if ((i == 5 && cle) || ((i == 6 || i == 7) && potion))	// objets pris : plus d'apparition
+				continue;
+			monstre_apparait(f);
+			monstre_logique();
+			return;
+		}
+	const u8 *a = ob_crea + al(ob_crea + 12);	// bases d'arret (base, sous-zone, zone)
+	for (s16 i = 0; i < aw(ob_crea + 18); i++, a += 6)
+		if (aw(a) == base && aw(a + 2) == s_rang && aw(a + 4) == 1 && m_actif && !s_sous)
+		{
+			if (m_fiche[13] || m_fiche[12])
+				m_actif = 0;
+			else
+				m_arret = 1;
+		}
+	monstre_logique();
+}
+
+// le monstre est-il touche ? (loc_2ce88...) : d7 = ecart en hauteur, d2 = hauteur de la zone
+static bool monstre_touche(s16 d7, s16 d2)
+{
+	if (!m_actif || !m_fiche[15])
+		return false;
+	s16 d1 = m_x - arbre_base();
+	s16 d3 = 2;
+	if (direction < 0)
+	{
+		d1 = -d1;
+		d3 = 1;
+		if (d1 < -2)
+			return false;
+	}
+	else if (d1 < -1)
+		return false;
+	if (d1 > 0x16)
+		return false;
+	s16 y0 = heros_y + M_VSTART + d7;
+	if (m_y + m_h < y0 || y0 + d2 < m_y)
+		return false;
+	m_mort = d3;
+	bruit(0x385);
+	m_chute = 0;
+	return true;
+}
+
+static void evt_63a()							// evenement de la base $63a, rangee 0 (sub_35ff6)
+{
+	if (eb0_etape || !m_actif || m_idx || arbre_base() != 0x63a || s_rang)
+		return;
+	bruit(0x304);
+	m_idx = 1;
+	m_cpt = 10;
+	eb0_etape = 1;
+}
+
+static void poing_touche(s16, s16)
+{
+	if (monstre_touche(coup_k, coup_zone))
+		poing_tests = 0;
+}
+
+static void poing_test_touche()
+{
+	coup_k = 0xf;
+	coup_zone = 6;
+	if (poing_bas)
+	{
+		coup_k = 0x1b;
+		poing_touche(0x95, 0x9b);
+	}
+	else
+		poing_touche(0x87, 0x8d);
+}
 
 // coup de poing (sub_2cb52...) : vrai si un coup est en cours (ni saut ni marche ce tick)
 static bool poing_logique(u8 j)
@@ -267,7 +508,12 @@ static void pied_logique(u8 j)					// coup de pied saute (loc_2da48)
 	if (e == PIED_FIN)
 		pied = 0;
 	else if (e == PIED_TEST)
-		heros_img = H_PIED;						// (le coup : rien a toucher)
+	{
+		heros_img = H_PIED;
+		coup_k = 0x15;
+		coup_zone = 8;
+		poing_touche(heros_y + 42, heros_y + 50);
+	}
 	else
 		heros_img = e;
 }
@@ -566,6 +812,14 @@ static const u16 arbre_script[] = { 30, 0, 60, J_FEU, 80, 0, 120, J_BAS, 140, J_
 // (depart -DARBRE_X=128 -DARBRE_RANG=30) : chute dans la fosse aux piques, mort (ARBRE_SCRIPT=31 de la copie)
 static const u16 arbre_script[] = { 30, 0, 120, J_GAUCHE, 400, 0, 0 };
 #endif
+#if ARBRE_SCRIPT == 7
+// cle de l'arbre (depart -DARBRE_X=240 -DARBRE_RANG=46) : saut du trou, prise (script 5 de beast-falcon)
+static const u16 arbre_script[] = { 30, 0, 75, J_GAUCHE, 78, J_GAUCHE | J_HAUT, 200, J_GAUCHE, 0 };
+#endif
+#if ARBRE_SCRIPT == 8
+// idem, puis a droite : chute dans le trou, potion (script 6 de beast-falcon)
+static const u16 arbre_script[] = { 30, 0, 75, J_GAUCHE, 78, J_GAUCHE | J_HAUT, 150, J_GAUCHE, 160, 0, 430, J_DROITE, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -593,8 +847,9 @@ static u8 hasard_joystick()
 	if (--reste <= 0)
 	{
 		x = x * 1103515245 + 12345;
-		static const u8 cmd[8] = { 0, J_DROITE, J_GAUCHE, J_HAUT, J_BAS, J_DROITE | J_HAUT, J_GAUCHE | J_HAUT, J_DROITE };
-		j = cmd[(x >> 16) & 7];
+		static const u8 cmd[16] = { 0, J_DROITE, J_GAUCHE, J_HAUT, J_BAS, J_DROITE | J_HAUT, J_GAUCHE | J_HAUT, J_DROITE,
+			J_FEU, J_FEU, J_BAS | J_FEU, J_HAUT | J_FEU, J_DROITE | J_HAUT | J_FEU, J_GAUCHE, J_DROITE, J_FEU };
+		j = cmd[(x >> 16) & 15];
 		reste = 8 + ((x >> 20) & 63);
 	}
 	return j;
@@ -798,6 +1053,18 @@ static void arbre_tick(u8 j)
 	}
 fin:
 	arbre_points();
+	creatures_logique();
+	evt_63a();
+	{											// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)
+		s16 yc = 25 * s_rang + s_sous;
+		s16 d = a_ycam - yc;
+		a_ycam = yc;
+		if (d)
+		{
+			m_y = (m_y + d) & 0xff;
+			m_y0 = (m_y0 + d) & 0xff;
+		}
+	}
 	if (a_sortie || fin_partie)					// (sortie vers la plaine, fin de partie : ici, retour au depart)
 		arbre_depart();
 }
