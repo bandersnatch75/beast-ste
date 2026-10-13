@@ -18,7 +18,7 @@ ce qui etait impossible avec le Videl du Falcon.
   en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
   mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
-  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTM` (boucle titre/chargement/partie/mort
+  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits, provisoire : ecrans puis retour), `BEASTM` (boucle titre/chargement/partie/mort
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,

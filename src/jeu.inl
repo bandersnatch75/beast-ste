@@ -1107,6 +1107,36 @@ static void pp_depart()							// depart : celle du depart, ou (variantes de test
 		pp_courante = lw(p + 2);
 }
 
+// --- entrees (sub_2dccc : haut pousse debout ou en marche) ---------------------------------------------------------------
+// Devant le puits du depart (bases $68e-$6a3), au lieu de sauter, le heros se tourne (image 3/4) pendant ENTREE_DOS
+// ticks, puis de face, et le jeu change de niveau (loc_28b5a). (Arbre-maison $147-$14e et porte du chateau
+// $1bb9-$1bc6 : pas encore, on y saute.)
+static const s16 ENTREE_DOS = 5;
+enum { NIVEAU_PUITS = 1 };
+static s16 entree_t;								// 0, ou ticks depuis l'entree prise (plus de commandes)
+static s16 niveau_demande;						// entree finie : niveau a charger (plaine.cpp)
+static const s16 PUITS_BASE0 = 0x68e, PUITS_BASE1 = 0x6a3;
+static const s16 PUITS_SORTIE_BASE = 0x69e;		// retour a la plaine en sortant du puits (loc_1ebc6)
+
+static bool entree_test()
+{
+	s16 base = base_monde();
+	if (base < PUITS_BASE0 || base > PUITS_BASE1)
+		return false;
+	entree_t = 1;
+	heros_img = HEROS_TROIS_QUARTS;
+	return true;
+}
+
+static void entree_logique()
+{
+	if (++entree_t == ENTREE_DOS + 1)
+	{
+		heros_img = HEROS_FACE;					// ici, l'original change de niveau
+		niveau_demande = NIVEAU_PUITS;
+	}
+}
+
 // --- depart ------------------------------------------------------------------------------------------------------------
 static void depart_plaine(s32 camera, bool vrai_depart)
 {
@@ -1129,11 +1159,24 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	memset(ea_detruits, 0, sizeof(ea_detruits));
 	coeur_cpt = 1;
 	coeur_img = 0;
+	entree_t = niveau_demande = 0;
 	pp_depart();
 	zone = base_monde() >= ZONE4_DEBUT ? 4 : 0;	// (variantes de test placees en zone 4)
 	lumiere = 0;
 	musique = zone ? 3 : 2;
 }
+
+#if ECRANS
+// retour a la plaine a la base `base`, regard dans le sens `dir` (loc_1ebc6 : sortie du puits) : comme un depart, sans
+// le message, energie gardee, musique de la plaine (morceau 2)
+static void retour_plaine(s16 base, s16 dir)
+{
+	s16 e = energie;
+	depart_plaine(2 * (s32)base, false);
+	energie = e;
+	direction = dir;
+}
+#endif
 
 // --- un tick ------------------------------------------------------------------------------------------------------------
 static void logique(u8 j)
@@ -1160,6 +1203,8 @@ static void logique(u8 j)
 		mourir();
 	else if (fosse)
 		fosse_logique();
+	else if (entree_t)							// entree prise : plus de commandes
+		entree_logique();
 	else if (demi_tour)
 	{
 		heros_img = demi_tour_images[demi_tour - 1];
@@ -1174,6 +1219,8 @@ static void logique(u8 j)
 		if (en_saut)
 			pied_logique(j);
 		else if (poing_logique(j) || accroupi_logique(j))
+			goto fin;
+		else if ((j & J_HAUT) && entree_test())	// devant une entree : on entre au lieu de sauter
 			goto fin;
 		else if (j & J_HAUT)
 		{

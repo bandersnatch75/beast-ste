@@ -113,7 +113,9 @@ par le Blitter.
 - Verification : `scripts/serie.sh PROG VBL N PAS [dossier]` puis `tools-py/planche.py`.
 
 ## Non portes / provisoire
-Entree du puits. (Ecran de fin de partie : fait, jeu complet BEAST.PRG, docs/ecrans-ste.md.)
+Entree du puits : **provisoire** (2026-10-13, docs/ecrans-ste.md) : le heros se tourne, ecrans de chargement de l'entree
+et de la sortie, retour devant le puits ; le puits lui-meme (moteur des souterrains) n'est pas porte. Arbre-maison et
+porte du chateau : on y saute encore. (Ecran de fin de partie : fait, jeu complet BEAST.PRG, docs/ecrans-ste.md.)
 Arbre mort : **pas porte** (decision du proprietaire, 2026-10-13 : trop couteux). Mode Performance (50 img/s) :
 **pas pour le moment** (2 VBL deja difficiles a tenir).
 Lune et dirigeables : **pas dans la plaine** (decision du 2026-10-13, budget deja trop juste : estimes

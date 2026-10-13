@@ -809,6 +809,20 @@ static bool ecran_chargement(const char *nom)
 	return partie;
 }
 
+// Puits (loc_28b5a), PROVISOIRE tant que les souterrains ne sont pas portes : fondu de la musique (sub_30480), ecran de
+// chargement de l'entree ("Peering over the edge..."), puis directement celui de la sortie sans la cle ("Perhaps a key
+// would have helped ?", loc_1ebc6) et retour a la plaine devant le puits (base $69e). false : Echap.
+static bool puits_provisoire()
+{
+	son_fondu();
+	for (s16 v = 0; v < INTRO_FONDU_MAXI && !son_fini; v++)
+		attendre_vbl(1);
+	if (!ecran_chargement("CHPUITE.BIN") || !ecran_chargement("CHPUITC.BIN"))
+		return false;
+	retour_plaine(PUITS_SORTIE_BASE, 1);
+	return true;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 //	Ecran de titre (beast-falcon src/attract.i, attract mode de l'original loc_2a4b8) : la plaine qui defile comme une
 //	marche a droite, sans heros ni premier plan (ni arbres, ni puits : lignes en mode B, defilement materiel), le mur,

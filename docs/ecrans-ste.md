@@ -149,6 +149,19 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
   permanence. Les autres ecrans de chargement (puits, arbre, chateau : `CHARG_ECRANS` de `make_ecrans.py`) viendront
   avec leurs niveaux.
 
+## Entree du puits (provisoire)
+- Original (`sub_2dccc`, `loc_28b5a`, beast-falcon `docs/analyse-chargement.md` "Entrees" et "Le puits") : haut devant le
+  puits du depart (bases `$68e`-`$6a3`) : au lieu du saut, le heros se tourne (image 3/4) pendant 5 ticks, puis de face ;
+  une derniere image, puis fondu de la musique et ecran de chargement du puits ("Peering over the edge...", fichier
+  `$38650`).
+- STE (`entree_test`, `entree_logique`, `retour_plaine` dans `src/jeu.inl` ; `puits_provisoire` dans `src/ecrans.inl`) :
+  meme entree ; le souterrain n'etant pas porte, l'ecran de l'entree est suivi directement de celui de la sortie sans la
+  cle ("Perhaps a key would have helped ?", `loc_1ebc6`), puis retour a la plaine devant le puits (base `$69e`, regard a
+  droite, energie gardee, sans ennemis ni message, musique 2 ; palette grise du puits par la position). Echap sur l'un
+  des ecrans : ecran de titre. Fichiers `CHPUITE.BIN`, `CHPUITC.BIN` (image du puits : 16 couleurs, aucune fusion).
+- Sans les ecrans (`PLAINE*.PRG`) : le heros se tourne puis reste dans la plaine.
+- Arbre-maison (`$147`-`$14e`) et porte du chateau (`$1bb9`-`$1bc6`) : pas encore, on y saute.
+
 ## Fin de partie
 Crane : 21 couleurs ramenees a 16 (`make_ecrans.py`, sans tramage, l'oeil rouge garde), affiche par la
 liste d'affichage (liste sans entree ; palette par `liste_pal0` : le pointeur de palette de l'en-tete
@@ -166,7 +179,8 @@ apres l'intro (ecran du bureau, palette noire jusqu'a la sortie). L'intro (1,9 M
 liberee avant le chargement de la plaine.
 
 ## Variantes (`src/var/BEAST*.cpp`)
-`BEASTA` (sans intro), `BEASTL` (sans intro, bouton au titre au tick 100 : ecran de chargement), `BEASTM` (sans intro,
+`BEASTA` (sans intro), `BEASTL` (sans intro, bouton au titre au tick 100 : ecran de chargement), `BEASTPU` (sans intro
+ni titre, devant le puits : droite puis haut, entree du puits, ecrans de 150 VBL, retour, et de nouveau), `BEASTM` (sans intro,
 bouton au titre au tick 100, chargement de 100 VBL, coup recu au tick 150, mort au 1er coup : titre -> chargement ->
 partie -> crane -> titre, en boucle), `BEASTS0` (intro sans son), `BEASTMJ` (memoire
 libre, `scripts/bench.sh BEASTMJ.PRG 1500`), `BEASTQ` (Echap simule au titre : retour au bureau). Options :

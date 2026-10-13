@@ -14,6 +14,8 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 | Touche M en jeu | bascule le mur dans les forets (cache par defaut) | sans effet (mur toujours visible) | propre (economie de temps sur STE) |
 | Intro : touches | bouton/Espace/Entree : passe au tableau ; Echap : passe l'intro | bouton/Espace : abrege l'ecran en cours ; Echap : passe l'intro | a verifier en detail et aligner (Entree) |
 | Ecran de titre : contenu | plaine sans premier plan, grand arbre, lune et gros dirigeable fixes, ciel fige | attract mode complet (ciel qui defile, dirigeables mobiles) | propre (budget du STE) |
+| Entree du puits | provisoire : ecrans de chargement de l'entree et de la sortie, retour devant le puits | le puits (descente, souterrain, porte du bas) | Falcon -> STE quand les souterrains seront portes |
+| Entrees de l'arbre-maison et du chateau | on y saute | on y entre | Falcon -> STE (niveaux a porter) |
 | Numero de version | sur l'ecran de titre (V0.1) | sur l'ecran de titre (V0.3.1) | numerotations separees, a garder ainsi ? |
 
 Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre
