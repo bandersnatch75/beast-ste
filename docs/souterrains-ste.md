@@ -260,6 +260,24 @@ icone de la cle : sans ces 2 places. Captures : `SOUTERCA` (cle au sol), `SOUTER
 Flash du heros touche (silhouette dans la place 14) : la place 14 devient blanche pendant le flash (5 ticks ; sinon le
 heros prenait la couleur de la creature, signale par le proprietaire) ; la 2e couleur de la creature aussi, ces ticks-la.
 
+### Chenilles (2026-10-14)
+`arbre_chenilles` de beast-falcon (sub_2ae5a) : deux emplacements, rangee `$d` (apparition aux bases `$655` puis
+`$6a0`-`$6ff`), marche a gauche l'une derriere l'autre, attaque au contact, blocage de la marche a droite (d <= 8),
+coup de poing accroupi vers la droite qui les enfonce (table `$2ae40`) ; images (etat `maison7`, 7 de 80x45) dans les
+couleurs du premier plan, x ecran 145 + d, lignes 105-149. Ecart : l'original colle le rectangle de l'image dans le
+premier plan (zeros compris : les tuiles du rectangle disparaissent) ; ici elle est dessinee par-dessus (meme rendu
+hors des tuiles : le rectangle est au-dessus du sol du couloir).
+Verifie tick par tick contre beast-falcon (son script 8, `SOUTERCC`, trace avec la chenille A : actif, x, image,
+hauteur) : 224 ticks identiques. Image figee : `SOUTERCD`. Corrige au passage : pendant le clignotement du heros
+(invulnerabilite), les objets dessines avec lui (creature, systeme B) l'etaient une image sur deux aussi.
+
+### A verifier plus tard : la guepe qui reapparait dans le sol
+Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
+creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe
+monte, le defilement la fait encore monter, l'octet repasse de 0 a 255 et elle revient par le bas. Beast-falcon fait de
+meme (sa trace : y 203 au tick 528 du script 1), le STE aussi (identique tick par tick). A confirmer dans l'original
+(FS-UAE) ; puis decider : fidele, ou ecart (une creature sortie par le haut disparait).
+
 ### Ou on en est par rapport au budget
 A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
 ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele

@@ -408,15 +408,19 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 	}
 }
 
-// heros (et son poing ou son pied tendu : extension de 16 px a cote) ; cache une image sur deux pendant
-// l'invulnerabilite, apres le flash (comme la plaine)
+// objets (chenilles, systeme B, creature), puis le heros (et son poing ou son pied tendu : extension de 16 px a cote),
+// cache une image sur deux pendant l'invulnerabilite, apres le flash (comme la plaine)
 static u16 image_compte;
 static void heros_dessiner(s16 b, s16 cam, s16 y0)
 {
 	d_sauve = sauve[b];
 #if LOGIQUE
-	if (!(mort || flash || !invuln || (image_compte & 1)))
-		return;
+	for (s16 k = 0; k < 2; k++)					// chenilles (collees dans le premier plan de l'original ; ici dessinees
+	{											//  par-dessus : meme rendu hors des tuiles), lignes 105-149
+		const chen_t &c = k ? chen_b : chen_a;
+		if (c.d >= 0 && c.h > 0)
+			dessiner_image(b, cam, y0, SO_CHENILLE + c.img, CHEN_X + c.d, CHEN_Y + CHEN_H - c.h, 0, c.h);
+	}
 	for (s16 i = 0; i < EB_NB; i++)				// systeme B (dans le premier plan de l'original) : a sa derniere position
 	{											//  visible, s'il l'etait a ce tick ou au precedent (eb_visible)
 		const eb_t &e = enb[i];
@@ -435,6 +439,8 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		if (d >= -0x4e && d < 0x52)
 			dessiner_image(b, cam, y0, cr_image(m_img), SO_HEROS_X + 2 * d, m_y - M_VSTART);
 	}
+	if (!(mort || flash || !invuln || (image_compte & 1)))	// heros cache une image sur deux pendant
+		return;									//  l'invulnerabilite, apres le flash
 	bool g = direction < 0;
 	s16 c = flash && !mort ? FLASH_COUL : -1;
 	dessiner_image(b, cam, y0, heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0), SO_HEROS_X, heros_y,
@@ -1016,10 +1022,17 @@ int AGT_EntryPoint()
 					tr[6] = m_x;
 					tr[7] = m_y;
 					tr[8] = energie;
+#ifdef TRACE_CHEN								// (chenille A a la place du systeme B)
+					tr[9] = chen_a.actif;
+					tr[10] = chen_a.x;
+					tr[11] = chen_a.img;
+					tr[12] = chen_a.h;
+#else
 					tr[9] = enb[0].actif;
 					tr[10] = enb[0].x;
 					tr[11] = enb[0].y;
 					tr[12] = enb[0].pas;
+#endif
 				}
 				if (a_ticks == TRACE)
 					fin = true;

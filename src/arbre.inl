@@ -102,6 +102,8 @@ static inline bool sol_tuile(u8 t) { return t >= 0xa4 && t <= 0xaa; }	// (zone 1
 static inline bool tuile_vide(u8 t) { return t == 0 || (t >= 0x32 && t <= 0x35); }	// (zone 1 : trous $32-$35)
 
 static void eb_vider();							// (systeme B : plus loin)
+static bool chenille_bloque();					// (chenilles : plus loin)
+static void chenilles_vider();
 
 static void arbre_depart()
 {
@@ -134,6 +136,7 @@ static void arbre_depart()
 	fin_partie = false;
 	m_actif = cle = potion = eb0_etape = 0;
 	eb_vider();
+	chenilles_vider();
 	a_ycam = 25 * s_rang + s_sous;
 }
 
@@ -536,6 +539,172 @@ static void ennemis_logique()
 	}
 }
 
+// --- chenilles (sub_2ae5a, emplacements $37d44 / $37d72, rangee $d ; beast-falcon arbre_chenilles) ----------------
+// image 80x45 collee dans le premier plan (ici : dessinee par-dessus, dans ses couleurs), lignes 105-149, x ecran
+// 145 + d (d = x - camera) ; avancent a gauche de 1 par tick jusqu'a x $31c, $54 d'ecart avec l'autre ; a d <= $e :
+// coup ($32 ticks entre deux) ; bloquent la marche a droite a d <= 8 ; le coup de poing accroupi vers la droite les
+// enfonce (table $2ae40). Apparition : base $655 (la premiere, x $37c), ou bases $6a0-$6ff (a camera + $b0, si l'autre
+// est a moins de $3c).
+struct chen_t { s16 actif, x, img, anim, att, viv, cool, touche, tidx, h, d; };
+static const s16 CHEN_H = 45, CHEN_Y = 105, CHEN_X = 145;
+static chen_t chen_a, chen_b;
+static const u8 chen_enfonce[] = { 1,1,2,2,3,3,4,4,5,5,6,6,0 };	// ($2ae40)
+
+static void chenille_init(chen_t &c)
+{
+	c.actif = 1;
+	c.img = 0;
+	c.anim = 5;
+	c.att = 0;
+	c.viv = 1;
+	c.cool = 4;
+	c.touche = 0;
+	c.h = CHEN_H;
+}
+
+static void arbre_chenille(chen_t *c, chen_t &autre)
+{
+	if (c->actif != 1)
+	{
+		s16 b = arbre_base();					// apparition ($2aef8)
+		if (s_rang != 0xd)
+			return;
+		if (b >= 0x6a0)
+		{
+			if (b >= 0x700)
+				return;
+			s16 cam = arbre_camera();			// si l'autre est deja a moins de $3c ($2afc8)
+			if (autre.x - cam > 0x3c)
+				return;
+			c->x = cam + 0xb0;
+			chenille_init(*c);
+		}
+		else
+		{
+			if (b != 0x655 || chen_a.actif == 1)	// la premiere ($2af72)
+				return;
+			chen_a.x = 0x37c;
+			chenille_init(chen_a);
+			return;								// (rien d'autre a ce tick : le rts de .init)
+		}
+	}
+	if (c->touche)								// touchee : elle s'enfonce ($2b08a)
+	{
+		u8 d = chen_enfonce[c->tidx++];
+		if (!d)
+		{
+			c->actif = 0;
+			c->x = 0;
+			return;
+		}
+		c->h -= d;
+	}
+	else
+	{
+		bool fait = false;
+		if (c->att)								// fin de l'image d'attaque
+		{
+			if (--c->anim)
+				fait = true;
+			else
+			{
+				c->anim = 4;
+				c->att = 0;
+				c->img = 5;
+			}
+		}
+		if (!fait)
+		{
+			s16 d = c->x - arbre_camera();
+			if (d <= 0xe)
+			{
+				if (!invuln)					// coup ($2af26)
+				{
+					if (c->cool)
+						c->cool--;
+					else if (c->viv == 1)
+					{
+						c->cool = 0x32;
+						c->anim = 0xa;
+						c->att = 1;
+						c->img = 6;
+						frapper_heros();
+					}
+				}
+			}
+			else if (c->x < 0x31c)
+			{
+				if (!c->img)					// arretee ($2b072)
+					c->img = 1;
+			}
+			else
+			{
+				s16 e = c->x - autre.x;			// derriere l'autre : on attend ($2b0b0)
+				if (!(autre.actif == 1 && e <= 0x54 && e >= 0))
+				{
+					c->x--;
+					if (!--c->anim)
+					{
+						c->anim = 5;
+						if (++c->img == 6)
+							c->img = 0;
+					}
+				}
+			}
+		}
+	}
+	s16 d = c->x - arbre_camera();				// ($2b126)
+	if (d < 0xb0)
+		c->d = d;
+}
+
+static void chenilles_vider()
+{
+	chen_a.actif = chen_b.actif = 0;
+	chen_a.x = chen_b.x = 0;
+	chen_a.d = chen_b.d = -1;
+}
+
+static bool chenille_bloque()
+{
+	s16 cam = arbre_camera();
+	return (chen_a.actif == 1 && chen_a.x - cam <= 8) || (chen_b.actif == 1 && chen_b.x - cam <= 8);
+}
+
+static void arbre_chenilles()
+{
+	chen_a.d = chen_b.d = -1;
+	if (a_echelle || a_chute)
+		return;
+	arbre_chenille(&chen_a, chen_b);
+	arbre_chenille(&chen_b, chen_a);
+}
+
+// coup de poing accroupi vers la droite ($2d548) : la chenille A (d <= $12), la B (active : d <= $12, sinon rien) ;
+// ensuite les guerriers (pas encore)
+static void arbre_poing_chenille()
+{
+	if (direction < 0)
+		return;
+	s16 cam = arbre_camera();
+	chen_t *c = 0;
+	if (chen_a.actif == 1 && chen_a.x - cam <= 0x12)
+		c = &chen_a;
+	else if (chen_b.actif)
+	{
+		if (chen_b.x - cam > 0x12)
+			return;
+		c = &chen_b;
+	}
+	else
+		return;									// (les guerriers : pas encore)
+	if (c->touche)
+		return;
+	c->touche = 1;
+	c->tidx = 0;
+	bruit(0x385);
+}
+
 // coup (poing ou pied) : d'abord la creature (si touchee : rien d'autre), puis le systeme B ; hauteur : touche si
 // y + hauteur >= d4 et y <= d5 ; largeur en x - camera : POING_D a droite, POING_G a gauche (marge de $c)
 static void poing_touche(s16 d4, s16 d5)
@@ -577,6 +746,7 @@ static void poing_test_touche()
 	{
 		coup_k = 0x1b;
 		poing_touche(0x95 - 0x15, 0x9b - 0x15);
+		arbre_poing_chenille();					// (arbre : le coup accroupi touche les chenilles)
 	}
 	else
 		poing_touche(0x87 - 0x15, 0x8d - 0x15);
@@ -763,6 +933,8 @@ static void arbre_marche(s16 d)
 	{
 		u8 t = arbre_tuile(T_DROITE);
 		if (t == 0xb0 || t == 0xb1)
+			return;
+		if (chenille_bloque())					// contre une chenille ($2f762)
 			return;
 		a_x += 2;
 		if (++s_fond_p == 320)					// le fond suit a mi-vitesse
@@ -1028,6 +1200,12 @@ static const u16 arbre_script[] = { 30, 0, 75, J_GAUCHE, 78, J_GAUCHE | J_HAUT, 
 // a droite (creature verte de la rangee $33 : SOUTERCB)
 static const u16 arbre_script[] = { 10, 0, 60, J_DROITE, 0 };
 #endif
+#if ARBRE_SCRIPT == 10
+// chenille (depart -DARBRE_X=100 -DARBRE_RANG=13) : a droite jusqu'a elle, coup de poing accroupi, puis a droite
+// (script 8 de beast-falcon)
+static const u16 arbre_script[] = { 30, 0, 170, J_DROITE, 175, 0, 179, J_BAS, 200, J_BAS | J_FEU, 260, J_BAS, 280, 0,
+	400, J_DROITE, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -1261,6 +1439,7 @@ static void arbre_tick(u8 j)
 	}
 fin:
 	arbre_points();
+	arbre_chenilles();
 	ennemis_logique();							// systeme B (sub_29544)
 	creatures_logique();
 	evt_63a();

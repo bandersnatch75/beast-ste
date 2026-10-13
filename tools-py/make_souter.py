@@ -262,6 +262,7 @@ def images_bloc():
     import heros as h
     import make_assets as ma
     import make_objets as mo
+    import planar
     hmem = bytes(0x20000) + open(os.path.join(mp.JEU, "385f0.bin"), "rb").read()
     vers = {k: place_fixe(c) for k, c in enumerate(ma.HEROS_PAL)}
     gris = {k: place_fixe(ma.HEROS_MORT.get(c, c)) for k, c in enumerate(ma.HEROS_PAL)}
@@ -331,6 +332,14 @@ def images_bloc():
     cst.update(ccst)
     # systeme B de l'arbre (zone 1)
     cst["_ENB"] = enb_bloc(imgs)
+    # chenilles (sub_2ae5a, etat maison7 : 7 images de 80x45 en 3 plans, 6 de marche et l'attaque), dans les couleurs
+    # du premier plan (places 1-7 : lignes 105-149, la bande 1)
+    m7 = open(os.path.join(mp.ETAT, ma.CHENILLE_ETAT + ".bin"), "rb").read()
+    t = ma.CHENILLE_H * ma.CHENILLE_L // 8
+    cst["SO_CHENILLE"] = len(imgs)
+    for k in range(ma.CHENILLE_NB):
+        a = ma.CHENILLE_ADR + k * 3 * t
+        imgs.append(planar.planar_to_indices(m7[a:a + 3 * t], ma.CHENILLE_L, ma.CHENILLE_H, 3).astype(np.uint8))
     # repertoire et donnees
     rep, data = bytearray(), bytearray()
     base = 12 * len(imgs)

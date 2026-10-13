@@ -102,7 +102,9 @@ ce qui etait impossible avec le Videl du Falcon.
   -DDEBUG_MEM` (position en $200 ; Hatari `--parse` avec `b VBL = n :trace :once :file m.ini`, m.ini : `m $200-$210`), `-DAUTOTEST=7 -DARBRE_SCRIPT=n -DTRACE=ticks` : positions de chaque tick
   et durees d'affichage sur la console, a comparer a beast-falcon `-DDEBUG_MEM`) ; `SOUTERL6` (coups), `SOUTERL7` (mort dans
   la fosse), `SOUTERL8` (image figee pendant un coup de poing), `SOUTERC7` / `SOUTERC8` (cle, potion : scripts 5 et 6 de
-  beast-falcon, `-DARBRE_X=240 -DARBRE_RANG=46`), `SOUTERC9` (image figee apres la cle). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
+  beast-falcon, `-DARBRE_X=240 -DARBRE_RANG=46`), `SOUTERC9` (image figee apres la cle), `SOUTERCA`/`SOUTERCB` (cle au
+  sol, creature verte), `SOUTERCC` (chenille et coup accroupi, script 8 de beast-falcon ; `-DTRACE_CHEN` : la chenille
+  A dans la trace), `SOUTERCD` (image figee), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 - Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.
