@@ -8,7 +8,9 @@
 *	Comme l'Amiga : 4 voix, un bruitage prend une voix a la musique.
 *
 *	Appels C : son_init(image, corrections, nombre, tampons, frequence) ; son_vbl() a chaque VBL
-*	(apres liste_vbl) ; son_musique(n), son_bruitage(code), son_arret() ; son_fin().
+*	(apres liste_vbl) ; son_musique(n), son_bruitage(code), son_arret(), son_fondu() ; son_fin().
+*	son_fini : 1 a la fin du morceau (ou du fondu). Une banque deja corrigee (son_init deja appele
+*	avec elle) : nombre = 0.
 *	tampons : SON_TAMPONS octets (anneau DMA, mixage, tables de volume).
 *-------------------------------------------------------*
 
@@ -17,6 +19,8 @@
 	.globl	_son_musique
 	.globl	_son_bruitage
 	.globl	_son_arret
+	.globl	_son_fondu
+	.globl	_son_fini
 	.globl	_son_fin
 	.globl	_son_paula
 	.globl	_son_cycles
@@ -69,7 +73,9 @@ _son_init:
 	move.l	ARGS+4(sp),a0			; corrections
 	move.l	ARGS+8(sp),d7
 	subq.w	#1,d7
+	bmi.s	.deja				; (banque deja corrigee)
 	bsr	son_corriger
+.deja:
 	move.l	ARGS+12(sp),d0			; tampons
 	move.l	d0,son_anneau
 	add.l	#2*ANNEAU,d0
@@ -237,6 +243,9 @@ _son_bruitage:
 	move.l	4(sp),d0
 	and.w	#$1fff,d0
 	bra.s	son_demande
+_son_fondu:
+	move.w	#$2000,d0
+	bra.s	son_demande
 _son_arret:
 	move.w	#$4000,d0
 son_demande:
@@ -290,8 +299,13 @@ son_tick:
 	jsr	(a0)				; morceau ($500)
 	bra.s	.qq
 .bb:	bclr	#14,d0
-	beq.s	.b2
+	beq.s	.bf
 	jsr	$1c(a0)				; tout arreter ($51c)
+	bra.s	.qq
+.bf:	bclr	#13,d0
+	beq.s	.b2
+	clr.w	son_fini
+	jsr	$54(a0)				; fondu de la musique ($554 ; son_fini a la fin)
 	bra.s	.qq
 .b2:	jsr	$38(a0)				; bruitage ($538)
 	bra.s	.qq
@@ -712,6 +726,7 @@ silence:	ds.w	1			; octet nul des voix muettes
 son_freq:	ds.w	1
 son_avance:	ds.w	1
 son_actif:	ds.w	1
+_son_fini:
 son_fini:	ds.w	1
 son_q_lec:	ds.w	1
 son_q_ecr:	ds.w	1

@@ -1,0 +1,14 @@
+# Tests sur vrai materiel (a faire ; Hatari ne garantit pas tout)
+
+## Ecrans du jeu complet (BEAST.PRG, docs/ecrans-ste.md)
+- **PhotoChrome (intro)** : bordures haute, gauche et droite ouvertes (module de dml, code au cycle pres),
+  sur STE et Mega STE (8 MHz ; cache coupe ?). Image stable, pas de lignes decalees, y compris pendant les
+  fondus et avec la musique.
+- **Positions des changements de couleur** : table mesuree sous Hatari (x = 5 + 8c...). Sur vraie machine,
+  une difference d'un cycle se verrait en fines colonnes de mauvaise couleur au bord des segments :
+  photographier l'ecran ; sinon refaire la table avec PCSCAL.PRG (capture ou photo).
+- Bord gauche (x < 8) : la couleur 0 y est noire ; verifier qu'il n'y a pas de parasites.
+- Clavier et joystick pendant l'intro (scrutation de l'ACIA) : bouton, Espace, Entree, Echap.
+- **Lecture des fichiers a la mort** (CRANE.BIN, SONFIN.BIN/.COR, sous AGT) : sur disquette et disque dur.
+- Ecran du materiel : TOS 1.62 / 2.06 (version, annee), Mega STE, STF (message), moniteur monochrome
+  (message en haute resolution), 1 / 2 Mo (message), retour au bureau dans la bonne resolution.

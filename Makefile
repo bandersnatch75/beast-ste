@@ -29,6 +29,7 @@ PROJECT_SRC_LIST = \
 		src/compo.s \
 		src/liste.s \
 		src/objets.s \
+		src/pcs.s \
 		src/son.s \
 
 PROJECT_INC_LIST = \
@@ -48,10 +49,13 @@ HD := emu/hd
 # images disquette (plus tard)
 IMAGES := ./images
 PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
+FALCON_DATA := $(HOME)/Projets/beast-falcon/build/data
 # prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
-PLAINE_VAR := PLAINET PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 PLAINEMJ PLAINEP4 PLAINETZ PLAINEKH PLAINEK4 PLAINEJ4 PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5 PLAINEF6 PLAINEF7 PLAINEF8 \
+PLAINE_VAR := PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 PLAINEMJ PLAINEP4 PLAINETZ PLAINEKH PLAINEK4 PLAINEJ4 PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5 PLAINEF6 PLAINEF7 PLAINEF8 \
 	PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 PLAINED3 PLAINET0 PLAINET6 PLAINEQ0 PLAINEQ6 PLAINETF PLAINER6 PLAINER8 PLAINEG6 PLAINEG8 PLAINEFR PLAINEV8 PLAINEV12 PLAINEH8 PLAINEH12 PLAINEM8 PLAINEN8 PLAINEN9 PLAINEE0 PLAINEE1 PLAINEP PLAINEP0 PLAINETG PLAINENM PLAINEFM PLAINEK PLAINEKC PLAINEKS PLAINEKP PLAINEKF PLAINEKA PLAINEKB PLAINEPF PLAINEPG PLAINEKL PLAINEPL PLAINEKZ PLAINEME
-PROGS := $(HD)/BEAST.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/OBJETS.BIN
+BEAST_VAR := BEASTI BEASTWL BEASTX BEASTS0 BEASTM BEASTA BEASTMJ BEASTQ BEASTW
+INTRO_PCS := PSY.PCS REFL.PCS TITRE.PCS TABLEAU.PCS
+PROGS := $(HD)/BEAST.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/OBJETS.BIN
 
 all: $(PROGS)
 .PHONY: all
@@ -60,7 +64,52 @@ $(HD)/BEAST.PRG: $(BUILD_DIR)/src/beast.prg
 	@mkdir -p $(HD)
 	cp $< $@
 
+# jeu complet (src/beast.cpp = plaine.cpp + src/ecrans.inl) : ecran du materiel, intro, ecran de titre, fin de partie
+$(BUILD_DIR)/src/beast.o: src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
+	build/data/ecrans.h build/data/titre.h
+
+# variantes du jeu complet (src/var/BEAST*.cpp)
+$(HD)/BEAST%.PRG: $(BUILD_DIR)/src/var/BEAST%.prg
+	cp $< $@
+$(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
+	build/data/ecrans.h build/data/titre.h
+
+# images PhotoChrome de l'intro (tools-py/make_pcs.py, affichage src/pcs.s)
+build/data/intro.fait: tools-py/make_intro.py tools-py/make_pcs.py
+	$(PY) tools-py/make_intro.py build/data
+	touch $@
+$(INTRO_PCS:%=build/data/%): build/data/intro.fait
+
+# police, logo de l'ecran de titre, crane de la fin de partie
+build/data/ecrans.fait: tools-py/make_ecrans.py tools-py/make_intro.py
+	$(PY) tools-py/make_ecrans.py build/data
+	touch $@
+build/data/ecrans.h build/data/titre.h build/data/CRANE.BIN build/data/TITREL.BIN: build/data/ecrans.fait
+
+$(HD)/%.PCS: build/data/%.PCS
+	cp $< $@
+
+# musiques de l'intro et de la fin de partie (banques de beast-falcon, make_assets.py son)
+$(HD)/SONINTRO.BIN: $(FALCON_DATA)/son_intro.bin
+	cp $< $@
+$(HD)/SONINTRO.COR: $(FALCON_DATA)/son_intro_patch.bin
+	cp $< $@
+$(HD)/SONFIN.BIN: $(FALCON_DATA)/son_fin.bin
+	cp $< $@
+$(HD)/SONFIN.COR: $(FALCON_DATA)/son_fin_patch.bin
+	cp $< $@
+
 # banc de mesure des primitives de composition (docs/plaine-ste.md)
+# calibration de l'affichage PhotoChrome (src/pcs.s, tools-py/pcs_calibre.py)
+$(HD)/PCSCAL.PRG: $(BUILD_DIR)/src/pcscal.prg
+	@mkdir -p $(HD)
+	cp $< $@
+
+$(HD)/PCSCALM.PRG: $(BUILD_DIR)/src/var/PCSCALM.prg
+	cp $< $@
+
+$(BUILD_DIR)/src/var/PCSCALM.o: src/pcscal.cpp
+
 $(HD)/BENCHC.PRG: $(BUILD_DIR)/src/benchc.prg
 	@mkdir -p $(HD)
 	cp $< $@
@@ -103,7 +152,6 @@ build/data/OBJETS.BIN build/data/objets.h: tools-py/make_objets.py tools-py/make
 	$(PY) tools-py/make_objets.py build/data
 
 # essai du son (docs/son-ste.md) ; banque son de la plaine : faite par beast-falcon (make_assets.py son)
-FALCON_DATA := $(HOME)/Projets/beast-falcon/build/data
 $(HD)/SONTEST.PRG: $(BUILD_DIR)/src/sontest.prg
 	cp $< $@
 
@@ -121,7 +169,7 @@ $(HD)/SONPLAIN.COR: $(FALCON_DATA)/son_plaine_patch.bin
 # sources assembleur du projet (RMAC) ; AGT n'a de regle que pour les siennes
 $(OBJ_DIR)/%.o: %.s
 	@mkdir -p '$(@D)'
-	$(RMAC) $(COMPILERDEFS) -o $@ $<
+	$(RMAC) $(COMPILERDEFS) -I$(AGTROOT)/agtsys/m68k -o $@ $<
 
 clean-all: clean
 	rm -rf $(BUILD_DIR) $(CACHE) $(PROGS)

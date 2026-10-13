@@ -30,3 +30,15 @@
 - Point de comparaison : la version ST officielle de 1990.
 - 2026-10-13 (plaine) : pas de lune ni de dirigeables (budget, palette du ciel pleine ; a mettre sur l'ecran titre),
   pas d'arbre mort (trop couteux), pas de mode Performance pour le moment (2 VBL deja difficiles a tenir).
+
+## 2026-10-13 : ecrans du jeu complet (BEAST.PRG, a valider par le proprietaire)
+- Ecran du materiel avant l'intro (machine, TOS, ecran, memoire, Blitter ; message et retour au bureau si
+  incompatible : STF, monochrome, moins de 4 Mo).
+- Intro en **PhotoChrome** (affichage de dml repris d'AGT dans `src/pcs.s`, 416 x 226, ~52 couleurs par
+  ligne ; notre convertisseur : l'outil `pcs` d'AGT n'a pas de profil 416 px) ; musique pendant l'affichage.
+- Ecran de titre (choix du proprietaire) : **plaine animee** comme beast-falcon, logo et menu dans un
+  bandeau fixe de 97 lignes (le ciel fige) ; menu : la **difficulte de beast-falcon** (Normal / Easy / Story,
+  energie + 0 / 10 / 30 ; choix du proprietaire pour "le nombre de vies") ; pas d'option graphique.
+- Fin de partie : crane (16 couleurs) et musique de fin, lus a la mort (memoire).
+- Musique de l'intro : 6258 Hz mixee en temps reel (comme la plaine) ; pas de musique pre-calculee
+  (~1 Mo de disque, refuse par le proprietaire) : la qualite lui convient depuis le rattrapage des ticks.

@@ -59,6 +59,7 @@ static s16 lumiere;								// torche prise ($382db : zone 4)
 static u16 alea = 1;
 
 static const s16 ENERGIE_MAX = 20, ENERGIE_MORT = 8, ANIM_TICKS = 5, MORT_TICKS = 5, INVULN_TICKS = 80;
+static s16 energie_bonus;						// difficulte (ecran de titre) : 0 Normal, 10 Easy, 30 Story (beast-falcon)
 static const s16 FLASH_TICKS = 5, WELCOME_TICKS = 250, ECLAIR_TICKS = 2;
 
 enum { POING_SORTIE = 1, POING_TENDU = 2, POING_RETOUR = 3, POING_NB_TESTS = 3, POING_RETOUR_TICKS = 3 };
@@ -310,8 +311,8 @@ static void ea_etat(ea_t &a, s16 base)			// debris et bonus (loc_2c0be)
 	else
 	{
 		energie += v - 2;
-		if (energie > ENERGIE_MAX)
-			energie = ENERGIE_MAX;
+		if (energie > ENERGIE_MAX + energie_bonus)	// (plafond : energie_plafond de beast-falcon)
+			energie = ENERGIE_MAX + energie_bonus;
 	}
 }
 
@@ -1114,7 +1115,7 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	cri_mort = 0;
 	direction = 1;
 	heros_y = HEROS_Y0;
-	energie = ENERGIE_DEPART;
+	energie = ENERGIE_DEPART + energie_bonus;
 	heros_img = 0;
 	anim_cpt = 1;
 	demi_tour = saut = saut_avant = poing = accroupi = montee = pied = 0;

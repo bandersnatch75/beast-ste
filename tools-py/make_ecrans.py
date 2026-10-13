@@ -1,0 +1,181 @@
+"""Donnees des ecrans du jeu complet (BEAST.PRG, src/ecrans.inl) -> build/data :
+- ecrans.h : police 5 x 7 du menu de l'ecran de titre de beast-falcon (make_assets.py POLICE_5X7), completee
+  des chiffres 5-9, de J, W, X, Z et de quelques signes ; table des caracteres 32-95 (une ligne de 5 bits par
+  rangee, bit 4 = colonne de gauche) ;
+- TITREL.BIN : logo BEAST de l'ecran de titre (comme beast-falcon make_assets.py attract : page 2 du titre rouge
+  $385b0 sans "by Reflections", couleurs de la copperlist $27a58 ligne par ligne), reduit a LOGO_ECHELLE ; ses
+  pixels prennent les places 9-15 (indice de l'original 1-7 + 8 : les couleurs des arbres, inutiles dans le
+  bandeau fixe de l'ecran de titre), une palette par ligne (7 couleurs) ; en-tete (mots) : groupes de 16 px,
+  lignes, x, y, ligne du menu ; puis 7 mots par ligne du bandeau (BANDE lignes), puis par ligne et par groupe :
+  masque et 4 plans ;
+- CRANE.BIN : ecran de fin de partie (crane du Beast, comme beast-falcon crane8 : fichier $386b0, palette
+  $3765a) ramene de 21 a 16 couleurs ; 16 mots de palette du STE puis 32000 octets (basse resolution).
+
+Usage : make_ecrans.py <dossier de sortie>
+"""
+import os
+import struct
+import sys
+
+import numpy as np
+from PIL import Image
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+FALCON = os.path.expanduser("~/Projets/beast-falcon")
+sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+sys.path.insert(0, ICI)
+import make_assets as fa  # noqa: E402
+import make_intro  # noqa: E402
+
+GLYPHES = {
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+    "J": ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+    "W": ["10001", "10001", "10001", "10101", "10101", "10101", "01010"],
+    "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    ":": ["00000", "01100", "01100", "00000", "01100", "01100", "00000"],
+    "/": ["00001", "00001", "00010", "00100", "01000", "10000", "10000"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+    ",": ["00000", "00000", "00000", "00000", "01100", "00100", "01000"],
+    "!": ["00100", "00100", "00100", "00100", "00100", "00000", "00100"],
+    "+": ["00000", "00100", "00100", "11111", "00100", "00100", "00000"],
+    "'": ["00100", "00100", "01000", "00000", "00000", "00000", "00000"],
+}
+
+
+def police():
+    p = dict(fa.POLICE_5X7)
+    p.update(GLYPHES)
+    lignes = ["// genere par tools-py/make_ecrans.py - ne pas modifier",
+              "// police 5 x 7 (menu de l'ecran de titre de beast-falcon) : caracteres 32-95, 7 rangees de 5 bits",
+              "static const u8 police5x7[64][7] = {"]
+    for code in range(32, 96):
+        g = p.get(chr(code), ["00000"] * 7)
+        lignes.append("\t{ " + ", ".join(f"0x{int(r, 2):02x}" for r in g) + f" }},\t// {chr(code)!r}")
+    lignes.append("};")
+    return "\n".join(lignes) + "\n"
+
+
+def ste(c):
+    """(r, v, b) 0-255 -> mot de couleur du STE."""
+    m = 0
+    for k, sh in zip(c, (8, 4, 0)):
+        n = int(round(k / 17.0))
+        m |= (((n & 1) << 3) | (n >> 1)) << sh
+    return m
+
+
+def planaire(idx):
+    """indices (200, 320) -> 32000 octets, basse resolution (4 plans entrelaces)."""
+    g = idx.reshape(200, 20, 16)
+    bits = (g[..., None] >> np.arange(4)) & 1
+    mots = (bits * (1 << np.arange(15, -1, -1))[None, None, :, None]).sum(2)
+    return mots.astype(">u2").tobytes()
+
+
+def crane():
+    d = open(os.path.join(fa.EXTRACTED, "jeu", fa.CRANE_FICHIER), "rb").read()
+    mem = open(os.path.join(fa.EXTRACTED, "mem_jeu.bin"), "rb").read()
+    pal = struct.unpack(">32H", mem[fa.CRANE_PALETTE:fa.CRANE_PALETTE + 64])
+    rgb = make_intro.amiga5(d, pal)
+    q = Image.fromarray(rgb).quantize(16, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+    p = np.array(q.getpalette()[:48]).reshape(16, 3)
+    idx = np.array(q, np.uint8)
+    # noir en couleur 0 (bordures)
+    noir = int(((p ** 2).sum(1)).argmin())
+    if noir:
+        p[[0, noir]] = p[[noir, 0]]
+        idx = np.where(idx == 0, 255, idx)
+        idx = np.where(idx == noir, 0, idx)
+        idx = np.where(idx == 255, noir, idx).astype(np.uint8)
+    return struct.pack(">16H", *[ste(c) for c in p]) + planaire(idx)
+
+
+BANDE = 97                     # bandeau fixe de l'ecran de titre : lignes 0-96 (le ciel)
+LOGO_ECHELLE = 0.70
+LOGO_Y = 1
+MENU_Y = 87                    # ligne du menu (police 5 x 7)
+MENU_COUL = [0xFFF, 0x999]     # places 9 et 10 sur les lignes du menu : blanc, gris
+
+
+def logo():
+    import amiga_screen as a_s
+    from planar import planar_to_indices
+    mem = open(os.path.join(fa.ETAT, f"{fa.ATTRACT_ETAT}.bin"), "rb").read()
+    pals = a_s.line_palettes(mem, 0x27A58)
+    titre = planar_to_indices(open(os.path.join(fa.EXTRACTED, "jeu", "385b0.bin"), "rb").read(),
+                              672, fa.ATTRACT_TITRE_H, 3)
+    p2 = titre[:fa.ATTRACT_LOGO_H, 336:].copy()
+    y0, x0, x1 = fa.ATTRACT_BY                      # "by" efface, sauf le trait du logo
+    by = np.zeros(p2.shape, bool)
+    by[y0:, x0:x1] = True
+    by[117:119, :132] = False
+    p2[by] = 0
+    ys, xs = np.nonzero(p2)
+    p2 = p2[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    sy0 = ys.min()
+    h0, w0 = p2.shape
+    rgba = np.zeros((h0, w0, 4), np.uint8)
+    for y in range(h0):
+        for k in range(1, 8):
+            c = pals[sy0 + y][k]
+            rgba[y][p2[y] == k] = [((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17, 255]
+    w, h = round(w0 * LOGO_ECHELLE), round(h0 * LOGO_ECHELLE)
+    r = np.array(Image.fromarray(rgba, "RGBA").resize((w, h), Image.LANCZOS)).astype(np.int32)
+    xc = (320 - w) // 2                         # centre au pixel pres : decalage dans le premier groupe
+    x = xc & ~15
+    dx = xc - x
+    ng = (dx + w + 15) // 16
+    idx = np.zeros((h, 16 * ng), np.uint8)
+    lignes = []
+    for y in range(h):
+        sy = min(h0 - 1, int(round(y / LOGO_ECHELLE)))
+        pal = np.array([[((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]
+                        for c in pals[sy0 + sy][1:8]])
+        lignes.append([ste(c) for c in pal])
+        opaque = r[y, :, 3] > 110
+        d = (((r[y, :, None, :3] - pal[None, :, :]) ** 2).sum(2))
+        k = d.argmin(1) + 9
+        idx[y, dx:dx + w][opaque] = k[opaque]
+    pl = []
+    for y in range(BANDE):
+        if y < LOGO_Y:
+            pl.append(lignes[0])
+        elif y < LOGO_Y + h:
+            pl.append(lignes[y - LOGO_Y])
+        elif y < MENU_Y - 2:
+            pl.append(lignes[-1])
+        else:
+            pl.append([ste([(c >> 8) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]) for c in MENU_COUL] + [0] * 5)
+    assert LOGO_Y + h <= MENU_Y - 2, f"logo trop haut ({h} lignes)"
+    g = idx.reshape(h, ng, 16)
+    bits = (g[..., None] >> np.arange(4)) & 1
+    plans = (bits * (1 << np.arange(15, -1, -1))[None, None, :, None]).sum(2)     # [y][g][plan]
+    masque = ((g > 0) * (1 << np.arange(15, -1, -1))[None, None, :]).sum(2)
+    donnees = np.concatenate([masque[..., None], plans], 2)
+    print(f"logo : {16 * ng} x {h} en ({x}, {LOGO_Y})")
+    return (struct.pack(">5H", ng, h, x, LOGO_Y, MENU_Y) + np.array(pl, np.uint16).astype(">u2").tobytes()
+            + donnees.astype(">u2").tobytes())
+
+
+def main():
+    sortie = sys.argv[1]
+    os.makedirs(sortie, exist_ok=True)
+    with open(os.path.join(sortie, "ecrans.h"), "w") as f:
+        f.write(police())
+    with open(os.path.join(sortie, "CRANE.BIN"), "wb") as f:
+        f.write(crane())
+    with open(os.path.join(sortie, "TITREL.BIN"), "wb") as f:
+        f.write(logo())
+    with open(os.path.join(sortie, "titre.h"), "w") as f:
+        f.write("// genere par tools-py/make_ecrans.py - ne pas modifier\n")
+        f.write(f"static const s16 TITRE_BANDE = {BANDE};\t\t// bandeau fixe de l'ecran de titre (lignes)\n")
+    print("ecrans.h, titre.h, CRANE.BIN, TITREL.BIN")
+
+
+if __name__ == "__main__":
+    main()

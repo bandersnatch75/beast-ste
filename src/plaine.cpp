@@ -122,6 +122,9 @@ AGT_MAIN;
 #ifndef COMPTEUR_IMAGE
 #define COMPTEUR_IMAGE 4						// image du cadran fixe : la trace magenta vive au milieu (choix du proprietaire)
 #endif
+#ifndef ECRANS
+#define ECRANS 0								// jeu complet (BEAST.PRG) : ecran du materiel, intro, ecran de titre, fin de
+#endif											//  partie (src/ecrans.inl)
 #ifndef ENERGIE_DEPART
 #define ENERGIE_DEPART 20						// $382d6 ; 8 : mort au premier coup (test)
 #endif
@@ -146,6 +149,18 @@ static const u16 *pal;
 static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
 static u8 *fond0b[3];							// sa copie pour chaque tampon (le heros y est dessine, puis efface)
+static u8 *fond0b_bloc;							// les 3 copies, d'un bloc (ECRANS : crane et musique de fin a la mort)
+
+static void recopier_fond0b()
+{
+	for (s16 b = 0; b < 3; b++)
+	{
+		u32 *d = (u32 *)fond0b[b];
+		const u32 *sr = (const u32 *)fond0;
+		for (s32 k = 0; k < (s32)200 * 320 / 4; k++)
+			d[k] = sr[k];
+	}
+}
 static const u8 *ob_img, *ob_data;				// objets (OBJETS.BIN, make_objets.py) : repertoire des images, donnees
 static const u16 *ob_pals;						// couleurs 9-15 de l'eclair, puis de l'explosion
 
@@ -208,6 +223,8 @@ static u8 arbre_groupe[2 * PL_CARTE_COLS + NG];	// groupe du monde -> lignes ave
 static s16 bandes_y0[16], nb_bandes;			// bandes du fond (lignes de meme decalage), y0 et fin (H)
 static const u8 *fond_bandes[16];				// fond de la premiere ligne de chaque bande (version 0, groupe 0)
 static s16 bande_de[H];							// ligne -> bande
+static s16 bandeau_h = BANDEAU;					// lignes du bandeau fixe : BANDEAU en jeu, plus sur l'ecran de titre
+static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de compteur
 
 #include "jeu.inl"
 
@@ -232,16 +249,20 @@ static u8 *lire_fichier(const char *nom, long *taille)
 static u8 *son_image, *son_corr, *son_tampons;
 static long son_t_corr;
 
+static u8 *son_tampons_allouer()
+{
+	u8 *t = (u8 *)Malloc(2 * 2048 * 2 + 65 * 256 + 16);
+	return t ? (u8 *)(((u32)t + 1) & ~1) : 0;
+}
+
 static bool __attribute__((unused)) charger_son()
 {
 	long t;
 	son_image = lire_fichier("SONPLAIN.BIN", &t);
 	son_corr = lire_fichier("SONPLAIN.COR", &son_t_corr);
-	son_tampons = (u8 *)Malloc(2 * 2048 * 2 + 65 * 256 + 16);
-	if (!son_image || !son_corr || !son_tampons)
-		return false;
-	son_tampons = (u8 *)(((u32)son_tampons + 1) & ~1);
-	return true;
+	if (!son_tampons)							// (jeu complet : deja alloues pour l'intro)
+		son_tampons = son_tampons_allouer();
+	return son_image && son_corr && son_tampons;
 }
 
 static bool charger(const char *nom)
@@ -547,7 +568,7 @@ static void preparer_palette()
 					a = k;
 				z = k;
 			}
-		if (BANDEAU && y == BANDEAU)			// fin du bandeau : les couleurs des arbres (9-15) toujours ecrites
+		if (bandeau_h && y == bandeau_h)		// fin du bandeau : les couleurs des arbres (9-15) toujours ecrites
 		{									//  (reecrites a chaque image : couleurs_arbres)
 			if (a > 9)
 				a = 9;
@@ -609,6 +630,8 @@ static const int MUR_TROUS_MAX = 32;
 static s16 mur_trous[MUR_TROUS_MAX][2], nb_mur_trous;	// [G1, G2[ en groupes du monde du mur
 static s16 plan_mur_w0 = -1000;
 
+static bool plans_deja;							// false : modes des lignes a refaire (bandeau change)
+
 static void preparer_plans(s16 w0)
 {
 	const u16 *carte0 = carte_r + (s32)(w0 >> 1) * RANGEES;
@@ -616,8 +639,8 @@ static void preparer_plans(s16 w0)
 	// toujours), les modes, l'espacement des entrees et la liste restent les memes (~40 000 cycles de moins)
 	u32 masques[RANGEES];
 	static u32 masques_prec[RANGEES];
-	static bool deja, mur_modes;
-	bool pareil = deja && mur_modes == mur_visible;
+	static bool mur_modes;
+	bool pareil = plans_deja && mur_modes == mur_visible;
 	mur_modes = mur_visible;
 	for (s16 rg = 0; rg < RANGEES; rg++)
 	{
@@ -640,7 +663,7 @@ static void preparer_plans(s16 w0)
 		pareil &= arbre == masques_prec[rg];
 		masques_prec[rg] = arbre;
 	}
-	deja = true;
+	plans_deja = true;
 	if (pareil)
 		return;
 	u8 *ml = mode_l;
@@ -650,7 +673,7 @@ static void preparer_plans(s16 w0)
 		for (s16 ly = 0; ly < 25; ly++, arbre >>= 1)
 			*ml++ = (MODE_B && !(arbre & 1)) ? LIGNE_B : LIGNE_A;
 	}
-	for (s16 y = 0; y < BANDEAU; y++)
+	for (s16 y = 0; y < bandeau_h; y++)
 		mode_l[y] = LIGNE_H;
 	for (s16 y = AP_H; y < H; y++)
 		mode_l[y] = y < PL_MUR_Y || !mur_visible ? LIGNE_B : LIGNE_M;	// herbe, puis mur sur l'herbe
@@ -1107,7 +1130,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		if (z >= 0)
 			couleurs(c, p, a, z,
 					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
-					 BANDEAU && y == BANDEAU ? arbres_imm[b] : 0,
+					 bandeau_h && y == bandeau_h ? arbres_imm[b] : 0,
 					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE);
 		fin_entree(c, e);
 		rt++;
@@ -1263,7 +1286,7 @@ static void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 	s16 w = lw(e);
 	if (h < 0)
 		h = lw(e + 2) - l0;
-	s16 y0 = y < BANDEAU ? BANDEAU : y, y1 = y + h;	// (cache par le bandeau)
+	s16 y0 = y < bandeau_h ? bandeau_h : y, y1 = y + h;	// (cache par le bandeau)
 	if (bas > AP_H)
 		bas = AP_H;
 	if (y1 > bas)
@@ -1466,6 +1489,8 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		objet(OB_FOSSE + fosse_img, 2 * 0x88 - 128, 0xd9 - M_VSTART);
 #endif
 	PROF(11);
+	if (en_titre)
+		return;
 	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
@@ -1512,8 +1537,12 @@ static const u16 *palette_arbres()				// (places 9-15 : couleurs des arbres de l
 	return pal0_pp[pp_courante];
 }
 
+static u16 pal0_jeu[16], pal0_titre[16];		// (ECRANS) palette de la ligne 0 de chaque mode : copies, les listes deja
+												//  pretes ne changent pas quand pal change de mode
 static const u16 *palette_image()				// ligne 0 : avec le bandeau, la sienne (arbres : ligne BANDEAU)
 {
+	if (ECRANS)
+		return en_titre ? pal0_titre : pal0_jeu;
 	return BANDEAU ? pal : palette_arbres();
 }
 
@@ -1561,7 +1590,7 @@ static void composer(s16 b, s32 camera)
 	}
 	// les plans ne dependent que de la fenetre (w0) : refaits seulement quand elle avance d'un groupe
 	static s16 plans_w0 = -1000;
-	if (w0 != plans_w0 || mur_bascule)
+	if (w0 != plans_w0 || mur_bascule || !plans_deja)	// (plans_deja : bandeau change, ecran de titre)
 	{
 		mur_bascule = false;
 		preparer_plans(w0);
@@ -1799,88 +1828,103 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#if ECRANS
+#include "ecrans.inl"
+#endif
+
+#ifdef MEM_ATTENTE
+#define MEM_TRACE(t) printf("BENCH %s : plus grand bloc libre %ld\r\n", t, (long)Malloc(-1))
+#else
+#define MEM_TRACE(t)
+#endif
+
+// echec au chargement : message sur l'ecran du TOS
+static int echec(const char *m, const char *nom = "")
+{
+#if ECRANS
+	tos_restaurer();
+#endif
+	printf("%s%s\r\n", nom, m);
+	Crawcin();
+	return -1;
+}
+
 int AGT_EntryPoint()
 {
 	g_tracked_allocation_ += (int)(&end);
 
-	printf("Plaine (STE) : chargement...\r\n");
 	machinestate.configure();
+#if ECRANS
+	// ecran du materiel (et chargement de l'intro), puis l'intro ; materiel incompatible : retour au bureau
+	if (!ecran_materiel())
+		return 0;
+	MEM_TRACE("intro chargee");
+	intro();
+	liberer_intro();
+	MEM_TRACE("intro liberee");
+	tos_rendre();								// ecran du bureau (palette noire), ecran du materiel libere
+#else
+	printf("Plaine (STE) : chargement...\r\n");
 	if (!bSTE)
-	{
-		printf("STE requis\r\n");
-		Crawcin();
-		return -1;
-	}
+		return echec("STE requis");
+#endif
+	MEM_TRACE("fin de partie chargee");
 	if (!charger(FICHIER))
-	{
-		printf("%s : lecture impossible\r\n", FICHIER);
-		Crawcin();
-		return -1;
-	}
+		return echec(" : lecture impossible", FICHIER);
+	MEM_TRACE("plaine chargee");
 #if SON
 	if (!charger_son())
-	{
-		printf("SONPLAIN.BIN / .COR : lecture impossible\r\n");
-		Crawcin();
-		return -1;
-	}
+		return echec("SONPLAIN.BIN / .COR : lecture impossible");
 #endif
 	if (!charger_objets())
-	{
-		printf("OBJETS.BIN : lecture impossible\r\n");
-		Crawcin();
-		return -1;
-	}
+		return echec("OBJETS.BIN : lecture impossible");
+	MEM_TRACE("objets charges");
+#if ECRANS
+	if (!charger_titre())
+		return echec("TITREL.BIN : lecture impossible");
+#endif
+	MEM_TRACE("titre charge");
 	preparer_tables_code();
 	preparer_suites();
 	if (!preparer() || !preparer_lignes())
-	{
-		printf("memoire insuffisante\r\n");
-		Crawcin();
-		return -1;
-	}
+		return echec("memoire insuffisante");
+	MEM_TRACE("prepare");
 	preparer_trous_mur();
+	fond0b_bloc = (u8 *)Malloc((s32)NB_TAMPONS * H * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin s'en sert)
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
 		ruban[b] = (u8 *)Malloc(RUBAN_TAILLE);
 		if (!ruban[b])
-		{
-			printf("memoire insuffisante\r\n");
-			Crawcin();
-			return -1;
-		}
+			return echec("memoire insuffisante");
 		ruban[b] = (u8 *)(((u32)ruban[b] + 255) & ~255);
 		mur_ruban[b] = (u8 *)Malloc(MUR_TAILLE);
 		if (!mur_ruban[b])
-		{
-			printf("memoire insuffisante\r\n");
-			Crawcin();
-			return -1;
-		}
+			return echec("memoire insuffisante");
 		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
-		fond0b[b] = (u8 *)Malloc((s32)H * FOND0_LIGNE);
+		fond0b[b] = fond0b_bloc ? fond0b_bloc + (s32)b * H * FOND0_LIGNE : 0;
 		bandeau[b] = (u8 *)Malloc(BANDEAU * BANDEAU_LIGNE + 2);
 		if (!bandeau[b])
-		{
-			printf("memoire insuffisante\r\n");
-			Crawcin();
-			return -1;
-		}
+			return echec("memoire insuffisante");
+#if ECRANS
+		bandeau_jeu[b] = bandeau[b];
+#endif
 		remplir_bandeau(bandeau[b], BANDEAU * BANDEAU_LIGNE / 8);
 		sauve_pool[b] = (u8 *)Malloc(SAUVE_TAILLE);
 		if (!fond0b[b] || !sauve_pool[b])
-		{
-			printf("memoire insuffisante\r\n");
-			Crawcin();
-			return -1;
-		}
-		u32 *d = (u32 *)fond0b[b];
-		const u32 *sr = (const u32 *)fond0;
-		for (s32 k = 0; k < (s32)H * FOND0_LIGNE / 4; k++)
-			d[k] = sr[k];
+			return echec("memoire insuffisante");
 	}
+	recopier_fond0b();
 
+#if !ECRANS
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
+#elif defined(MEM_ATTENTE)
+	{
+		long total = 0, plus_grand = (long)Malloc(-1), n;
+		while ((n = (long)Malloc(-1)) > 16 && Malloc(n))	// (blocs gardes : mesure seulement)
+			total += n;
+		printf("BENCH memoire libre (jeu complet) : %ld octets, plus grand bloc %ld\r\n", total, plus_grand);
+	}
+#endif
 #ifdef MEM_ATTENTE
 	Crawcin();									// (mesure de la memoire : le message reste a l'ecran)
 #endif
@@ -1908,7 +1952,9 @@ int AGT_EntryPoint()
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
 #if SON
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
+#if !ECRANS
 		son_musique(musique);						// musique du depart (2 ; 3 : variante placee en zone 4)
+#endif
 		musique = -1;
 		vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
 #endif
@@ -1929,6 +1975,17 @@ int AGT_EntryPoint()
 		preparer_offsets();
 		preparer_zones();
 		preparer_palettes_objets();
+#if ECRANS
+		for (s16 k = 0; k < 16 * TITRE_BANDE; k++)	// palette des lignes du bandeau en jeu
+			pal_jeu[k] = pal[k];
+		for (s16 k = 0; k < 16; k++)
+			pal0_jeu[k] = pal[k];
+		titre_entrer();								// ecran de titre (musique 1)
+#ifdef SANS_TITRE
+		titre_sortir();								// (test : partie tout de suite)
+#endif
+		camera = cam;
+#endif
 
 #if BENCH
 		liste_rythme = 1;
@@ -1950,8 +2007,13 @@ int AGT_EntryPoint()
 #endif
 		for (;;)
 		{
+#if ECRANS
+			if (key_states[1] && !en_titre)	// Echap en jeu : partie abandonnee, ecran de titre (et de la : le bureau)
+				titre_entrer();
+#else
 			if (key_states[1])			// Echap
 				break;
+#endif
 #if BENCH_TOUR
 			// parcours de toute la plaine : duree de chaque image (en VBL, au plus 7)
 			{
@@ -2000,8 +2062,26 @@ int AGT_EntryPoint()
 				continue;
 			}
 #endif
+#if ECRANS
+			bool quitter = false;
+#endif
 			for (s16 t = 0; t < ticks; t++)
 			{
+#if ECRANS
+				if (en_titre)
+				{
+					s16 r = titre_tick(commandes());
+					if (r == 2)
+					{
+						quitter = true;
+						break;
+					}
+					if (r == 1)
+						titre_sortir();			// la partie (musique 2 : depart_plaine)
+				}
+				else
+#endif
+				{
 				u8 j;						// commandes de ce tick
 #if (AUTOTEST || BENCH) && !LISTE_DUMP
 				if (cam >= 2 * ZONE4_FIN)	// demi-tour aux extremites du niveau (a droite : le chateau)
@@ -2026,6 +2106,9 @@ int AGT_EntryPoint()
 #endif
 #else
 				j = commandes();
+#ifdef MARCHE_AUTO
+				j = J_DROITE;					// (test : marche a droite en continu, ennemis compris)
+#endif
 				static bool m_prec, d_prec;
 				if (key_states[0x32] && !m_prec)	// M : mur en foret visible / cache
 				{
@@ -2038,9 +2121,23 @@ int AGT_EntryPoint()
 					frapper_heros();
 				d_prec = key_states[0x20];
 #endif
+#ifdef MORT_AUTO
+				if (ticks_jeu == MORT_AUTO)		// (test : coup recu au tick MORT_AUTO de la partie)
+					frapper_heros();
+#endif
 				logique(j);
+#if ECRANS
+				if (fin_partie)				// fin de la mort : ecran de fin, puis l'ecran de titre
+				{
+					ecran_fin();
+					titre_entrer();
+					break;
+				}
+#else
 				if (fin_partie)				// fin de la mort : nouvelle partie (pas encore d'ecran de fin)
 					depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
+#endif
+				}
 #if SON
 				if (musique >= 0)			// changement de zone, nouvelle partie
 				{
@@ -2049,6 +2146,10 @@ int AGT_EntryPoint()
 				}
 #endif
 			}
+#if ECRANS
+			if (quitter)
+				break;
+#endif
 			camera = cam;
 			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la
 			// suivante ; jamais de dessin dans le tampon affiche : pas de dechirement)
@@ -2080,6 +2181,9 @@ int AGT_EntryPoint()
 		AGT_RemoveInputService();
 		machinestate.restore();
 	}
+#if ECRANS
+	tos_restaurer();								// palette du bureau
+#endif
 
 #if LISTE_DUMP
 	printf("BENCH entrees (ligne:cible) ruban0 %04x ruban1 %04x fond0 %04x :", (u16)(u32)ruban[0], (u16)(u32)ruban[1],

@@ -13,6 +13,15 @@ ce qui etait impossible avec le Videl du Falcon.
 ## Commandes
 - `make` : compile `src/beast.cpp` (+ `PROJECT_SRC_LIST`) avec AGT -> `build/src/beast.prg`,
   copie dans `emu/hd/BEAST.PRG` (`emu/hd` = disque C: de Hatari).
+- **Jeu complet `BEAST.PRG`** (`src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1`, `src/ecrans.inl`,
+  `docs/ecrans-ste.md`) : ecran du materiel (STF, monochrome, < 4 Mo : message et retour au bureau), intro
+  en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
+  mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
+  de la difficulte), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
+  `BEASTA` (sans intro), `BEASTM` (boucle titre/partie/mort automatique), `BEASTS0`, `BEASTMJ` (memoire),
+  `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
+  Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
+  `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon. Tests sur vraie machine : `docs/tests-materiel.md`.
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.
@@ -77,6 +86,7 @@ ce qui etait impossible avec le Videl du Falcon.
   seul / lecteur seul, morceaux par appel : `SONTESTX.PRG`).
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
+- Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.
 - Piege : noms de fichiers du TOS en 8.3 : une variante de plus de 8 caracteres (`PLAINEH12.PRG`) est lancee
   comme `PLAINEH1.PRG` par Hatari (GEMDOS) : garder les noms des variantes a 8 caracteres au plus.
 
