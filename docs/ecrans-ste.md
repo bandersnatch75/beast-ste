@@ -31,7 +31,10 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
    montagnes qui ne changent pas sur leurs lignes (la plus claire, un gris moyen) : **difficulte** (Normal / Easy / Story = energie + 0 / 10 / 30, comme beast-falcon ; gauche/droite
    ou 1-3) ; pas de mode graphique. Bouton/Espace : fondu de la musique puis la partie ; Echap (relachee depuis
    l'arrivee) : bureau.
-5. **Partie** ; Echap : abandon, ecran de titre. **Mort** : animation, puis **ecran de fin** (crane du
+5. **Ecran de chargement** (beast-falcon `src/chargement.i`, voir plus bas) : le marais et le texte qui defile ;
+   bouton/Espace (relache depuis l'arrivee) ou 360 VBL apres la fin du texte (~32 s en tout) : la partie ; Echap : retour
+   a l'ecran de titre.
+6. **Partie** ; Echap : abandon, ecran de titre. **Mort** : animation, puis **ecran de fin** (crane du
    Beast, musique de fin SONFIN, fondus de 16 paliers de 4 VBL ; bouton (relache d'abord), Echap, ou fin
    de la musique), puis l'ecran de titre.
 
@@ -122,6 +125,30 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
 - Palette de la ligne 0 : une copie par mode (`pal0_jeu`, `pal0_titre`) : sinon une image prete de
   l'autre mode s'affichait une fois avec les mauvaises couleurs au changement.
 
+## Ecran de chargement (avant la partie)
+- Original (`loc_2a74e`-`$2aa16`, beast-falcon `docs/analyse-chargement.md`) : image du marais 224 x 117 en 32 couleurs,
+  et sous elle le texte ("As the mist clears...") en **haute resolution** (lignes 175-190, 1 plan, couleur `$754`), qui
+  recule de 2 px par VBL ; l'original charge la plaine pendant ce temps (sur le STE elle est deja en memoire : ecran de
+  titre).
+- STE : image en basse resolution (x 48, y 20 : centree) ; le texte en **moyenne resolution** (640 px) : la liste
+  d'affichage (deux entrees generees comme celles de la plaine) ecrit `$ff8260` = 1 et la couleur 1 du texte a la ligne
+  175, `$ff8260` = 0 a la ligne 192 ; la VBL remet la palette de l'image. Sous Hatari, la resolution ecrite par une
+  entree (dans la bordure droite de la ligne y - 1) vaut deja pour la ligne y - 1 : avec le retour a la ligne 191, la
+  derniere ligne du texte (190) etait en basse resolution (queues des f, g, y en traits decales ; vu par le
+  proprietaire). Les lignes 174 et 191 sont vides : le resultat est le meme quelle que soit la ligne qui change. La memoire video a 160 octets par ligne dans
+  les deux resolutions ; en moyenne resolution, 2 plans entrelaces : le texte dans le plan 0. Verifie sous Hatari
+  (cycle pres) du premier coup ; a confirmer sur vrai STE (`docs/tests-materiel.md`).
+- Texte : bande precalculee (`make_ecrans.py chargement`, meme calcul que beast-falcon), 16 lignes de 1 bit par pixel ;
+  a la VBL t, les bits 2t + 2 a 2t + 577 recopies par le 68000 aux pixels 32-607 (36 mots par ligne, decalage par un
+  `lsr.l` sur deux mots) juste apres la VBL : fini bien avant la ligne 175, un seul ecran suffit.
+- Couleurs : l'image en a 20 (jusqu'a 19 sur une meme ligne, autour de la creature : une palette par ligne ne suffisait
+  pas). 4 fusions (calcul glouton : pixels x distance au carre, en gardant deux rouges pour l'oeil) : f00 -> a00 (1
+  pixel), 700 -> 500 (8), 321 -> 311 (135), b88 -> a77 (66).
+- Memoire : fichier `CHMARAIS.BIN` (20 Ko : palette, couleur du texte, largeur de la bande, derniere VBL, image, bande)
+  lu a chaque fois dans les copies du fond (`fond0b_bloc`, comme le crane), recopiees ensuite : rien de plus en
+  permanence. Les autres ecrans de chargement (puits, arbre, chateau : `CHARG_ECRANS` de `make_ecrans.py`) viendront
+  avec leurs niveaux.
+
 ## Fin de partie
 Crane : 21 couleurs ramenees a 16 (`make_ecrans.py`, sans tramage, l'oeil rouge garde), affiche par la
 liste d'affichage (liste sans entree ; palette par `liste_pal0` : le pointeur de palette de l'en-tete
@@ -139,10 +166,11 @@ apres l'intro (ecran du bureau, palette noire jusqu'a la sortie). L'intro (1,9 M
 liberee avant le chargement de la plaine.
 
 ## Variantes (`src/var/BEAST*.cpp`)
-`BEASTA` (sans intro), `BEASTM` (sans intro, bouton au titre au tick 100, coup recu au tick 150, mort
-au 1er coup : titre -> partie -> crane -> titre, en boucle), `BEASTS0` (intro sans son), `BEASTMJ` (memoire
+`BEASTA` (sans intro), `BEASTL` (sans intro, bouton au titre au tick 100 : ecran de chargement), `BEASTM` (sans intro,
+bouton au titre au tick 100, chargement de 100 VBL, coup recu au tick 150, mort au 1er coup : titre -> chargement ->
+partie -> crane -> titre, en boucle), `BEASTS0` (intro sans son), `BEASTMJ` (memoire
 libre, `scripts/bench.sh BEASTMJ.PRG 1500`), `BEASTQ` (Echap simule au titre : retour au bureau). Options :
-`-DINTRO=0`, `-DINTRO_AUTO=n`, `-DTITRE_AUTO=n`, `-DMORT_AUTO=n`, `-DECHAP_AUTO=n`, `-DMATERIEL_VBL=n`. Mesures du titre : `BEASTT` / `BEASTT2` (1000 / 2000
+`-DINTRO=0`, `-DINTRO_AUTO=n`, `-DTITRE_AUTO=n`, `-DMORT_AUTO=n`, `-DECHAP_AUTO=n`, `-DCHARG_AUTO=n` (chargement quitte apres n VBL), `-DMATERIEL_VBL=n`. Mesures du titre : `BEASTT` / `BEASTT2` (1000 / 2000
 ticks, `-DTITRE_MESURE` : histogramme des durees d'images), `BEASTTP` (profil par poste), `BEASTT0` (sans le grand
 arbre, `-DTITRE_SANS_ARBRE`).
 Calibration PhotoChrome : `PCSCAL.PRG`, `PCSCALM.PRG`.

@@ -1,0 +1,21 @@
+# Ecarts d'utilisation avec beast-falcon (a aligner)
+
+Ce que le joueur voit ou fait differemment entre `BEAST.PRG` du STE et celui du Falcon (ecrans, touches,
+commandes). Le but est d'aligner les deux versions plus tard. **A tenir a jour** a chaque ecart nouveau.
+Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a porter sur le Falcon ;
+**Falcon -> STE** = a porter sur le STE ; **propre** = ecart voulu (machine), a garder.
+
+| Sujet | STE | Falcon | Decision |
+|---|---|---|---|
+| Ecran du materiel au lancement | machine, TOS, ecran, memoire, Blitter ; machine incompatible : "SORRY, THIS GAME NEEDS:" + ce qui manque, une touche, retour au bureau (`ecran_materiel`, `src/ecrans.inl`) | aucun ecran ; s'adapte sans rien dire (VGA, TT, 4 Mo, memoire rapide) ; pas de refus d'une machine incompatible | **STE -> Falcon** (choix du proprietaire, 2026-10-13) : ecran d'analyse (machine, TOS, moniteur, memoire ST/rapide, DSP, version 4 Mo ou complete) et abandon propre si la machine ne convient pas |
+| Echap sur l'ecran de chargement | retour a l'ecran de titre (comme Echap en jeu) | passe a la partie (comme le bouton, `chargement.i`) | **STE -> Falcon** (choix du proprietaire, 2026-10-13) |
+| Menu de l'ecran de titre | un selecteur : DIFFICULTY (gauche/droite, ou 1-3) | deux : GRAPHIC MODE (1-3) et DIFFICULTY (4-6), haut/bas pour choisir le selecteur | propre (pas de mode graphique sur STE) ; touches de la difficulte differentes (1-3 / 4-6) |
+| Joypad (STE/Jaguar, port A) | non lu : joystick et clavier seulement | A = feu, B = saut, C = saut + coup de pied ; chiffres du joypad au titre | **Falcon -> STE** possible (le STE a les memes ports etendus) |
+| Touche M en jeu | bascule le mur dans les forets (cache par defaut) | sans effet (mur toujours visible) | propre (economie de temps sur STE) |
+| Intro : touches | bouton/Espace/Entree : passe au tableau ; Echap : passe l'intro | bouton/Espace : abrege l'ecran en cours ; Echap : passe l'intro | a verifier en detail et aligner (Entree) |
+| Ecran de titre : contenu | plaine sans premier plan, grand arbre, lune et gros dirigeable fixes, ciel fige | attract mode complet (ciel qui defile, dirigeables mobiles) | propre (budget du STE) |
+| Numero de version | sur l'ecran de titre (V0.1) | sur l'ecran de titre (V0.3.1) | numerotations separees, a garder ainsi ? |
+
+Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre
+(relachee depuis l'arrivee) = bureau ; ecran de fin (crane) : bouton/Espace relache d'abord, Echap, ou fin de la
+musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup recu (test).

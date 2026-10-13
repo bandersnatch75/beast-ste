@@ -695,6 +695,121 @@ static void ecran_fin()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+//	Ecran de chargement (beast-falcon src/chargement.i, loc_2a74e-$2aa16 de l'original), entre l'ecran de titre et la
+//	partie : image (CH<nom>.BIN, make_ecrans.py : 224 x 117 en x 48, y 20) et texte qui defile dessous, 2 px de haute
+//	resolution par VBL. L'Amiga affiche le texte en haute resolution (lignes 175-190, 1 plan) : ici en **moyenne
+//	resolution** (640 px, 4 couleurs), par la liste d'affichage : a la ligne 175, $ff8260 = 1 et la couleur 1 = celle du
+//	texte ; a la ligne 192, retour en basse resolution (la VBL suivante remet la palette de l'image). (Sous Hatari,
+//	une resolution ecrite dans la bordure droite de la ligne y - 1 vaut deja pour cette ligne : retour a la ligne 191,
+//	la derniere ligne du texte s'affichait en basse resolution ; lignes 174 et 191 vides : sans effet dans les deux cas.) Meme memoire : 160
+//	octets par ligne dans les deux resolutions ; en moyenne resolution, 2 plans entrelaces (un mot par plan et par
+//	groupe de 16 px) : le texte dans le plan 0. A la VBL t, les bits 2t + 2 a 2t + 577 de la bande du texte, recopies
+//	par le 68000 aux pixels 32-607 (36 mots, ~80 lignes de temps, finies avant la ligne 175). Ecran dans les copies du
+//	fond (fond0b_bloc, comme le crane), puis recopiees. L'original charge la plaine pendant cet ecran ; ici elle est
+//	deja en memoire (ecran de titre). Fin : bouton ou Espace (relache depuis l'arrivee), ou 360 VBL apres la fin du
+//	texte ; Echap : retour a l'ecran de titre (comme en jeu).
+
+static const s16 CHARG_X = 48, CHARG_Y = 20, CHARG_H = 117, CHARG_G = 14;	// image : x, y, lignes, groupes de 16 px
+static const s16 CHARG_TXT_Y = 175, CHARG_TXT_H = 16;	// texte : premiere ligne, lignes
+static const s16 CHARG_TXT_G0 = 2, CHARG_TXT_G = 36;	// groupes de 16 px (moyenne resolution) : x 32 a 607
+static u16 liste_charg[LISTE_ENTETE + 100];
+static u16 liste_noire[LISTE_ENTETE];
+
+static void montrer_liste(u16 *l)
+{
+	while (liste_attente) { }
+	liste_attente = (u8 *)l;
+	while (*(u8 *volatile *)&liste_active != (u8 *)l) { }
+}
+
+static inline void liste_ecran(u16 *l, const u8 *ecran, const u16 *palette)
+{
+	l[4] = (u16)((u32)ecran >> 16);				// adresse video de la ligne 0
+	l[5] = (u16)(u32)ecran;
+	l[6] = 0;									// HSCROLL, LINEWID
+	*(const u16 **)&l[8] = palette;
+}
+
+// true : la partie ; false : Echap (retour a l'ecran de titre)
+static bool ecran_chargement(const char *nom)
+{
+	static const u16 noir[16] = { 0 };
+	u8 *ecran = fond0b_bloc;
+	liste_noire[0] = 0;							// ecran noir (sans entree) pendant la lecture
+	liste_ecran(liste_noire, ecran, noir);
+	montrer_liste(liste_noire);
+	attendre_vbl(1);
+	u16 *f = (u16 *)(ecran + 32000);			// fichier : palette (16), couleur du texte, octets par ligne de la bande,
+	const s32 TETE = 19 * 2, IMAGE = (s32)CHARG_H * CHARG_G * 8;	//  derniere VBL ; image ; bande du texte
+	long n = lire_dans(nom, (u8 *)f, (s32)NB_TAMPONS * H * FOND0_LIGNE - 32000);
+	bool partie = true;
+	if (n > TETE + IMAGE)
+	{
+		u16 coul = f[16], bande = f[17], fin = f[18];
+		const u32 *img = (const u32 *)(f + 19);
+		const u8 *txt = (const u8 *)img + IMAGE;
+		u32 *e = (u32 *)ecran;
+		for (s16 k = 0; k < 8000; k++)
+			e[k] = 0;
+		for (s16 y = 0; y < CHARG_H; y++)
+		{
+			u32 *d = (u32 *)(ecran + (u16)(160 * (CHARG_Y + y)) + CHARG_X / 2);
+			for (s16 k = 0; k < 2 * CHARG_G; k++)
+				*d++ = *img++;
+		}
+		u16 *l = liste_charg;					// changements de resolution (lignes 175 et 192)
+		code_t c = { l + LISTE_ENTETE, 0 };
+		etat_liste es = { 0, 0, 0, 0 };
+		entree(c, l, es, CHARG_TXT_Y, (u16)(u32)(ecran + 160 * CHARG_TXT_Y));
+		c.octet(1, 0x8260);						// moyenne resolution
+		c.mot_(coul, 0x8242);
+		fin_entree(c, es);
+		entree(c, l, es, CHARG_TXT_Y + CHARG_TXT_H + 1, (u16)(u32)(ecran + 160 * (CHARG_TXT_Y + CHARG_TXT_H + 1)));
+		c.octet(0, 0x8260);						// basse resolution
+		fin_entree(c, es);
+		liste_ecran(l, ecran, f);				// palette de l'image d'un coup (comme l'original)
+		montrer_liste(l);
+		bool relache = false, echap = false;	// (bouton de l'ecran de titre encore tenu)
+		for (u16 v = 0; v <= fin; v++)
+		{
+			attendre_vbl(1);
+			u16 o = (u16)(2 * v + 2);			// texte de la VBL v : bits o a o + 575 de la bande
+			const u16 *s0 = (const u16 *)txt + (o >> 4);
+			u16 dec = (u16)(16 - (o & 15));
+			u16 *dl = (u16 *)(ecran + 160 * CHARG_TXT_Y) + 2 * CHARG_TXT_G0;
+			for (s16 y = 0; y < CHARG_TXT_H; y++, s0 += bande / 2, dl += 80)
+			{
+				const u16 *s = s0;
+				u16 *d = dl;
+				for (s16 k = 0; k < CHARG_TXT_G; k++, s++, d += 2)
+					*d = (u16)(*(const u32 *)s >> dec);
+			}
+#ifdef CHARG_AUTO
+			if (v == CHARG_AUTO)				// (test : fin apres CHARG_AUTO VBL)
+				break;
+#endif
+			if (!key_states[1])
+				echap = true;
+			else if (echap)
+			{
+				partie = false;
+				break;
+			}
+			bool feu = (joy1 & 0x80) || key_states[0x39];
+			if (!feu)
+				relache = true;
+			else if (relache)
+				break;
+		}
+	}
+	montrer_liste(liste_noire);
+	attendre_vbl(1);
+	*(volatile u8 *)0xffff8260 = 0;				// (basse resolution, si la liste a ete quittee entre les lignes 175 et 191)
+	recopier_fond0b();
+	return partie;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 //	Ecran de titre (beast-falcon src/attract.i, attract mode de l'original loc_2a4b8) : la plaine qui defile comme une
 //	marche a droite, sans heros ni premier plan (ni arbres, ni puits : lignes en mode B, defilement materiel), le mur,
 //	le grand arbre de l'attract mode ($33ae8 : de droite a gauche, pause hors de l'ecran), sur la musique de la plaine
