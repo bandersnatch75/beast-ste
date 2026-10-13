@@ -210,6 +210,18 @@ priorite du heros (derriere le premier plan), sortie (ici : retour au depart).
   elle). Lectures de la carte (`arbre_tuile`) et fenetre affichee bornees a la carte et a ses bordures (8 colonnes de
   roche a gauche, 12 vides a droite). Trois tests de 40 000 ticks : plus aucune erreur.
 
+### Coups, energie, mort (2026-10-14)
+Logique de la plaine (`src/jeu.inl`) reprise dans `src/arbre.inl`, dans l'ordre de l'arbre de beast-falcon : coup
+de poing debout et accroupi, accroupi, coup de pied saute, coup recu (touche D pour essayer : flash puis clignotement
+pendant l'invulnerabilite), mort (10 etapes : table MORT), coeur du compteur. Les coups ne touchent encore rien.
+Images (bloc IMG, repertoire generique) : celles de la plaine aux memes rangs (mort en gris), echelle en 24-28 (comme
+beast-falcon), leurs retournees, les 3 extensions (poing ou pied tendu : 16 px a cote), le coeur et les chiffres.
+Compteur dans le bandeau (lignes 0-15, un par tampon, redessine s'il change) : cadran et coeur dans les places 1-7
+(BANDEAU_PAL de la plaine), chiffres en degrade dans les places fixes 8-15 (bruns, 767, ddd) ; la ligne 16 remet les
+couleurs 1-7 de la bande 0 (la meme entree que l'adresse video).
+Verifie tick par tick contre beast-falcon (scripts ajoutes a une copie : 30 coups, 31 chute et mort dans la fosse) :
+coups (`SOUTERL6`, 159 ticks), mort (`SOUTERL7`, 90 ticks), accroupi (script 2, `SOUTERL2`, 100 ticks) : identiques.
+
 ### Ou on en est par rapport au budget
 A 25 img/s : 2 VBL par image pour tout. Le decor seul en prend 1.6 a 2.0 dans l'arbre : avec le heros (~0.15), les
 ennemis, 2 ticks de logique et le son, l'arbre serait a ~15-20 img/s en marche. Pistes, estimees avec le modele

@@ -2,21 +2,26 @@
 //	Logique de l'arbre-maison (zone 1), portee de beast-falcon (src/arbre.i, src/souterrain.i ; voir aussi
 //	docs/analyse-chargement.md de beast-falcon, "L'arbre-maison") : marche contre les murs, demi-tour, saut, echelles
 //	(approche, montee, descente, fin de montee automatique, sortie), chute, points de passage (couleurs des bandes).
-//	Pas encore : coups, accroupi, creatures, ennemis, objets, passages de zone, teleporteur, musique, priorite du
-//	heros (derriere le premier plan), sortie a gauche (ici : retour au depart).
+//	Coups du heros, accroupi, coup recu, mort, coeur du compteur : ceux de la plaine (src/jeu.inl), dans l'ordre de
+//	l'arbre de beast-falcon ; les coups ne touchent encore rien (pas encore de creatures ni d'ennemis).
+//	Pas encore : creatures, ennemis, objets, passages de zone, teleporteur, musique, priorite du heros (derriere le
+//	premier plan), sortie a gauche et fin de partie (ici : retour au depart).
 //	Un tick de 50 Hz par appel (arbre_tick), valeurs de l'original telles quelles.
 //	Inclus par souter.cpp (carte, tables) ; commandes : J_* (bits du joystick).
 //======================================================================================================================
 
 enum { J_HAUT = 1, J_BAS = 2, J_GAUCHE = 4, J_DROITE = 8, J_FEU = 128 };
 
-// images du heros (rangs dans SO_HEROS : make_souter.py HEROS_IMAGES) ; retournees : + SO_HEROS_RET
-enum { H_DEBOUT = 0, H_COURSE = 6, H_SAUT = 7, H_TROIS_QUARTS = 8, H_FACE = 9, H_ECHELLE = 10 };
+// images du heros (rangs dans IMG : make_souter.py HEROS_IMAGES, ceux de la plaine) ; retournees : + SO_HEROS_RET
+enum { H_DEBOUT = 0, H_COURSE = 6, H_SAUT = 7, H_TROIS_QUARTS = 8, H_FACE = 9, H_MORT = 10, H_POING_A = 14, H_POING_B = 15,
+	H_POING = 16, H_BAS_A = 17, H_BAS = 18, H_PBAS_A = 19, H_PBAS_B = 20, H_PBAS = 21, H_PIED_A = 22, H_PIED = 23,
+	H_ECHELLE = 24 };
 
 static const s16 ARBRE_X0 = 0x1f4 - 468;		// a_x au depart (etat maison3) : x carte du pixel 0 de l'original
 static const s16 ARBRE_BASE0 = 0x60e - ARBRE_X0 / 2;
 static const s16 ANIM_TICKS = 5, ECHELLE_TICKS = 4;
-static const s16 ENERGIE_MORT = 8;
+static const s16 ENERGIE_MAX = 20, ENERGIE_MORT = 8, MORT_TICKS = 5, INVULN_TICKS = 80, FLASH_TICKS = 5;
+static const s16 FLASH_COUL = 14;				// silhouette du heros touche : la place la plus claire (ddd)
 // tuiles relatives au pointeur de carte (colonne (a_x + 15) / 32, rangee s_rang)
 static const s16 T_DROITE = 5 * SO_RANGEES + 5, T_GAUCHE = 4 * SO_RANGEES + 5, T_HAUT = 4 * SO_RANGEES + 5,
 	T_BAS = 4 * SO_RANGEES + 6, T_BAS2 = 4 * SO_RANGEES + 7;
@@ -25,8 +30,12 @@ static const u16 *apal;							// [jeu 6][7] couleurs 1-7 des bandes (SOUTER.BIN,
 static const s8 *saut_table;					// (SAUT)
 
 static s32 a_ticks;								// ticks depuis l'entree (scripts de test)
-static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = 20;
-static s16 demi_tour, saut, montee, saut_avant;
+static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = ENERGIE_MAX;
+static s16 demi_tour, saut, montee, saut_avant, pied, pied_pas;
+static s16 poing, poing_bas, poing_pas, poing_tests, accroupi, acc_pas;
+static s16 invuln, flash, mort, cri_mort, heros_ligne0, heros_haut = SO_HEROS_H, coeur_cpt = 1, coeur_img;
+static bool fin_partie;
+static const u8 *mort_table;						// (SOUTER.BIN, MORT : image, premiere ligne, hauteur, dy)
 static s16 a_echelle, a_approche, a_pas, a_monte, a_descend, a_quitte, p_cpt, p_img, p_sens;
 static s16 a_chute, a_chute_pas, a_chute_lignes, a_cible, a_trou, a_atterri;
 static s16 s_fond_p;							// colonne du fond au pixel 0 de la fenetre de l'original
@@ -34,6 +43,16 @@ static s16 a_bandes[3];							// jeu de couleurs de chaque bande
 static bool a_sortie;
 
 static const s16 demi_tour_images[] = { H_TROIS_QUARTS, H_FACE, H_FACE, H_TROIS_QUARTS, 0 };
+enum { POING_SORTIE = 1, POING_TENDU = 2, POING_RETOUR = 3, POING_NB_TESTS = 3, POING_RETOUR_TICKS = 3 };
+enum { ACC_DESCEND = 1, ACC_BAS = 2, ACC_RELEVE = 3 };
+static const s16 poing_sortie[] = { 0, H_POING_A, H_POING };							// $2d834
+static const s16 poing_retour[] = { H_POING_B, H_POING_A };								// $2d870
+static const s16 poing_sortie_bas[] = { H_BAS, H_PBAS_A, H_PBAS };						// $2d844
+static const s16 poing_retour_bas[] = { H_PBAS_B, H_PBAS_A };							// $2d87c
+static const s16 acc_descente[] = { 0, H_BAS_A, H_BAS };									// $2e320
+static const s16 acc_releve[] = { H_BAS_A, 0 };											// $2e330
+enum { PIED_TEST = -1, PIED_FIN = -2 };
+static const s16 pied_etapes[] = { H_PIED_A, PIED_TEST, H_PIED, H_PIED_A, H_SAUT, PIED_FIN };	// $2d854
 static const s8 fosse_marche[] = { 1,0,1,0,1,0,1,1,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,	// $2c7fa
 								   5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };	// $2c813 (apres un saut)
 
@@ -96,6 +115,195 @@ static void arbre_depart()
 	a_bandes[0] = a_bandes[1] = a_bandes[2] = A_V;	// couleurs de l'entree ($4238a partout)
 	a_sortie = false;
 	a_ticks = 0;
+	pied = poing = poing_tests = accroupi = 0;
+	invuln = flash = mort = cri_mort = heros_ligne0 = 0;
+	heros_haut = SO_HEROS_H;
+	energie = ENERGIE_MAX;
+	fin_partie = false;
+}
+
+// --- coups et coup recu : comme la plaine (src/jeu.inl) ; les coups ne touchent encore rien ------------------------
+static void bruit(u16) { }						// (pas encore de son dans le prototype)
+
+static void frapper_heros()						// coup recu (sub_2ca1e)
+{
+	if (invuln)
+		return;
+	bruit(0x383);
+	invuln = INVULN_TICKS;
+	flash = FLASH_TICKS;
+	energie--;
+}
+
+static void poing_test_touche() { }				// (rien a toucher : ni creature ni ennemi pour le moment)
+
+// coup de poing (sub_2cb52...) : vrai si un coup est en cours (ni saut ni marche ce tick)
+static bool poing_logique(u8 j)
+{
+	s16 d1 = poing;
+	if (!d1)
+	{
+		if (!(j & J_FEU))
+			return false;
+		if (accroupi && accroupi != ACC_BAS)
+			return false;
+		poing_bas = accroupi;
+		poing = POING_SORTIE;
+		bruit(0x380);
+		poing_pas = 0;
+		d1 = POING_SORTIE;
+	}
+	if (d1 == POING_SORTIE)
+	{
+		if (--anim_cpt > 0)
+			return true;
+		anim_cpt = 1;
+		s16 p = poing_pas++;
+		if (p == 3)
+		{
+			poing = POING_TENDU;
+			poing_tests = POING_NB_TESTS;
+			poing_test_touche();
+		}
+		else
+			heros_img = (poing_bas ? poing_sortie_bas : poing_sortie)[p];
+		return true;
+	}
+	if (d1 == POING_TENDU)
+	{
+		if (j & J_FEU)
+		{
+			if (poing_tests)
+			{
+				poing_tests--;
+				poing_test_touche();
+			}
+		}
+		else
+		{
+			poing_tests = 0;
+			poing = POING_RETOUR;
+			poing_pas = 0;
+		}
+		return true;
+	}
+	if (--anim_cpt > 0)							// retour
+		return true;
+	anim_cpt = POING_RETOUR_TICKS;
+	s16 p = poing_pas++;
+	if (p != 2)
+	{
+		heros_img = (poing_bas ? poing_retour_bas : poing_retour)[p];
+		return true;
+	}
+	poing = 0;
+	anim_cpt = 1;
+	if (poing_bas)
+	{
+		heros_img = H_BAS;						// accroupi : on continue avec l'accroupissement
+		return false;
+	}
+	heros_img = 0;
+	return true;
+}
+
+static void accroupi_logique(u8 j)				// sub_2e266
+{
+	s16 d1 = accroupi;
+	if (!d1)
+	{
+		if (!(j & J_BAS))
+			return;
+		accroupi = ACC_DESCEND;
+		acc_pas = 0;
+		d1 = ACC_DESCEND;
+	}
+	if (d1 == ACC_DESCEND)
+	{
+		if (--anim_cpt > 0)
+			return;
+		anim_cpt = 2;
+		s16 p = acc_pas++;
+		if (p == 3)
+			accroupi = ACC_BAS;
+		else
+			heros_img = acc_descente[p];
+		return;
+	}
+	if (d1 == ACC_BAS)
+	{
+		if (!(j & J_BAS))
+		{
+			accroupi = ACC_RELEVE;
+			acc_pas = 0;
+		}
+		return;
+	}
+	if (--anim_cpt > 0)
+		return;
+	anim_cpt = 3;
+	s16 p = acc_pas++;
+	if (p == 2)
+		accroupi = 0;
+	else
+		heros_img = acc_releve[p];
+}
+
+static void pied_logique(u8 j)					// coup de pied saute (loc_2da48)
+{
+	if (!pied)
+	{
+		if (!montee || !(j & J_FEU))
+			return;
+		pied = 1;
+		bruit(0x380);
+		pied_pas = 0;
+		anim_cpt = 1;
+	}
+	if (--anim_cpt > 0)
+		return;
+	anim_cpt = 3;
+	s16 e = pied_etapes[pied_pas++];
+	if (e == PIED_FIN)
+		pied = 0;
+	else if (e == PIED_TEST)
+		heros_img = H_PIED;						// (le coup : rien a toucher)
+	else
+		heros_img = e;
+}
+
+static void mourir()							// loc_318e6
+{
+	if (!mort)
+	{
+		mort = 1;
+		if (!cri_mort)
+		{
+			bruit(0x386);
+			cri_mort = 1;
+		}
+		invuln = poing = accroupi = pied = 0;
+		if (demi_tour)
+		{
+			if (demi_tour < 3)
+				direction = -direction;
+			demi_tour = 0;
+		}
+	}
+	if (--anim_cpt > 0)
+		return;
+	anim_cpt = MORT_TICKS;
+	if (mort == SO_MORT_ETAPES + 1)
+	{
+		fin_partie = true;
+		return;
+	}
+	const s16 *e = (const s16 *)(mort_table + 8 * (mort - 1));
+	mort++;
+	heros_img = e[0];
+	heros_ligne0 = e[1];
+	heros_haut = e[2];
+	heros_y += e[3];
 }
 
 // Un pas dans le sens d (marche ou saut en avant), sauf contre un mur ; a gauche en colonne 0 rangee 0 : sortie
@@ -348,6 +556,16 @@ static const u16 arbre_script[] = { 30, 0, 120, J_GAUCHE, 300, 0, 340, J_GAUCHE,
 static const u16 arbre_script[] = { 30, 0, 120, J_GAUCHE, 300, 0, 600, J_GAUCHE, 1000, J_DROITE, 1005, J_DROITE | J_HAUT,
 	1100, J_DROITE, 1200, J_GAUCHE, 1205, J_GAUCHE | J_HAUT, 1500, J_GAUCHE, 0 };
 #endif
+#if ARBRE_SCRIPT == 5
+// coups : poing debout, poing accroupi, saut et coup de pied, saut en avant et coup de pied (ARBRE_SCRIPT=30 ajoute a
+// une copie de beast-falcon pour la comparaison)
+static const u16 arbre_script[] = { 30, 0, 60, J_FEU, 80, 0, 120, J_BAS, 140, J_BAS | J_FEU, 160, J_BAS, 180, 0,
+	200, J_HAUT, 205, J_HAUT | J_FEU, 230, 0, 260, J_DROITE | J_HAUT, 265, J_DROITE | J_HAUT | J_FEU, 300, 0, 0 };
+#endif
+#if ARBRE_SCRIPT == 6
+// (depart -DARBRE_X=128 -DARBRE_RANG=30) : chute dans la fosse aux piques, mort (ARBRE_SCRIPT=31 de la copie)
+static const u16 arbre_script[] = { 30, 0, 120, J_GAUCHE, 400, 0, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -386,6 +604,18 @@ static u8 hasard_joystick()
 static void arbre_tick(u8 j)
 {
 	a_ticks++;
+	if (!--coeur_cpt)							// coeur : une image tous les energie / 4 ticks ($3473e)
+	{
+		coeur_cpt = energie >> 2;
+		if (!coeur_cpt)
+			coeur_cpt = 1;
+		if (++coeur_img == SO_COEUR_NB)
+			coeur_img = 0;
+	}
+	if (invuln)
+		invuln--;
+	if (flash)
+		flash--;
 #if AUTOTEST == 7
 	j = script_joystick();
 #elif AUTOTEST == 8
@@ -413,6 +643,11 @@ static void arbre_tick(u8 j)
 		m[5] = direction;
 	}
 #endif
+	if (energie < ENERGIE_MORT)					// mort ($31a9c) : plus de commandes
+	{
+		mourir();
+		goto fin;
+	}
 	if (a_chute)
 	{
 		arbre_chute();
@@ -485,25 +720,35 @@ static void arbre_tick(u8 j)
 			demi_tour = 0;
 		goto fin;
 	}
-	if (!saut)
+	if (saut)
+		pied_logique(j);						// saut en cours : coup de pied possible
+	else
 	{
+		if (poing_logique(j))					// coup de poing (sub_2cb52), avant le reste
+			goto fin;
+		if (accroupi)
+		{
+			accroupi_logique(j);
+			goto fin;
+		}
 		if (j & J_HAUT)							// haut : echelle ou saut
 		{
 			u8 t = arbre_tuile(T_HAUT);
 			if ((t == 0xaf || t == 0xae) && arbre_echelle_test())
 				goto fin;
+			bruit(0x382);
 			heros_img = H_SAUT;
 			saut = montee = 1;
-			saut_avant = 0;
+			pied = saut_avant = 0;
 			s16 d = (j & J_DROITE) ? 1 : (j & J_GAUCHE) ? -1 : 0;
 			if (d && d == direction)
 				saut_avant = d;
 		}
-		else if (j & J_BAS)						// bas : echelle (sinon accroupi : pas encore)
+		else if (j & J_BAS)						// bas : echelle, sinon accroupi
 		{
 			u8 t = arbre_tuile(T_BAS);
-			if (t == 0xa9 || t == 0xaa)
-				arbre_echelle_test();
+			if (!((t == 0xa9 || t == 0xaa) && arbre_echelle_test()))
+				accroupi_logique(j);
 			goto fin;
 		}
 		else
@@ -537,7 +782,7 @@ static void arbre_tick(u8 j)
 		{
 			heros_y += 5;
 			heros_img = H_DEBOUT;
-			saut = montee = 0;
+			saut = montee = pied = 0;
 			a_atterri = 1;
 		}
 		else
@@ -553,9 +798,8 @@ static void arbre_tick(u8 j)
 	}
 fin:
 	arbre_points();
-	if (a_sortie)								// (sortie vers la plaine : ici, retour au depart)
+	if (a_sortie || fin_partie)					// (sortie vers la plaine, fin de partie : ici, retour au depart)
 		arbre_depart();
 }
 
-// image a dessiner (retournee vers la gauche, sauf l'echelle)
-static inline s16 heros_rang() { return heros_img < H_ECHELLE && direction < 0 ? heros_img + SO_HEROS_RET : heros_img; }
+

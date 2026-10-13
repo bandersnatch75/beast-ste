@@ -419,13 +419,14 @@ ss_rangee_fin:
 ; void souter_liste(const so_liste_t *p) : code de la liste d'affichage (src/liste.s) depuis les evenements (ordre des
 ; lignes) ; meme code que entree / fin_entree de plaine.cpp. Structure (souter.cpp) :
 SL_L		=	0	; u16* : liste (en-tete de 10 mots, puis le code)
-SL_EV		=	4	; ev_t* : y.w, f.b (1 adresse video, 2 bande 1, 4 bande 2), libre, adr.l, pas.w, hs.b, lw.b
+SL_EV		=	4	; ev_t* : y.w, f.b (1 adresse video, 2 bande 1, 4 bande 2, 8 bande 0), libre, adr.l, pas.w, hs.b, lw.b
 SL_N		=	8	; w : evenements
 SL_PAL1		=	12	; u16* : palette de la bande 1 (places 1-7 ecrites)
 SL_PAL2		=	16	; u16* : bande 2
 SL_SRC		=	20	; l : adresse de la ligne 0 (bandeau)
 SL_PAS		=	24	; w : son pas
 SL_RIEN		=	28	; l : _liste_rien (fin de chaine)
+SL_PAL0		=	32	; u16* : palette de la bande 0 (8 : a la ligne 16, apres le bandeau)
 EV_T		=	12
 ; --------------------------------------------------------------
 	.globl	_souter_liste
@@ -515,17 +516,23 @@ sl_ev:
 	move.b	11(a1),d0
 	move.w	d0,(a0)+
 	move.w	#$820F,(a0)+
-.pal1:	btst	#1,2(a1)
+.pal1:	btst	#3,2(a1)
+	beq.s	.pal1b
+	move.l	a1,-(sp)
+	move.l	SL_PAL0(a6),a1
+	bsr	sl_couleurs
+	move.l	(sp)+,a1
+.pal1b:	btst	#1,2(a1)
 	beq.s	.pal2
 	move.l	a1,-(sp)
 	move.l	SL_PAL1(a6),a1
-	bsr.s	sl_couleurs
+	bsr	sl_couleurs
 	move.l	(sp)+,a1
 .pal2:	btst	#2,2(a1)
 	beq.s	.fin
 	move.l	a1,-(sp)
 	move.l	SL_PAL2(a6),a1
-	bsr.s	sl_couleurs
+	bsr	sl_couleurs
 	move.l	(sp)+,a1
 .fin:	move.w	#$11FC,(a0)+			; move.b #ecart,tbdr (complete plus tard ; 0 : plus rien)
 	move.l	a2,a3

@@ -18,7 +18,8 @@ Blocs de SOUTER.BIN (table d'offsets en tete) :
   FOND   PAD lignes vides, [version 16][ligne 184][groupe 40] 4 plans : version s, groupe k = colonnes
          16 k + s a 16 k + s + 15 du fond (repete) ; place des couleurs FOND_PLACES ; PAD lignes vides
   PAL    [bande 3][16] mots STE
-  HEROS  [image] : plans (52 lignes de 4 groupes, groupes 0 et 3 vides), masque (52 lignes de 4 mots)
+  IMG    images (heros, extensions, coeur, chiffres : images_bloc) : repertoire, puis plans et masques
+  MORT   animation de la mort (mort_table)
   APAL   [jeu 6 : V S C R D E][7] couleurs 1-7 du premier plan (STE)
   SAUT   ecarts de y du saut (octets signes ; $32 : atterrissage)
 Usage : make_souter.py sortie [seuil | Rseuil] (-> SOUTER.BIN, SOUTER<seuil>.BIN : trous figes, SOUTERR<seuil>.BIN :
@@ -67,8 +68,13 @@ def place_fixe(c):
 FOND_PLACES = [0] + [place_fixe(c) for c in FOND_COUL[1:]]   # index du fichier -> place
 # Heros (beast-falcon tools-py/heros.py : 32x52, 16 couleurs) : debout, course (1-6), saut (19), trois quarts (24),
 # face (25), echelle (26-30) ; puis les 10 premieres retournees (vers la gauche ; l'echelle ne l'est jamais). Y : ligne de la fenetre du haut de l'image (comme beast-falcon S_HEROS_Y).
-HEROS_IMAGES = [0, 1, 2, 3, 4, 5, 6, 19, 24, 25, 26, 27, 28, 29, 30]  # rangs : 7 saut, 8 trois quarts, 9 face,
-HEROS_RETOURNEES = 10                                                 #  10-14 echelle ; puis 0-9 retournees
+# images du heros : celles de la plaine (make_objets.py HEROS_IMAGES, memes rangs : 7 saut, 8 trois quarts, 9 face,
+# 10-13 mort (grises), 14-16 poing, 17-18 accroupi, 19-21 poing accroupi, 22-23 pied), puis l'echelle (24-28) ; puis
+# les 24 premieres retournees ; puis les extensions (poing tendu 16, poing accroupi 21, pied 23 : 16 px dessines a
+# cote ; puis retournees), le coeur du compteur (14 images), les chiffres (10)
+HEROS_IMAGES = [0, 1, 2, 3, 4, 5, 6, 19, 24, 25, 20, 21, 31, 32, 7, 8, 9, 12, 13, 14, 15, 16, 22, 23, 26, 27, 28, 29, 30]
+HEROS_MORTS = (20, 21, 31, 32)
+HEROS_RETOURNEES = 24
 HEROS_X, HEROS_Y = 140, 101
 
 
@@ -160,7 +166,7 @@ def construire(seuil=0, remplir=False):
     blocs = [("CARTE", carte_b), ("TTYPES", bytes(ttypes)), ("TDATA", bytes(tdata)),
              ("CODE", bytes(code)), ("CTAB", struct.pack(f">{len(tab)}L", *tab)),
              ("LMASK", struct.pack(f">{len(lmask)}L", *lmask)), ("CDEB", struct.pack(f">{len(deb)}L", *deb)), ("FOND", bytes(fond)),
-             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("HEROS", heros_bloc()),
+             ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("IMG", images_bloc()[0]), ("MORT", mort_table()),
              ("APAL", b"".join(struct.pack(">7H", *[mp.ste(c) for c in palette_pp(mem, a)]) for a in ARBRE_PALETTES)),
              ("SAUT", saut_table())]
     return blocs
@@ -242,34 +248,110 @@ def saut_table():
     return mem[SAUT_TABLE:fin + 1]
 
 
+def images_bloc():
+    """IMG : repertoire (par image : mots largeur en groupes w, hauteur h, longs offsets des plans et du masque depuis
+    le debut du bloc), puis les donnees (format de src/objets.s : lignes de w + 2 groupes, les groupes 0 et w + 1
+    vides ; masque : lignes de w + 2 mots, 1 = pixel de l'image). -> (bloc, constantes)."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import heros as h
+    import make_assets as ma
+    import make_objets as mo
+    hmem = bytes(0x20000) + open(os.path.join(mp.JEU, "385f0.bin"), "rb").read()
+    vers = {k: place_fixe(c) for k, c in enumerate(ma.HEROS_PAL)}
+    gris = {k: place_fixe(ma.HEROS_MORT.get(c, c)) for k, c in enumerate(ma.HEROS_PAL)}
+    imgs, cst = [], {}
+
+    def coul(f, tab):
+        return np.vectorize(lambda v: tab[v] if v else 0)(f).astype(np.uint8)
+    heros = [coul(h.frame16(hmem, 0x20004 + i * 2 * h.FRAME), gris if i in HEROS_MORTS else vers) for i in HEROS_IMAGES]
+    imgs += heros + [np.fliplr(f) for f in heros[:HEROS_RETOURNEES]]
+    cst["SO_HEROS_RET"] = len(HEROS_IMAGES)
+    exts = []
+    for i in sorted(ma.HEROS8_EXTENSIONS):  # images 9, 16, 23 de l'original (rangs 16, 21, 23)
+        adr = ma.HEROS8_EXTENSIONS[i]
+        e = np.zeros((h.H, 16), np.uint8)
+        for k in range(2):
+            raw = np.frombuffer(hmem[adr + 4 + k * h.BANDE:adr + 4 + k * h.BANDE + h.H * 4], ">u2")
+            raw = raw.reshape(h.H, 2).astype(np.int64)
+            bits = (raw[:, :, None] >> np.arange(15, -1, -1)) & 1
+            e |= ((bits[:, 0] | (bits[:, 1] << 1)) << (2 * k)).astype(np.uint8)
+        exts.append(coul(e, vers))
+    cst["SO_EXT"] = len(imgs)
+    imgs += exts + [np.fliplr(e) for e in exts]
+    # compteur (bandeau, lignes 0-15) : coeur dans les places 1-7 du bandeau (BANDEAU_PAL de make_objets.py, sans
+    # le fond), chiffres en degrade dans les places fixes (bruns du fonce au clair, puis 767, ddd)
+    e5 = open(os.path.join(mp.ETAT, "etat5.bin"), "rb").read()
+    pal5 = mp.line_palettes(e5, 0x1EE66)
+
+    def bits2(adr, n):
+        w = np.frombuffer(e5[adr + 4:adr + 4 + 4 * n], ">u2").reshape(n, 2).astype(int)
+        b = (w[:, :, None] >> np.arange(15, -1, -1)) & 1
+        return b[:, 0] | (b[:, 1] << 1)
+    places_b = [(k, c) for k, c in enumerate(mo.BANDEAU_PAL) if k and k != mo.BANDEAU_FOND]
+    cst["SO_COEUR"] = len(imgs)
+    for k in range(ma.HUD_COEUR_IMAGES):
+        a2 = ma.HUD_COEUR + k * 0x88
+        ind = bits2(a2, 15) | (bits2(a2 + 0x44, 15) << 2)
+        img = np.zeros(ind.shape, np.uint8)
+        for y, x in zip(*np.nonzero(ind)):
+            c = pal5[y][16 + ind[y, x]]
+            img[y, x] = min(places_b, key=lambda kc: int(((rgb(kc[1]) - rgb(c)) ** 2).sum()))[0]
+        imgs.append(img)
+    cst["SO_COEUR_NB"] = ma.HUD_COEUR_IMAGES
+    degrade = [11, 11, 10, 10, 10, 9, 9, 9, 8, 8, 8, 12, 12, 14]   # 322 433 544 654 767 ddd
+    cst["SO_CHIFFRES"] = len(imgs)
+    for u in range(10):
+        ind = bits2(0x594F0 + u * 0x40, 14)
+        imgs.append(np.where(ind > 0, np.array(degrade, np.uint8)[:, None], 0).astype(np.uint8))
+    cst["SO_HUD_DIZ_X"], cst["SO_HUD_UNI_X"], cst["SO_HUD_COEUR_X"] = ma.HUD_DIZ_X, ma.HUD_UNI_X, ma.HUD_COEUR_X
+    cst["SO_BANDEAU_PAL"] = "{ " + ", ".join(f"0x{mp.ste(c if k != mo.BANDEAU_FOND else 0):03x}"
+                                          for k, c in enumerate(mo.BANDEAU_PAL)) + " }"
+    # repertoire et donnees
+    rep, data = bytearray(), bytearray()
+    base = 12 * len(imgs)
+    for f in imgs:
+        hh, ww = f.shape
+        w = (ww + 15) // 16
+        large = np.zeros((hh, 16 * (w + 2)), np.uint8)
+        large[:, 16:16 + ww] = f
+        o_p = base + len(data)
+        for y in range(hh):
+            for g in range(w + 2):
+                data += struct.pack(">4H", *mp.plans(large[y, 16 * g:16 * g + 16]))
+        o_m = base + len(data)
+        for y in range(hh):
+            for g in range(w + 2):
+                data += struct.pack(">H", mp.plans((large[y, 16 * g:16 * g + 16] != 0) * 1)[0])
+        rep += struct.pack(">HHLL", w, hh, o_p, o_m)
+    cst["SO_IMG_NB"] = len(imgs)
+    return bytes(rep + data), cst
+
+
+def mort_table():
+    """MORT : 10 etapes (mots image : rang dans HEROS_IMAGES, premiere ligne, hauteur, dy ; comme make_objets.py)."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import heros as h
+    import make_assets as ma
+    mem = open(os.path.join(mp.ETAT, "chip.bin"), "rb").read()
+    d = bytearray()
+    for e in range(10):
+        adr = ma.MORT_TABLE + 4 * e
+        ptr, haut, dy = int.from_bytes(mem[adr:adr + 2], "big"), mem[adr + 2], struct.unpack("b", mem[adr + 3:adr + 4])[0]
+        img, ligne = divmod(ptr, 2 * h.FRAME)
+        d += struct.pack(">hhhh", HEROS_IMAGES.index(img), ligne // 4, haut, dy)
+    return bytes(d)
+
+
 def heros_images():
-    """[(image (52, 32) : places, 0 = transparent)] : HEROS_IMAGES puis les HEROS_RETOURNEES premieres retournees."""
+    """Images du heros dans les places de la palette (reference : rangs comme le bloc IMG)."""
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import heros as h
     import make_assets as ma
     hmem = bytes(0x20000) + open(os.path.join(mp.JEU, "385f0.bin"), "rb").read()
     vers = {k: place_fixe(c) for k, c in enumerate(ma.HEROS_PAL)}
-    res = []
-    for i in HEROS_IMAGES:
-        f = h.frame16(hmem, 0x20004 + i * 2 * h.FRAME)
-        res.append(np.vectorize(lambda v: vers[v] if v else 0)(f).astype(np.uint8))
+    res = [np.vectorize(lambda v: vers[v] if v else 0)(h.frame16(hmem, 0x20004 + i * 2 * h.FRAME)).astype(np.uint8)
+           for i in HEROS_IMAGES]
     return res + [np.fliplr(f) for f in res[:HEROS_RETOURNEES]]
-
-
-def heros_bloc():
-    """HEROS : par image, plans puis masque (format de src/objets.s : lignes de 4 groupes, les groupes 0 et 3
-    vides ; masque : 1 = pixel de l'image)."""
-    d = bytearray()
-    for f in heros_images():
-        large = np.zeros((f.shape[0], 64), np.uint8)
-        large[:, 16:48] = f
-        for y in range(f.shape[0]):
-            for g in range(4):
-                d += struct.pack(">4H", *mp.plans(large[y, 16 * g:16 * g + 16]))
-        for y in range(f.shape[0]):
-            for g in range(4):
-                d += struct.pack(">H", mp.plans((large[y, 16 * g:16 * g + 16] != 0) * 1)[0])
-    return bytes(d)
 
 
 def fenetres_heros(carte, tuiles):
@@ -331,9 +413,10 @@ def ecrire(sortie, seuil=0, remplir=False):
                 f"#define SO_COLS_D {COLS_D}\n")
         f.write(f"#define SO_FH {FH}\n#define SO_BANDEAU {BANDEAU}\n#define SO_NG_SRC {NG_SRC}\n")
         f.write(f"#define SO_PAD {PAD}  // lignes de marge avant le fond\n")
-        f.write(f"#define SO_HEROS_NB {len(HEROS_IMAGES) + HEROS_RETOURNEES}  // puis les {HEROS_RETOURNEES} premieres "
-                f"retournees\n#define SO_HEROS_RET {len(HEROS_IMAGES)}\n#define SO_HEROS_H 52\n"
-                f"#define SO_HEROS_X {HEROS_X}\n#define SO_HEROS_Y {HEROS_Y}\n")
+        f.write(f"#define SO_HEROS_H 52\n#define SO_HEROS_X {HEROS_X}\n#define SO_HEROS_Y {HEROS_Y}\n")
+        for k, v in images_bloc()[1].items():
+            f.write(f"#define {k} {v}\n")
+        f.write(f"#define SO_MORT_ETAPES 10\n")
     print(f"{nom_fichier(seuil)} : {off} octets")
 
 

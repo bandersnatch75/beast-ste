@@ -106,11 +106,11 @@ static u16 *cases;								// carte de travail : [colonne][rangee] tuile * 25, * 
 static const int NB_TAMPONS = 3;
 static u8 *ruban[NB_TAMPONS];
 static s16 prec_w[NB_TAMPONS] = { -1000, -1000, -1000 }, prec_y[NB_TAMPONS] = { -1000, -1000, -1000 };
-static u8 *bandeau;
+static u8 *bandeau[NB_TAMPONS];					// lignes 0-15 : le compteur d'energie (palette pal_bandeau)
+static u16 pal_bandeau[16];						// places 0-7 du compteur (make_souter.py), 8-15 fixes (fond, heros)
 static u16 pal_b[NB_TAMPONS][3][16];			// palettes des 3 bandes de chaque image (couleurs 1-7 : a_bandes)
 static u8 *fondb[NB_TAMPONS];					// mode B : fond (version 0) de chaque tampon, le heros y est dessine
-static const u8 *heros_dat;						// [image] plans (52 lignes de 4 groupes), masque (52 lignes de 4 mots)
-static const int HEROS_IMG = SO_HEROS_H * 32 + SO_HEROS_H * 8;
+static const u8 *img_dat;						// IMG : repertoire (w, h, plans, masque), puis les donnees
 
 // heros (Blitter, src/objets.s) : passes dessinees dans ce tampon, a effacer avant de le recomposer
 struct passe_t
@@ -126,7 +126,7 @@ struct passe_t
 	s16 debut;									// 1 : le premier mot dessine est le mot 0 de l'objet
 };
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis le fond)
-static const int TRACES = 8, SAUVE_TAILLE = 3 * 8 * SO_HEROS_H + 64;
+static const int TRACES = 16, SAUVE_TAILLE = 2 * 3 * 8 * SO_HEROS_H + 64;
 static trace_t traces[NB_TAMPONS][TRACES];
 static s16 nb_traces[NB_TAMPONS];
 static u8 sauve[NB_TAMPONS][SAUVE_TAILLE];
@@ -148,7 +148,8 @@ struct so_compo_t;
 struct so_segs_t { so_compo_t *cfg; s16 nr, ly0, nb, ra; const s16 *bs, *be; const u8 *fv; u8 *ruban; const u32 *plan0;
 	const u16 *tu25, *tu26; const u32 *ctab, *cdeb; u32 *plans; u32 fin; };
 struct ev_t { s16 y; u8 f; u8 libre; u32 adr; u16 pas; u8 hs, lw; };	// liste : source montree a partir de la ligne y
-struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien; };
+struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien;
+	const u16 *pal0; };
 struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n; };
 extern "C"
 {
@@ -208,7 +209,8 @@ static bool charger(const char *nom)
 	tdata = (const u32 *)(dat + offs[SO_TDATA]);
 	fond = dat + offs[SO_FOND];
 	pal = (const u16 *)(dat + offs[SO_PAL]);
-	heros_dat = dat + offs[SO_HEROS];
+	img_dat = dat + offs[SO_IMG];
+	mort_table = dat + offs[SO_MORT];
 	apal = (const u16 *)(dat + offs[SO_APAL]);
 	saut_table = (const s8 *)(dat + offs[SO_SAUT]);
 	ctab = (u32 *)(dat + offs[SO_CTAB]);
@@ -303,17 +305,27 @@ static void heros_effacer(s16 b)
 	nb_traces[b] = 0;
 }
 
-// heros (image heros_img) a (SO_HEROS_X, SO_HEROS_Y) de la fenetre : une passe par suite de lignes de meme mode (A :
-// ruban, coupee a la fin de l'anneau ; B : fond du tampon) ; ce qu'il recouvre dans le ruban est sauve
-static void heros_dessiner(s16 b, s16 cam, s16 y0)
+static inline s16 lw(const u8 *p) { return *(const s16 *)p; }
+static inline u32 ll(const u8 *p) { return *(const u32 *)p; }
+
+// image img (bloc IMG) : son pixel 0 de la ligne l0 a l'ecran en (x, ligne y de la fenetre), h lignes (-1 : toutes) ;
+// coul >= 0 : silhouette de cette couleur (flash). Une passe par suite de lignes de meme mode (A : ruban, coupee a la
+// fin de l'anneau ; B : fond du tampon) ; ce qu'elle recouvre dans le ruban est sauve (heros_effacer le remet).
+static u8 *d_sauve;
+static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 coul = -1)
 {
-	const u8 *plans = heros_dat + (u32)HEROS_IMG * (LOGIQUE ? heros_rang() : heros_img), *masque = plans + SO_HEROS_H * 32;
+	const u8 *e = img_dat + 12 * img;
+	s16 w = lw(e);
+	if (h < 0)
+		h = lw(e + 2) - l0;
+	const u8 *plans = img_dat + ll(e + 4), *masque = img_dat + ll(e + 8);
+	s16 spas = 8 * (w + 2), mpas = 2 * (w + 2);
 	s16 qq = fen_q;
-	u8 *sv = sauve[b];
-	s16 hy = heros_y;
-	s16 L = Y_DECOR + hy, Lf = L + SO_HEROS_H;
+	s16 L = Y_DECOR + y, Lf = L + h;
 	if (L < Y_DECOR)							// (saut : coupe en haut de la fenetre)
 		L = Y_DECOR;
+	if (Lf > H)
+		Lf = H;
 	s16 ib = 0;
 	while (L < Lf && nb_traces[b] < TRACES)
 	{
@@ -330,7 +342,7 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		s16 pas;
 		if (mb)
 		{
-			px = qq + SO_HEROS_X;
+			px = qq + x;
 			ligne = fondb[b] + (u16)(FOND_LIGNE * (L - Y_DECOR));
 			pas = FOND_LIGNE;
 		}
@@ -339,23 +351,23 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 			s16 p = (s16)((y0 + L - Y_DECOR) % R);
 			if (p + (z - L) > R)
 				z = L + (R - p);				// (fin de l'anneau)
-			px = cam + SO_HEROS_X;
+			px = cam + x;
 			ligne = ruban[b] + (u16)(RUBAN_LIGNE * p);
 			pas = RUBAN_LIGNE;
 		}
-		s16 s = px & 15, n = z - L, l = L - Y_DECOR - hy;
+		s16 s = px & 15, n = z - L, l = l0 + L - Y_DECOR - y;
 		passe_t pa;
 		pa.dst = ligne + 8 * (px >> 4);
 		pa.dpas = pas;
 		pa.n = n;
-		pa.src = plans + 32 * l;
-		pa.spas = 32;
-		pa.mots = s ? 3 : 2;
-		pa.msk = masque + 8 * l;
-		pa.mpas = 8;
+		pa.src = plans + spas * l;
+		pa.spas = spas;
+		pa.mots = s ? w + 1 : w;
+		pa.msk = masque + mpas * l;
+		pa.mpas = mpas;
 		pa.skew = s;
 		pa.tampon = masque_tampon;
-		pa.coul = -1;
+		pa.coul = coul;
 		pa.debut = 1;
 		trace_t &t = traces[b][nb_traces[b]++];
 		t.dst = pa.dst;
@@ -365,13 +377,82 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		t.sauve = 0;
 		if (!mb)
 		{
-			copie_rect(pa.dst, pas, sv, 8 * pa.mots, t.nlongs, n);
-			t.sauve = sv;
-			sv += 8 * pa.mots * n;
+			copie_rect(pa.dst, pas, d_sauve, 8 * pa.mots, t.nlongs, n);
+			t.sauve = d_sauve;
+			d_sauve += 8 * pa.mots * n;
 		}
 		objet_passe(&pa);
 		L = z;
 	}
+}
+
+// heros (et son poing ou son pied tendu : extension de 16 px a cote) ; cache une image sur deux pendant
+// l'invulnerabilite, apres le flash (comme la plaine)
+static u16 image_compte;
+static void heros_dessiner(s16 b, s16 cam, s16 y0)
+{
+	d_sauve = sauve[b];
+#if LOGIQUE
+	if (!(mort || flash || !invuln || (image_compte & 1)))
+		return;
+	bool g = direction < 0;
+	s16 c = flash && !mort ? FLASH_COUL : -1;
+	dessiner_image(b, cam, y0, heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0), SO_HEROS_X, heros_y,
+		heros_ligne0, heros_haut, c);
+	s16 ext = heros_img == H_POING ? 0 : heros_img == H_PBAS ? 1 : heros_img == H_PIED ? 2 : -1;
+	if (ext >= 0 && !mort)
+		dessiner_image(b, cam, y0, SO_EXT + ext + (g ? 3 : 0), g ? SO_HEROS_X - 16 : SO_HEROS_X + 32, heros_y,
+			heros_ligne0, heros_haut, c);
+#else
+	dessiner_image(b, cam, y0, heros_img, SO_HEROS_X, heros_y);
+#endif
+}
+
+// compteur d'energie dans le bandeau du tampon b (coeur, puis energie - 8 sur deux chiffres), redessine seulement s'il
+// a change depuis la derniere image de ce tampon
+static void image_fixe(u8 *tampon, s16 img, s16 x, s16 y)
+{
+	const u8 *e = img_dat + 12 * img;
+	s16 w = lw(e), s = x & 15;
+	passe_t p;
+	p.dst = tampon + (u16)(BANDEAU_LIGNE * y) + 8 * (x >> 4);
+	p.dpas = BANDEAU_LIGNE;
+	p.n = lw(e + 2);
+	p.src = img_dat + ll(e + 4);
+	p.spas = 8 * (w + 2);
+	p.mots = s ? w + 1 : w;
+	p.msk = img_dat + ll(e + 8);
+	p.mpas = 2 * (w + 2);
+	p.skew = s;
+	p.tampon = masque_tampon;
+	p.coul = -1;
+	p.debut = 1;
+	objet_passe(&p);
+}
+
+static void bandeau_dessiner(s16 b)
+{
+#if LOGIQUE
+	static s16 sig[NB_TAMPONS] = { -1, -1, -1 };
+	s16 e = energie - ENERGIE_MORT;
+	if (e < 0)
+		e = 0;
+	if (e > 99)
+		e = 99;
+	s16 dz = e / 10, u = e % 10;
+	s16 g = (s16)((coeur_img << 8) | (dz << 4) | u);
+	if (sig[b] == g)
+		return;
+	sig[b] = g;
+	u8 *t = bandeau[b];
+	for (s16 y = 0; y < Y_DECOR; y++)			// groupes 1-4 (x 16-79) remis au noir
+		memset(t + BANDEAU_LIGNE * y + 8, 0, 32);
+	image_fixe(t, SO_COEUR + coeur_img, SO_HUD_COEUR_X, 0);
+	image_fixe(t, SO_CHIFFRES + dz, SO_HUD_DIZ_X, 1);
+	image_fixe(t, SO_CHIFFRES + u, SO_HUD_UNI_X, 1);
+#else
+	(void)b;
+#endif
 }
 
 static bool proche(s16 a, s16 b) { return a != b && a - b < 2 && b - a < 2; }
@@ -524,6 +605,8 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	for (s16 k = 0; k < COMPO_FOIS; k++)
 		PROF(1, souter_composer(&cfg));
 	PROF(8, heros_dessiner(b, cam, y0));
+	bandeau_dessiner(b);
+	image_compte++;
 	// lignes 0 et 1 de l'anneau recopiees apres sa fin (changement d'adresse retarde ; apres le heros)
 	u32 *s = (u32 *)(ruban[b] + 8 * w0), *d = (u32 *)(ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w0);
 	for (s16 k = 0; k < 2 * RUBAN_LIGNE / 4; k++)
@@ -540,7 +623,7 @@ static u16 listes[NB_TAMPONS][LISTE_MOTS];
 // Entrees de la liste : ligne 16 (debut du souterrain), bandes de couleurs, debuts et fins des segments B, et fin de
 // l'anneau dans un segment A (lignes 0 et 1 de l'anneau recopiees apres sa fin : le changement d'adresse peut venir
 // 0 a 2 lignes apres la fin de l'anneau, pas a une ligne d'une autre entree).
-enum { E_VIDEO = 1, E_BANDE1 = 2, E_BANDE2 = 4 };
+enum { E_VIDEO = 1, E_BANDE1 = 2, E_BANDE2 = 4, E_BANDE0 = 8 };
 
 static void preparer_liste(s16 b, s16 cam, s16 y0)
 {
@@ -621,11 +704,13 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 	sl.n = n;
 	sl.pal1 = pal_b[b][1];
 	sl.pal2 = pal_b[b][2];
-	sl.src = (u32)bandeau;
+	sl.src = (u32)bandeau[b];
+	sl.pal0 = pal_b[b][0];
+	ev[0].f |= E_BANDE0;						// ligne 16 : couleurs de la bande 0 (le bandeau a les siennes)
 	sl.pas = BANDEAU_LIGNE;
 	sl.rien = (u32)liste_rien;
 	souter_liste(&sl);
-	*(u32 *)&l[8] = (u32)pal_b[b][0];			// palette de la ligne 0 (bandeau et bande 0)
+	*(u32 *)&l[8] = (u32)pal_bandeau;			// palette de la ligne 0 : le bandeau
 }
 
 // fenetre bornee a la carte et a ses bordures (une position hors de la carte ne doit pas faire lire ailleurs ; le heros
@@ -676,7 +761,7 @@ static void heros_tick(s16 dx, s16 dy)
 	}
 	if (dx)
 		dir = dx > 0 ? 1 : -1;
-	static const s8 echelle[8] = { 10, 11, 12, 13, 14, 13, 12, 11 };
+	static const s8 echelle[8] = { 24, 25, 26, 27, 28, 27, 26, 25 };
 	if (a == 2)
 		heros_img = echelle[(t >> 2) & 7];
 	else
@@ -696,7 +781,7 @@ static inline s16 fond_col(s16 cam)
 #endif
 }
 
-// commandes : joystick (port 1) ou clavier (fleches, Espace = feu)
+// commandes : joystick (port 1) ou clavier (fleches, Espace = feu ; D : coup recu, essai)
 static u8 __attribute__((unused)) commandes()
 {
 	u8 j = joy1;
@@ -712,6 +797,12 @@ static u8 __attribute__((unused)) commandes()
 		j |= J_FEU;
 	if ((j & (J_GAUCHE | J_DROITE)) == (J_GAUCHE | J_DROITE))
 		j &= ~J_GAUCHE;
+#if LOGIQUE
+	static bool d_prec;
+	if (key_states[0x20] && !d_prec)			// D : coup recu (essai)
+		frapper_heros();
+	d_prec = key_states[0x20];
+#endif
 	return j;
 }
 
@@ -764,11 +855,19 @@ int AGT_EntryPoint()
 			return echec("memoire insuffisante");
 		memcpy(fondb[b], fond, (s32)FOND_LIGNE * FH);
 	}
-	bandeau = (u8 *)Malloc(BANDEAU_LIGNE * Y_DECOR + 256);
-	if (!bandeau)
-		return echec("memoire insuffisante");
-	bandeau = (u8 *)(((u32)bandeau + 255) & ~255);
-	memset(bandeau, 0, BANDEAU_LIGNE * Y_DECOR);
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		u8 *m = (u8 *)Malloc(BANDEAU_LIGNE * Y_DECOR + 256);
+		if (!m)
+			return echec("memoire insuffisante");
+		bandeau[b] = (u8 *)(((u32)m + 255) & ~255);
+		memset(bandeau[b], 0, BANDEAU_LIGNE * Y_DECOR);
+	}
+	{
+		static const u16 pb[8] = SO_BANDEAU_PAL;
+		for (s16 k = 0; k < 16; k++)
+			pal_bandeau[k] = k < 8 ? pb[k] : pal[k];
+	}
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
 
 	s16 cam = CAMERA, y0 = Y0;
