@@ -78,3 +78,11 @@ A 12517 Hz : 25.0 % (son complet). Lecteur original (tick) : 2.5 %. Mesures `SON
 - `scripts/son.sh PROG.PRG [VBL] [sortie.wav]` : enregistrement (AVI de Hatari -> WAV).
 - `tools-py/compare_son.py essai.wav reference.wav` : decalage, correlation des enveloppes,
   niveau, energie par bande.
+
+## Souterrains (2026-10-14)
+Banque `son_puits` de beast-falcon (`SONPUITS.BIN` / `.COR`), meme lecteur et meme mixeur (6258 Hz). Mesure en jeu
+(`-DPROFIL` de `souter.cpp` : `son_vbl` chronometre) : 15 a 17 % du processeur (34 a 40 centiemes de VBL par image a
+25 img/s) ; le lecteur ~2 %, le mixage ~13-15 % (`SOUTERE2` sans le lecteur : les voix muettes ne coutent presque
+rien ; `SOUTERE3` sans le mixage).
+Essai abandonne (a l'ecoute du proprietaire) : une trame sur deux calculee et ecrite deux fois (~3100 Hz effectifs) :
+-25 % sur le son seulement (17 -> 13 centiemes par VBL : les ecritures et le lecteur restent), aigus degrades.

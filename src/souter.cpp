@@ -1262,6 +1262,16 @@ static int echec(const char *m)
 	return -1;
 }
 
+#if SON && defined(PROFIL)
+static u32 son_temps, son_vbls;					// (profil : temps passe dans son_vbl, VBL comptees)
+static void son_vbl_mesure()
+{
+	u32 t0 = prof_temps();
+	son_vbl();
+	son_temps += prof_temps() - t0;
+	son_vbls++;
+}
+#endif
 #if SON
 // son des souterrains : lecteur original (SONPUITS.BIN) et ses corrections (SONPUITS.COR), voir src/son.s
 static u8 *son_image, *son_corr, *son_tampons;
@@ -1366,8 +1376,18 @@ int AGT_EntryPoint()
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;
 #if SON
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
+#ifdef SON_ESSAI								// (mesure : 1 = sans le lecteur, 2 = sans le mixage)
+		{
+			extern u16 son_essai __asm__("_son_essai");
+			son_essai = SON_ESSAI;
+		}
+#endif
 		son_musique(a_musique);					// (morceau du depart : 1 dans l'arbre)
+#ifdef PROFIL
+		vbl_suite = (void *)son_vbl_mesure;		// (profil : son_vbl chronometre)
+#else
 		vbl_suite = (void *)son_vbl;			// apres liste_vbl, a chaque VBL
+#endif
 #endif
 #if BENCH
 		liste_rythme = 1;
@@ -1584,6 +1604,10 @@ int AGT_EntryPoint()
 				printf("BENCH   %-12s %ld\r\n", nom[k], c);
 			}
 		printf("BENCH   %-12s %ld\r\n", "total", (long)((u32)(tout / prof_images) * 651 * 100 / 160256));
+#if SON
+		printf("BENCH   son : %ld centiemes de VBL par VBL, %ld par image\r\n",
+			(long)((u32)(son_temps / son_vbls) * 651 * 100 / 160256), (long)((u32)(son_temps / prof_images) * 651 * 100 / 160256));
+#endif
 		static const char *nl[8] = { "", "points", "chenilles", "guerriers", "systeme B", "creatures", "heros", "fin" };
 		for (s16 k = 1; k < 8; k++)
 			printf("BENCH    logique %-10s %ld\r\n", nl[k], (long)((u32)(prof_l[k] / prof_images) * 651 * 100 / 160256));
