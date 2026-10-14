@@ -421,6 +421,13 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		if (c.d >= 0 && c.h > 0)
 			dessiner_image(b, cam, y0, SO_CHENILLE + c.img, CHEN_X + c.d, CHEN_Y + CHEN_H - c.h, 0, c.h);
 	}
+	for (s16 k = 0; k < 4; k++)					// guerriers (colles dans le premier plan de l'original), lignes 93-149
+	{
+		const guer_t &g = k == 0 ? ens_a : k == 1 ? ens_b : k == 2 ? ensg_a : ensg_b;
+		if (g.d >= 0 && g.h > 0)
+			dessiner_image(b, cam, y0, (k < 2 ? SO_GUERRIER : SO_GUERRIERG) + g.img,
+				k < 2 ? CHEN_X - 32 + g.d : 144 - g.d, GUER_Y + GUER_H - g.h, 0, g.h);
+	}
 	for (s16 i = 0; i < EB_NB; i++)				// systeme B (dans le premier plan de l'original) : a sa derniere position
 	{											//  visible, s'il l'etait a ce tick ou au precedent (eb_visible)
 		const eb_t &e = enb[i];
@@ -1022,6 +1029,15 @@ int AGT_EntryPoint()
 					tr[6] = m_x;
 					tr[7] = m_y;
 					tr[8] = energie;
+#ifdef TRACE_GUER								// (guerrier : 1 = A, 2 = B, 3 = A de gauche, 4 = B de gauche)
+					{
+						const guer_t &g = TRACE_GUER == 1 ? ens_a : TRACE_GUER == 2 ? ens_b : TRACE_GUER == 3 ? ensg_a : ensg_b;
+						tr[9] = g.actif;
+						tr[10] = g.x;
+						tr[11] = g.img;
+						tr[12] = g.h;
+					}
+#else
 #ifdef TRACE_CHEN								// (chenille A a la place du systeme B)
 					tr[9] = chen_a.actif;
 					tr[10] = chen_a.x;
@@ -1032,6 +1048,7 @@ int AGT_EntryPoint()
 					tr[10] = enb[0].x;
 					tr[11] = enb[0].y;
 					tr[12] = enb[0].pas;
+#endif
 #endif
 				}
 				if (a_ticks == TRACE)

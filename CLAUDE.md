@@ -98,13 +98,15 @@ ce qui etait impossible avec le Videl du Falcon.
   `SOUTERF8-A` (segments B), `SOUTERB8` (mesure), `SOUTERT7` (tour sans mode B), `SOUTERC*` (mesures avec SOUTER6) ;
   `-DETALON` (BENCH : boucle etalon, part des interruptions). Logique de l'arbre (`src/arbre.inl`, defaut de
   `SOUTER.PRG` : `LOGIQUE=1` ; les variantes de mesure et de verification gardent la camera libre) : `SOUTERL1` /
-  `SOUTERL2` (scripts 1 et 2 de beast-falcon ; `SOUTERL3` / `SOUTERL4` : fosse aux piques, `-DARBRE_X -DARBRE_RANG` ; `SOUTERH1-3` : test au hasard, `-DAUTOTEST=8 -DALEA=n -DTOUR_SAUTS=1
+  `SOUTERL2` (scripts 1 et 2 de beast-falcon ; `SOUTERL3` / `SOUTERL4` : fosse aux piques, `-DARBRE_X -DARBRE_RANG` ; `SOUTERH1-4` : test au hasard, `-DAUTOTEST=8 -DALEA=n -DTOUR_SAUTS=1
   -DDEBUG_MEM` (position en $200 ; Hatari `--parse` avec `b VBL = n :trace :once :file m.ini`, m.ini : `m $200-$210`), `-DAUTOTEST=7 -DARBRE_SCRIPT=n -DTRACE=ticks` : positions de chaque tick
   et durees d'affichage sur la console, a comparer a beast-falcon `-DDEBUG_MEM`) ; `SOUTERL6` (coups), `SOUTERL7` (mort dans
   la fosse), `SOUTERL8` (image figee pendant un coup de poing), `SOUTERC7` / `SOUTERC8` (cle, potion : scripts 5 et 6 de
   beast-falcon, `-DARBRE_X=240 -DARBRE_RANG=46`), `SOUTERC9` (image figee apres la cle), `SOUTERCA`/`SOUTERCB` (cle au
   sol, creature verte), `SOUTERCC` (chenille et coup accroupi, script 8 de beast-falcon ; `-DTRACE_CHEN` : la chenille
-  A dans la trace), `SOUTERCD` (image figee), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
+  A dans la trace), `SOUTERCD` (image figee), `SOUTERG1-4` (guerriers : rangee `$1e` depuis la droite, script 11 ;
+  rangee `$26` depuis la gauche, script 12 ; `-DTRACE_GUER=1-4` : le guerrier A, B, A ou B de gauche dans la trace),
+  `SOUTERH4` (au hasard depuis le couloir des guerriers), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 - Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.

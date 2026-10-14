@@ -3,9 +3,9 @@
 //	docs/analyse-chargement.md de beast-falcon, "L'arbre-maison") : marche contre les murs, demi-tour, saut, echelles
 //	(approche, montee, descente, fin de montee automatique, sortie), chute, points de passage (couleurs des bandes).
 //	Coups du heros, accroupi, coup recu, mort, coeur du compteur : ceux de la plaine (src/jeu.inl), dans l'ordre de
-//	l'arbre de beast-falcon ; les coups ne touchent encore rien (pas encore de creatures ni d'ennemis).
-//	Pas encore : creatures, ennemis, objets, passages de zone, teleporteur, musique, priorite du heros (derriere le
-//	premier plan), sortie a gauche et fin de partie (ici : retour au depart).
+//	l'arbre de beast-falcon. Creatures (cle, potion), systeme B, chenilles, guerriers.
+//	Pas encore : gouttes, boule du griffon, tuiles animees, passages de zone, teleporteur, musique, priorite du heros
+//	(derriere le premier plan), sortie a gauche et fin de partie (ici : retour au depart).
 //	Un tick de 50 Hz par appel (arbre_tick), valeurs de l'original telles quelles.
 //	Inclus par souter.cpp (carte, tables) ; commandes : J_* (bits du joystick).
 //======================================================================================================================
@@ -101,9 +101,28 @@ static inline bool echelle_tuile(u8 t) { return t >= 0xa9 && t <= 0xaf; }
 static inline bool sol_tuile(u8 t) { return t >= 0xa4 && t <= 0xaa; }	// (zone 1 : jusqu'a $aa)
 static inline bool tuile_vide(u8 t) { return t == 0 || (t >= 0x32 && t <= 0x35); }	// (zone 1 : trous $32-$35)
 
+static u16 alea;								// (graine de beast-falcon : 0 au depart)
+static s16 t4f_cpt = 1;							// tuile animee $4f (griffe) : une image au hasard tous les 6 ticks
+static u16 hasard()								// octet pseudo-aleatoire (beast-falcon hasard)
+{
+	alea = (u16)(alea * 25173u + 13849u);
+	return alea >> 8;
+}
+
+static void tuiles_anim()						// (beast-falcon arbre_tuiles_anim : zone 1, griffe $4f ; le rendu des
+{												//  tuiles animees n'est pas encore fait, seul le tirage l'est)
+	if (!--t4f_cpt)
+	{
+		t4f_cpt = 6;
+		hasard();
+	}
+}
+
 static void eb_vider();							// (systeme B : plus loin)
 static bool chenille_bloque();					// (chenilles : plus loin)
 static void chenilles_vider();
+static bool guerrier_bloque(s16 sens);
+static void guerriers_vider();
 
 static void arbre_depart()
 {
@@ -137,6 +156,9 @@ static void arbre_depart()
 	m_actif = cle = potion = eb0_etape = 0;
 	eb_vider();
 	chenilles_vider();
+	guerriers_vider();
+	alea = 0;
+	t4f_cpt = 1;
 	a_ycam = 25 * s_rang + s_sous;
 }
 
@@ -665,6 +687,25 @@ static void chenilles_vider()
 	chen_a.d = chen_b.d = -1;
 }
 
+struct guer_t { s16 actif, x, img, anim, att, cool, dur, seq, pousse, touche, tidx, h, d; };
+static const s16 GUER_H = 57, GUER_Y = 93;
+static guer_t ens_a, ens_b, ensg_a, ensg_b;
+
+static bool guerrier_bloque(s16 sens)
+{
+	s16 cam = arbre_camera();
+	if (sens > 0)
+		return (ens_a.actif && ens_a.x - cam <= 0x16) || (ens_b.actif && ens_b.x - cam <= 0x16);
+	return (ensg_a.actif && cam - ensg_a.x <= 0x1c) || (ensg_b.actif && cam - ensg_b.x <= 0x1c);
+}
+
+static void guerriers_vider()
+{
+	ens_a.actif = ens_b.actif = ensg_a.actif = ensg_b.actif = 0;
+	ens_a.x = ens_b.x = ensg_a.x = ensg_b.x = 0;
+	ens_a.d = ens_b.d = ensg_a.d = ensg_b.d = -1;
+}
+
 static bool chenille_bloque()
 {
 	s16 cam = arbre_camera();
@@ -697,12 +738,248 @@ static void arbre_poing_chenille()
 		c = &chen_b;
 	}
 	else
-		return;									// (les guerriers : pas encore)
+	{
+		guer_t *g;								// ($2d548) ensuite les guerriers : A a d <= $1c, B (actif) a d <= $26
+		if (ens_a.actif && ens_a.x - cam <= 0x1c)
+			g = &ens_a;
+		else if (ens_b.actif && ens_b.x - cam <= 0x26)
+			g = &ens_b;
+		else
+			return;
+		if (g->touche)
+			return;
+		g->touche = 1;
+		g->tidx = 0;
+		bruit(0x385);
+		return;
+	}
 	if (c->touche)
 		return;
 	c->touche = 1;
 	c->tidx = 0;
 	bruit(0x385);
+}
+
+// --- guerriers a tete de cochon (sub_2b2fc a droite, sub_2b7ec a gauche ; beast-falcon arbre_guerriers, ----------
+// arbre_guerriersg) : tables (rangee, base min, base max, x limite, distance d'attaque, distance de coup) ; a la
+// rangee, en passant base min - $50 ou base max + $50 : les deux disparaissent ; entre les deux : apparition (base min
+// < base <= base max) a camera + $b0 + hasard (0-63) si l'autre est a moins de $80 (a droite), a camera - $b0 - (0-15)
+// sauf si l'autre est a plus de $64 (a gauche) ; ils avancent de 1 par tick (image tous les 7 ticks) jusqu'a la limite,
+// $30 d'ecart ; a portee : attaque (images 8, 4, 16 ticks, son $388, coup a la poussee si a la distance de coup),
+// $32 ticks de repos. Touches par un coup : ils s'enfoncent (table $2b2b8). Images de 64 px collees dans le premier
+// plan (ici : dessinees par-dessus), lignes 93-149 : x ecran 113 + d (a droite), 144 - d (a gauche).
+static const u8 guer_enfonce[] = { 1,1,2,2,3,3,4,4,5,5,6,6,7,0 };			// ($2b2b8)
+static const s16 guer_marche[] = { 0, 1, 2, 1 };							// ($2b2d4)
+static const s16 guer_attaque[] = { 4, 8, 0, 3, 4, 0, 5, 16, 0 };			// ($2b2e4 : image, ticks)
+static const s16 guerrier_table[3][6] = { { 0x1e, 0x6a3, 0x7c0, 0x326, 0x2c, 0x30 },	// ($32476)
+	{ 0x2e, 0x6b0, 0x7c0, 0x330, 0x2c, 0x30 }, { 0xc, 0x1cca, 0x1ec9, 0x2f80, 0x2e, 0x30 } };
+static const s16 guerg_table[4][6] = { { 0x26, 0x748, 0x7a0, 0x4e4, 0x34, 0x38 },		// ($32542)
+	{ 0x2e, 0x69a, 0x7e0, 0x552, 0x34, 0x38 }, { 0xc, 0x1cca, 0x1ea0, 0x32e0, 0x36, 0x38 },
+	{ 6, 0x1e50, 0x1e97, 0x32e0, 0x38, 0x38 } };
+
+static void guerrier_init(guer_t &g)
+{
+	g.actif = 1;
+	g.img = 0;
+	g.anim = 7;
+	g.dur = 4;
+	g.cool = 1;
+	g.att = g.seq = g.pousse = g.touche = 0;
+	g.h = GUER_H;
+}
+
+// commun aux deux sens : d = distance au heros (x - camera a droite, camera - x a gauche) ; sens = -1 (avance a gauche,
+// venant de droite) ou 1 ; t = l'entree de la table
+static void guerrier_tick(guer_t &g, guer_t &autre, const s16 *t, s16 sens)
+{
+	s16 cam = arbre_camera();
+	if (g.touche)								// touche : il s'enfonce ($2b50c)
+	{
+		u8 v = guer_enfonce[g.tidx++];
+		if (!v)
+		{
+			g.actif = 0;
+			g.x = 0;
+			return;
+		}
+		g.h -= v;
+	}
+	else if (!g.att && (sens < 0 ? g.x - cam : cam - g.x) <= t[4])	// a portee ($2b4f2)
+	{
+		if (g.cool)
+			g.cool--;
+		else
+		{
+			g.att = 1;							// debut de l'attaque ($2b3c4)
+			g.dur = 8;
+			g.seq = 0x10;
+			g.img = 3;
+			goto attaque;
+		}
+	}
+	else if (!g.att)
+	{
+		if (sens < 0 ? t[3] >= g.x : t[3] <= g.x)	// a la limite : debout
+			g.img = 0;
+		else
+		{
+			s16 e = sens < 0 ? g.x - autre.x : autre.x - g.x;	// derriere l'autre : debout ($2b534)
+			if (autre.actif == 1 && e <= 0x30 && e >= 0)
+			{
+				g.seq = 0;
+				g.img = 0;
+			}
+			else
+			{
+				g.x += sens;					// ($2b598)
+				if (!--g.anim)
+				{
+					g.anim = 7;
+					g.seq += 4;
+					if (g.seq == 0x10)
+						g.seq = 0;
+					g.img = guer_marche[g.seq >> 2];
+				}
+			}
+		}
+	}
+	else
+	{
+attaque:										// ($2b3de)
+		if (!--g.dur)
+		{
+			if (g.seq == 0x22)
+			{
+				g.img = 0;						// fin de l'attaque : repos ($32 ticks)
+				g.anim = 1;
+				g.pousse = 0;
+				g.seq = 0;
+				g.cool = 0x32;
+				g.att = 0;
+			}
+			else
+			{
+				g.seq += 6;						// image suivante de l'attaque (table $2b2d4)
+				const s16 *a = guer_attaque + (g.seq - 0x16) / 2;
+				g.img = a[0];
+				g.dur = a[1];
+				if (g.seq == 0x22)
+				{
+					g.pousse = 1;				// poussee : coup si le heros est a portee ($2b436)
+					if ((sens < 0 ? g.x - cam : cam - g.x) <= t[5])
+						frapper_heros();
+				}
+				else if (g.img == 3 && g.dur == 4)
+					bruit(0x388);
+			}
+		}
+	}
+	s16 d = sens < 0 ? g.x - cam : cam - g.x;	// ($2b5c8)
+	if (d < 0xb0)
+		g.d = d;
+}
+
+static void arbre_guerrier(guer_t &g, guer_t &autre, const s16 *t)	// venant de droite (sub_2b2fc)
+{
+	if (g.actif != 1)
+	{
+		s16 b = arbre_base();					// apparition : base min < base <= base max ($2b398)
+		if (b <= t[1] || b > t[2])
+			return;
+		s16 cam = arbre_camera();				// si l'autre est a moins de $80 ($2b456)
+		if (autre.x - cam > 0x80)
+			return;
+		g.x = cam + 0xb0 + (hasard() & 0x3f);
+		guerrier_init(g);
+	}
+	guerrier_tick(g, autre, t, -1);
+}
+
+static void arbre_guerrierg(guer_t &g, guer_t &autre, const s16 *t)	// venant de gauche (sub_2b7ec)
+{
+	if (g.actif != 1)
+	{
+		s16 b = arbre_base();					// apparition ($2b888)
+		if (b <= t[1] || b > t[2])
+			return;
+		if (autre.x && arbre_camera() - autre.x > 0x64)	// l'autre a plus de $64 : on attend ($2b946)
+			return;
+		s16 r = hasard() & 15;
+		g.x = arbre_camera() - 0xb0 - r;
+		guerrier_init(g);
+	}
+	guerrier_tick(g, autre, t, 1);
+}
+
+static void guerriers_logique(guer_t &a, guer_t &b, const s16 (*table)[6], s16 n, bool gauche)
+{
+	a.d = b.d = -1;
+	if (a_echelle || a_chute)
+		return;
+	s16 base = arbre_base();
+	for (s16 k = 0; k < n; k++)
+	{
+		const s16 *t = table[k];
+		if (t[0] != s_rang)
+			continue;
+		if (base < t[1] - 0x50 || base > t[2] + 0x50)
+			continue;
+		if (base == t[1] - 0x50 || base == t[2] + 0x50)	// ($32468)
+		{
+			a.actif = b.actif = 0;
+			a.x = b.x = 0;
+			return;
+		}
+		if (gauche)
+		{
+			arbre_guerrierg(a, b, t);
+			arbre_guerrierg(b, a, t);
+		}
+		else
+		{
+			arbre_guerrier(a, b, t);
+			arbre_guerrier(b, a, t);
+		}
+		return;
+	}
+}
+
+// coups sur les guerriers (Z = touche : le coup s'arrete) : debout vers la droite ($2cdda) : A a d <= $1c, sinon B
+// a d <= $1c (B actif hors de portee ou deja touche : le coup s'arrete) ; vers la gauche, debout ou accroupi ($2d2d6,
+// $2d70a) : A a d <= $24, sinon B
+static bool guerrier_touche(guer_t &g)
+{
+	if (g.touche)
+		return true;
+	g.touche = 1;
+	g.tidx = 0;
+	poing_tests = 0;
+	bruit(0x385);
+	return true;
+}
+
+static bool arbre_poing_guerrier()
+{
+	s16 cam = arbre_camera();
+	if (ens_a.actif == 1 && ens_a.x - cam <= 0x1c)
+		return guerrier_touche(ens_a);
+	if (ens_b.actif != 1)
+		return false;
+	if (ens_b.x - cam > 0x1c)
+		return true;
+	return guerrier_touche(ens_b);
+}
+
+static bool arbre_poing_guerrierg()
+{
+	s16 cam = arbre_camera();
+	if (ensg_a.actif && cam - ensg_a.x <= 0x24)
+		return guerrier_touche(ensg_a);
+	if (!ensg_b.actif)
+		return false;
+	if (cam - ensg_b.x > 0x24)
+		return true;
+	return guerrier_touche(ensg_b);
 }
 
 // coup (poing ou pied) : d'abord la creature (si touchee : rien d'autre), puis le systeme B ; hauteur : touche si
@@ -742,14 +1019,24 @@ static void poing_test_touche()
 {
 	coup_k = 0xf;								// (sous terre : $15 lignes plus haut que la plaine)
 	coup_zone = 6;
+	s16 d4 = 0x87 - 0x15, d5 = 0x8d - 0x15;
 	if (poing_bas)
 	{
 		coup_k = 0x1b;
-		poing_touche(0x95 - 0x15, 0x9b - 0x15);
-		arbre_poing_chenille();					// (arbre : le coup accroupi touche les chenilles)
+		d4 = 0x95 - 0x15;
+		d5 = 0x9b - 0x15;
 	}
-	else
-		poing_touche(0x87 - 0x15, 0x8d - 0x15);
+	if (direction < 0)							// vers la gauche, debout ou accroupi : guerriers venant de la gauche
+	{
+		if (arbre_poing_guerrierg())
+			return;
+		// (debout : la boule du griffon ; zone 2 : levier, monstre : pas encore)
+	}
+	else if (!poing_bas && arbre_poing_guerrier())	// debout vers la droite : guerriers
+		return;
+	poing_touche(d4, d5);
+	if (poing_bas)
+		arbre_poing_chenille();					// (arbre : le coup accroupi touche les chenilles, puis les guerriers)
 }
 
 // coup de poing (sub_2cb52...) : vrai si un coup est en cours (ni saut ni marche ce tick)
@@ -934,13 +1221,15 @@ static void arbre_marche(s16 d)
 		u8 t = arbre_tuile(T_DROITE);
 		if (t == 0xb0 || t == 0xb1)
 			return;
-		if (chenille_bloque())					// contre une chenille ($2f762)
+		if (guerrier_bloque(1) || chenille_bloque())	// contre un guerrier ($2f620), une chenille ($2f762)
 			return;
 		a_x += 2;
 		if (++s_fond_p == 320)					// le fond suit a mi-vitesse
 			s_fond_p = 0;
 		return;
 	}
+	if (guerrier_bloque(-1))					// contre un guerrier venant de la gauche, a d <= $1c ($2ee20)
+		return;
 	u8 t = arbre_tuile(T_GAUCHE);
 	if (t == 0xb2 || t == 0xb3)
 		return;
@@ -1206,6 +1495,16 @@ static const u16 arbre_script[] = { 10, 0, 60, J_DROITE, 0 };
 static const u16 arbre_script[] = { 30, 0, 170, J_DROITE, 175, 0, 179, J_BAS, 200, J_BAS | J_FEU, 260, J_BAS, 280, 0,
 	400, J_DROITE, 0 };
 #endif
+#if ARBRE_SCRIPT == 11
+// guerriers venant de droite (depart -DARBRE_X=320 -DARBRE_RANG=30, couloir des guerriers) : a droite, puis coups de
+// poing et pas a droite en alternance
+static const u16 arbre_script[] = { 30, 0, 60, J_DROITE, 150, 0, 160, J_FEU, 170, 0, 180, J_DROITE, 200, J_FEU, 210, 0, 220, J_DROITE, 240, J_FEU, 250, 0, 260, J_DROITE, 280, J_FEU, 290, 0, 300, J_DROITE, 320, J_FEU, 330, 0, 340, J_DROITE, 360, J_FEU, 370, 0, 380, J_DROITE, 400, J_FEU, 410, 0, 420, J_DROITE, 440, J_FEU, 450, 0, 460, J_DROITE, 480, J_FEU, 490, 0, 500, J_DROITE, 520, J_FEU, 530, 0, 540, J_DROITE, 560, J_FEU, 570, 0, 580, J_DROITE, 600, J_FEU, 610, 0, 620, J_DROITE, 640, J_FEU, 650, 0, 660, J_DROITE, 680, J_FEU, 690, 0, 700, J_DROITE, 720, J_FEU, 730, 0, 740, J_DROITE, 760, J_FEU, 770, 0, 780, J_DROITE, 800, J_FEU, 810, 0, 820, J_DROITE, 840, J_FEU, 850, 0, 860, J_DROITE, 880, J_FEU, 890, 0, 900, J_DROITE, 920, J_FEU, 930, 0, 940, J_DROITE, 960, J_FEU, 970, 0, 980, J_DROITE, 1100, 0, 0 };
+#endif
+#if ARBRE_SCRIPT == 12
+// guerriers venant de gauche (depart -DARBRE_X=800 -DARBRE_RANG=38, entre le teleporteur et la boule du griffon) :
+// pas a gauche et coups de poing en alternance, puis coups de poing
+static const u16 arbre_script[] = { 30, 0, 100, J_GAUCHE, 110, J_FEU, 120, 0, 130, J_GAUCHE, 140, J_FEU, 150, 0, 160, J_GAUCHE, 170, J_FEU, 180, 0, 190, J_GAUCHE, 200, J_FEU, 210, 0, 220, J_GAUCHE, 230, J_FEU, 240, 0, 250, J_GAUCHE, 260, J_FEU, 270, 0, 280, J_GAUCHE, 290, J_FEU, 300, 0, 310, J_GAUCHE, 320, J_FEU, 330, 0, 340, J_GAUCHE, 350, J_FEU, 360, 0, 370, J_GAUCHE, 380, J_FEU, 390, 0, 400, J_GAUCHE, 410, J_FEU, 420, 0, 430, J_GAUCHE, 440, J_FEU, 450, 0, 460, J_GAUCHE, 470, J_FEU, 480, 0, 490, J_GAUCHE, 500, J_FEU, 510, 0, 520, 0, 530, J_FEU, 540, 0, 550, 0, 560, J_FEU, 570, 0, 580, 0, 590, J_FEU, 600, 0, 610, 0, 620, J_FEU, 630, 0, 640, 0, 650, J_FEU, 660, 0, 670, 0, 680, J_FEU, 690, 0, 700, 0, 710, J_FEU, 720, 0, 730, 0, 740, J_FEU, 750, 0, 760, 0, 770, J_FEU, 780, 0, 790, 0, 800, J_FEU, 810, 0, 820, 0, 830, J_FEU, 840, 0, 850, 0, 860, J_FEU, 870, 0, 880, 0, 890, J_FEU, 900, 0, 910, 0, 920, J_FEU, 930, 0, 940, 0, 950, J_FEU, 960, 0, 970, 0, 980, J_FEU, 990, 0, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -1440,7 +1739,10 @@ static void arbre_tick(u8 j)
 fin:
 	arbre_points();
 	arbre_chenilles();
+	guerriers_logique(ens_a, ens_b, guerrier_table, 3, false);
+	guerriers_logique(ensg_a, ensg_b, guerg_table, 4, true);
 	ennemis_logique();							// systeme B (sub_29544)
+	tuiles_anim();								// (tuiles animees : seulement le tirage au hasard de la griffe, pour l'instant)
 	creatures_logique();
 	evt_63a();
 	{											// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)

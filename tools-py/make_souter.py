@@ -340,6 +340,18 @@ def images_bloc():
     for k in range(ma.CHENILLE_NB):
         a = ma.CHENILLE_ADR + k * 3 * t
         imgs.append(planar.planar_to_indices(m7[a:a + 3 * t], ma.CHENILLE_L, ma.CHENILLE_H, 3).astype(np.uint8))
+    # guerriers a tete de cochon (sub_2b2fc / sub_2b7ec, etat maison3 : 3 de marche, 2 d'attaque, la poussee en 64 px),
+    # dans une boite de 64 px : rangees a droite (venant de droite, SO_GUERRIER) ou a gauche (venant de gauche,
+    # SO_GUERRIERG) ; couleurs du premier plan (lignes 93-149, la bande 1)
+    mg = open(os.path.join(mp.ETAT, ma.GUERRIER_ETAT + ".bin"), "rb").read()
+    for nom, liste, droite in (("SO_GUERRIER", ma.GUERRIER_IMAGES, True), ("SO_GUERRIERG", ma.GUERRIERG_IMAGES, False)):
+        cst[nom] = len(imgs)
+        for a, larg in liste:
+            img = planar.planar_to_indices(mg[a:a + 3 * larg * ma.GUERRIER_H // 8], larg, ma.GUERRIER_H, 3)
+            boite = np.zeros((ma.GUERRIER_H, 64), np.uint8)
+            x0 = 64 - larg if droite else 0
+            boite[:, x0:x0 + larg] = img
+            imgs.append(boite)
     # repertoire et donnees
     rep, data = bytearray(), bytearray()
     base = 12 * len(imgs)

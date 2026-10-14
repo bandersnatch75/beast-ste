@@ -271,6 +271,24 @@ Verifie tick par tick contre beast-falcon (son script 8, `SOUTERCC`, trace avec 
 hauteur) : 224 ticks identiques. Image figee : `SOUTERCD`. Corrige au passage : pendant le clignotement du heros
 (invulnerabilite), les objets dessines avec lui (creature, systeme B) l'etaient une image sur deux aussi.
 
+### Guerriers (2026-10-14)
+`arbre_guerriers` / `arbre_guerriersg` de beast-falcon (sub_2b2fc, sub_2b7ec) : deux guerriers venant de droite
+(rangees `$1e`, `$2e`, `$c`) et deux venant de gauche (rangees `$26`, `$2e`, `$c`, 6), apparition au hasard derriere le
+bord de l'ecran, marche vers le heros jusqu'a une limite, attaque (son `$388`, coup a la poussee), repos de `$32` ticks ;
+blocage de la marche (d <= `$16` a droite, `$1c` a gauche) ; coups de poing : debout vers la droite (d <= `$1c`), vers
+la gauche debout ou accroupi (d <= `$24`), accroupi vers la droite apres les chenilles (A a `$1c`, B a `$26`) ; touches,
+ils s'enfoncent (table `$2b2b8`). Images (etat `maison3`, 6 par sens, 57 lignes) dans des boites de 64 px, couleurs du
+premier plan, lignes 93-149, x ecran 113 + d (a droite), 144 - d (a gauche). Meme ecart que les chenilles : dessines
+par-dessus au lieu d'etre colles dans le premier plan.
+Generateur pseudo-aleatoire `hasard` de beast-falcon (graine 0 au depart du test) ; pour rester synchrone avec ses
+traces, le tirage de la tuile animee `$4f` (griffe, tous les 6 ticks en zone 1) est fait aussi, sans le rendu (tuiles
+animees : pas encore). Les gouttes (rangee `$2e`, bases `$730`-`$815`) en tirent aussi : pas encore faites, donc les
+guerriers de la rangee `$2e` ne sont pas comparables a beast-falcon pour l'instant.
+Verifie tick par tick contre beast-falcon (scripts 32 et 33 de sa copie de travail, `-DTRACE_GUER` : actif, x, image,
+hauteur de chacun des 4) : `SOUTERG1`/`SOUTERG2` (couloir des guerriers, rangee `$1e`, guerriers A et B, 549 ticks
+identiques, coups recus et enfoncements compris), `SOUTERG3`/`SOUTERG4` (rangee `$26`, venant de gauche, 497 ticks
+identiques). Test au hasard depuis le couloir : `SOUTERH4`.
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe
