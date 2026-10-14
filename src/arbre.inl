@@ -70,27 +70,62 @@ static const s8 fosse_marche[] = { 1,0,1,0,1,0,1,1,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4
 
 // Points de passage (table $366f2) : base, rangee, couleurs des bandes 0-2 en regardant a gauche, puis a droite
 // (-1 : inchangee ; le 4e octet de l'original, priorite du heros, n'est pas encore pris)
-enum { A_V, A_S, A_C, A_R, A_D, A_E, A_K = -1 };
-struct point_t { s16 base, rang; s8 g[3], d[3]; };
-static const point_t arbre_table[] = {
-	{ 0x649, 0, { A_V, A_V, A_V }, { A_S, A_S, A_S } },
-	{ 0x650, 0xd, { A_S, A_S, A_S }, { A_K, A_C, A_K } },
-	{ 0x744, 0xd, { A_K, A_C, A_K }, { A_S, A_S, A_S } },
-	{ 0x6a7, 0x1e, { A_S, A_K, A_K }, { A_R, A_K, A_K } },
-	{ 0x805, 0x1e, { A_R, A_D, A_K }, { A_S, A_S, A_S } },
-	{ 0x648, 0x1e, { A_S, A_S, A_S }, { A_K, A_D, A_K } },
-	{ 0x69e, 0x1e, { A_K, A_D, A_K }, { A_K, A_D, A_K } },
-	{ 0x7d6, 0x26, { A_K, A_D, A_K }, { A_S, A_S, A_S } },
-	{ 0x706, 0x26, { A_E, A_E, A_K }, { A_S, A_D, A_K } },
-	{ 0x814, 0x2e, { A_K, A_D, A_K }, { A_S, A_S, A_S } },
-	{ 0x65a, 0x2e, { A_S, A_S, A_S }, { A_K, A_D, A_K } },
+// jeux de couleurs (APAL, rangs des constantes A_* de beast-falcon) : zone 1 V S C R D E ; zone 2 Z ($5af9e), Z2E
+// (entree $3beba), Z2R, Z2B, puis ceux des points de passage ; zone 3 ; eclair (blanc), apres la mort du gardien
+enum { A_V, A_S, A_C, A_R, A_D, A_E, A_Z, A_Z2E, A_Z2R, A_Z2B, A_Z2_00, A_Z2_C8, A_Z2_D6, A_Z2_46, A_Z2_1C, A_Z2_F2,
+	A_Z2_54, A_Z2_2A, A_Z2_38, A_Z3_BA, A_Z3_C8, A_Z3_D6, A_Z3_E4, A_Z3_90, A_Z3_F2, A_PUITS, A_BLANC, A_GARDE,
+	A_K = -1 };
+// 4e octet : priorite du heros (A_DEVANT, A_DERRIERE : pas encore rendue) ou limite des bandes 0 et 1 (lignes 75, 30)
+enum { A_DEVANT = 1, A_DERRIERE, A_LIM75, A_LIM30 };
+struct point_t { s16 base, rang; s8 g[4], d[4]; };
+static const point_t arbre_table[] = {			// zone 1 (table $366f2)
+	{ 0x649, 0, { A_V, A_V, A_V, 0 }, { A_S, A_S, A_S, A_DEVANT } },
+	{ 0x650, 0xd, { A_S, A_S, A_S, A_DEVANT }, { A_K, A_C, A_K, 0 } },
+	{ 0x744, 0xd, { A_K, A_C, A_K, 0 }, { A_S, A_S, A_S, A_DEVANT } },
+	{ 0x6a7, 0x1e, { A_S, A_K, A_K, 0 }, { A_R, A_K, A_K, 0 } },
+	{ 0x805, 0x1e, { A_R, A_D, A_K, 0 }, { A_S, A_S, A_S, A_DEVANT } },
+	{ 0x648, 0x1e, { A_S, A_S, A_S, A_DEVANT }, { A_K, A_D, A_K, A_DERRIERE } },
+	{ 0x69e, 0x1e, { A_K, A_D, A_K, A_DERRIERE }, { A_K, A_D, A_K, A_DERRIERE } },
+	{ 0x7d6, 0x26, { A_K, A_D, A_K, A_DERRIERE }, { A_S, A_S, A_S, A_DEVANT } },
+	{ 0x706, 0x26, { A_E, A_E, A_K, A_DERRIERE }, { A_S, A_D, A_K, A_DERRIERE } },
+	{ 0x814, 0x2e, { A_K, A_D, A_K, A_DERRIERE }, { A_S, A_S, A_S, A_DEVANT } },
+	{ 0x65a, 0x2e, { A_S, A_S, A_S, A_DEVANT }, { A_K, A_D, A_K, 0 } },
+	{ -1, 0, { 0 }, { 0 } } };
+static const point_t arbre_table2[] = {			// zone 2 (table $36776, routines $3733e-$374a6)
+	{ 0x1ece, 0, { A_Z2_00, A_Z2_00, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1c5f, 0xc, { A_K, A_K, A_Z2_D6, 0 }, { A_K, A_K, A_Z2_C8, 0 } },
+	{ 0x1cfe, 0xc, { A_K, A_K, A_Z2_C8, 0 }, { A_K, A_K, A_Z2R, 0 } },
+	{ 0x1f26, 0xc, { A_K, A_Z2B, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1e0e, 6, { A_K, A_Z2_46, A_K, 0 }, { A_K, A_Z2B, A_K, 0 } },
+	{ 0x1ee6, 6, { A_K, A_Z2B, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1fe6, 0x14, { A_Z2_F2, A_Z2_1C, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1d80, 0x14, { A_Z2_54, A_Z2_54, A_K, 0 }, { A_Z2_F2, A_Z2_1C, A_K, 0 } },
+	{ 0x1c4d, 0x14, { A_Z, A_Z, A_Z, 0 }, { A_Z2_54, A_Z2_54, A_K, 0 } },
+	{ 0x1cc4, 0, { A_Z2_2A, A_Z2_2A, A_K, 0 }, { A_Z2_00, A_Z2_00, A_K, 0 } },
+	{ 0x1c9e, 0x1c, { A_Z, A_Z, A_Z, 0 }, { A_Z2_38, A_Z2_38, A_K, 0 } },
+	{ 0x1f9d, 0x1c, { A_Z2_38, A_Z2_38, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ -1, 0, { 0 }, { 0 } } };
+static const point_t arbre_table3[] = {			// zone 3 (loc_367be, routines $374bc-$375d4)
+	{ 0x1f4e, 0x24, { A_Z3_BA, A_Z3_BA, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1def, 0x24, { A_Z, A_Z, A_Z, 0 }, { A_Z3_BA, A_Z3_BA, A_K, 0 } },
+	{ 0x1c46, 0x33, { A_Z, A_Z, A_Z, 0 }, { A_Z3_C8, A_Z3_D6, A_K, 0 } },
+	{ 0x1d96, 0x33, { A_Z3_C8, A_Z3_D6, A_K, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1e4f, 0x33, { A_Z, A_Z, A_Z, 0 }, { A_Z3_E4, A_Z3_E4, A_K, 0 } },
+	{ 0x1fd1, 0x33, { A_Z3_E4, A_Z3_E4, A_K, 0 }, { A_Z3_90, A_Z3_90, A_K, 0 } },
+	{ 0x2097, 0x33, { A_Z, A_Z, A_Z, 0 }, { A_Z, A_Z, A_Z, 0 } },
+	{ 0x1c4f, 0x24, { A_Z, A_Z, A_Z, A_LIM75 }, { A_Z3_C8, A_Z3_F2, A_K, A_LIM30 } },
 	{ -1, 0, { 0 }, { 0 } } };
 
-static inline s16 arbre_base() { return (a_x >> 1) + ARBRE_BASE0; }
+// Zones (beast-falcon arbre_zone1-3) : 1 l'arbre ; 2 et 3 le souterrain du puits (sa carte et ses tuiles : jeu 1 du
+// rendu, colonnes de l'arbre - 38, base + $1388, camera + 10000 ; la zone 3 garde la carte et la camera de la zone 2)
+static s16 a_zone = 1, a_coldec, a_basedec, a_totem, heros_derriere;
+static const s16 ARBRE_Z2_COLS = 38, ARBRE_Z2_BASE = 0x1388, ARBRE_Z2_CAM = 10000;
+
+static inline s16 arbre_base() { return (a_x >> 1) + ARBRE_BASE0 + a_basedec; }
 
 static u8 arbre_tuile(s16 off)					// tuile relative au pointeur de carte
 {
-	s16 c = (a_x + 15) >> 5;
+	s16 c = ((a_x + 15) >> 5) - a_coldec;
 	s16 i = c * SO_RANGEES + s_rang + off;		// (bornee a la carte et a ses bordures : hors de la carte, l'original
 	if (i < -SO_COLS_G * SO_RANGEES)			//  lit d'autres donnees)
 		i = -SO_COLS_G * SO_RANGEES;
@@ -125,7 +160,7 @@ static void tuiles_anim()
 		if (++t58_img == 3)
 			t58_img = 0;
 	}
-	if (!--t4f_cpt)								// (zone 1)
+	if (a_zone == 1 && !--t4f_cpt)				// (zone 1)
 	{
 		t4f_cpt = 6;
 		static const u8 t4f[] = { 0x4d, 0x4e, 0x4f, 0x4e };
@@ -144,6 +179,10 @@ static void chenilles_vider();
 static bool guerrier_bloque(s16 sens);
 static void guerriers_vider();
 static void gouttes_vider();
+static void statue_poser(bool poser);			// (zones : plus loin)
+static void arbre_zone1();
+static void arbre_zone2();
+static void arbre_zone3();
 static s16 b_etat, p_actif, arme, boule_brisee, arme_img, arme_cpt;
 static s16 t_phase, t_cpt, t_bord;				// teleporteur : phase (0, 1 fermeture, 2 ouverture) ; lignes cachees
 static s16 p_droite, p_x, p_y, pj_cpt, pj_img;	// projectile de l'objet 1 (plus loin)
@@ -170,6 +209,23 @@ static void arbre_depart()
 	a_chute = a_trou = a_atterri = 0;
 	s_fond_p = 0;
 	a_bandes[0] = a_bandes[1] = a_bandes[2] = A_V;	// couleurs de l'entree ($4238a partout)
+	BANDES_Y[0] = Y_DECOR + 75;
+	heros_derriere = 0;
+	if (a_totem)								// (partie precedente : la statue retiree de la carte du puits)
+	{
+		zone_tuiles(1);
+		statue_poser(false);
+	}
+	a_totem = 0;
+	arbre_zone1();
+#ifdef ARBRE_ZONE								// (test : -DARBRE_ZONE=2 ou 3, ARBRE_X en coordonnees de l'arbre)
+	if (ARBRE_ZONE == 2)
+		arbre_zone2();
+	else
+		arbre_zone3();
+	a_totem = 1;
+	a_bandes[0] = a_bandes[1] = a_bandes[2] = A_Z;	// couleurs $5af9e partout (sub_37178)
+#endif
 	a_sortie = false;
 	a_ticks = 0;
 	pied = poing = poing_tests = accroupi = 0;
@@ -448,7 +504,7 @@ static const s8 eb_chute_tombe[] = { 1,2,3,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };	
 static const s8 eb_chute_proj[] = { -6,-5,-4,-3,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,3,4,5,6 };		// $294e4
 static const s16 POING_D = 0x1a8, POING_G = 0x170, POING_MARGE_B = 0xc;
 
-static inline s16 arbre_camera() { return a_x + 468; }	// $382d4
+static inline s16 arbre_camera() { return a_x + 468 + (a_zone >= 2 ? ARBRE_Z2_CAM : 0); }	// $382d4
 static inline const u8 *enb_scripts() { return ob_enb + al(ob_enb); }
 static inline const u8 *enb_entete(s16 img) { return ob_enb + al(ob_enb + 4) + 12 * img; }	// l, h, 0, rang IMG
 
@@ -806,6 +862,21 @@ static void arbre_poing_chenille()
 	c->touche = 1;
 	c->tidx = 0;
 	bruit(0x385);
+}
+
+// retraits, a chaque tick (loc_31dfe-$31e6a, $31f0c ; beast-falcon arbre_retraits) : l'objet en main est perdu aux bases
+// $87e rangee $32, $83c rangee $2e et $730 rangee $16 de l'arbre ($382ea = 0) ; (zone 3 : la creature des fiches 4-5 a
+// la base $1ff6 rangee $1e, le message de la potion a la base $1ffc : avec les creatures de la zone 3)
+static void arbre_retraits()
+{
+	static const s16 armes[][2] = { { 0x87e, 0x32 }, { 0x83c, 0x2e }, { 0x730, 0x16 } };
+	s16 b = arbre_base();
+	for (s16 k = 0; k < 3; k++)
+		if (b == armes[k][0] && s_rang == armes[k][1])
+		{
+			arme = 0;
+			break;
+		}
 }
 
 // --- teleporteur (sub_31500) : a la base $856 rangee $26 (pas sur une echelle), son $30b ; l'ecran se referme de 4
@@ -1577,8 +1648,12 @@ static void arbre_marche(s16 d)
 		return;
 	if (arbre_base() == 0x6a4 && s_rang == 0x26)	// le griffon ($2ee64 : sous terre, base $6a4, rangee $26 ; absent de
 		return;									//  beast-falcon)
+	if (arbre_base() == 0x1c2f && !s_rang)		// (sous terre, base $1c2f rangee 0 : arret, $2ee78 ; absent de
+		return;									//  beast-falcon)
 	u8 t = arbre_tuile(T_GAUCHE);
 	if (t == 0xb2 || t == 0xb3)
+		return;
+	if (a_zone == 2 && t == 0x89)				// zone 2 : la statue arrete aussi ($2eeba)
 		return;
 	if (!s_rang && a_x < 17)
 	{
@@ -1722,18 +1797,115 @@ static void echelle_haut()						// ($2e0ce)
 	echelle_image();
 }
 
+// 4 octets : jeu de couleurs des bandes 0-2 (-1 : inchange) ; priorite du heros, ou limite des bandes 0 et 1
+static void arbre_couleurs(const s8 *c)
+{
+	for (s16 k = 0; k < 3; k++)
+		if (c[k] >= 0)
+			a_bandes[k] = c[k];
+	if (c[3] == A_LIM75 || c[3] == A_LIM30)
+		BANDES_Y[0] = Y_DECOR + (c[3] == A_LIM75 ? 75 : 30);
+	else if (c[3])
+		heros_derriere = c[3] == A_DERRIERE;
+}
+
+// carte et tuiles de la zone ($382e0) ; 2 et 3 : celles du puits
+static void arbre_zone1()
+{
+	a_zone = 1;
+	a_coldec = a_basedec = 0;
+	zone_tuiles(0);
+}
+
+static void arbre_zone2()
+{
+	a_zone = 2;
+	a_coldec = ARBRE_Z2_COLS;
+	a_basedec = ARBRE_Z2_BASE;
+	zone_tuiles(1);
+}
+
+static void arbre_zone3()						// ($30fea)
+{
+	arbre_zone2();								// (mon_coups = 0 : le monstre, pas encore)
+	a_zone = 3;
+}
+
+// statue de la zone 2 (tuiles $80-$89), colonnes 5-6, rangees 13-17 ($382ec) ; posee a la premiere entree
+static u8 statue_orig[10];
+static void statue_poser(bool poser)
+{
+	for (s16 k = 0; k < 5; k++)
+		for (s16 c = 0; c < 2; c++)
+		{
+			s16 i = (5 + c) * SO_RANGEES + 13 + k;
+			if (poser)
+				statue_orig[5 * c + k] = carte[i];
+			carte_ecrire(i, poser ? (u8)(0x80 + 5 * c + k) : statue_orig[5 * c + k]);
+		}
+}
+
+// vers la zone 2 (loc_31086) : premiere fois, statue, monstre (pas encore), morceau 3, couleurs $3beba (bandes 0-1) ;
+// sinon couleurs $3bee4 / $3bf0e ; heros devant le premier plan
+static void arbre_vers_zone2()
+{
+	arbre_zone2();
+	heros_img = 0;
+	heros_derriere = 0;
+	static const s8 c1[4] = { A_Z2E, A_Z2E, A_K, 0 }, c2[4] = { A_Z2R, A_Z2B, A_K, 0 };
+	if (a_totem)
+		return arbre_couleurs(c2);
+	a_totem = 1;
+	statue_poser(true);
+	arbre_couleurs(c1);
+}
+
+static void arbre_vers_zone1()					// (loc_30f2c) : couleurs $42398 partout, heros devant
+{
+	arbre_zone1();
+	heros_img = 0;
+	static const s8 c[4] = { A_S, A_S, A_S, A_DEVANT };
+	arbre_couleurs(c);
+}
+
+static const s16 ARBRE_ZONE2_BASE = 0x8ce, ARBRE_ZONE2_RETOUR = 0x1be6, ARBRE_ZONE2_RANG = 0xc;
+static const s16 ARBRE_ZONE3_RANG = 0x1c, ARBRE_ZONE3_BASE = 0x1fd6, ARBRE_ZONE3_RETOUR = 0x1fb6;
+
+static void arbre_passages()					// passages entre les zones (loc_31d8e, loc_31dc6 ; loc_30fb0, loc_3105e)
+{
+	s16 b = arbre_base();
+	if (s_rang == ARBRE_ZONE2_RANG)
+	{
+		if (b == ARBRE_ZONE2_BASE && a_zone != 2)
+			arbre_vers_zone2();
+		else if (b == ARBRE_ZONE2_RETOUR && a_zone != 1)
+			arbre_vers_zone1();
+	}
+	else if (s_rang == ARBRE_ZONE3_RANG)
+	{
+		if (b == ARBRE_ZONE3_BASE && a_zone != 3)
+		{
+			arbre_zone3();
+			heros_img = 0;
+		}
+		else if (b == ARBRE_ZONE3_RETOUR && a_zone != 2)
+		{
+			arbre_zone2();
+			heros_img = 0;
+		}
+	}
+}
+
 static void arbre_points()						// points de passage (sub_3664a) : couleurs des bandes
 {
 	s16 b = arbre_base();
-	for (const point_t *p = arbre_table; p->base >= 0; p++)
+	for (const point_t *p = a_zone == 2 ? arbre_table2 : a_zone == 3 ? arbre_table3 : arbre_table; p->base >= 0; p++)
 		if (p->base == b && p->rang == s_rang)
 		{
-			const s8 *c = direction < 0 ? p->g : p->d;
-			for (s16 k = 0; k < 3; k++)
-				if (c[k] >= 0)
-					a_bandes[k] = c[k];
+			arbre_couleurs(direction < 0 ? p->g : p->d);
 			return;
 		}
+	// (musique : pas encore)
 }
 
 static void echelle_tick(u8 j)					// sur l'echelle ($37c4a)
@@ -1865,6 +2037,14 @@ static const u16 arbre_script[] = { 30, 0, 60, J_DROITE, 200, 0, 300, J_DROITE, 
 // a gauche depuis la droite du griffon (depart -DARBRE_X=552 -DARBRE_RANG=38), jusqu'au mur de lave
 static const u16 arbre_script[] = { 30, 0, 400, J_GAUCHE, 0 };
 #endif
+#if ARBRE_SCRIPT == 17
+// passage en zone 2 et fuite (depart -DARBRE_X=1400 -DARBRE_RANG=12 ; script 7 de beast-falcon)
+static const u16 arbre_script[] = { 30, 0, 55, J_DROITE, 70, 0, 400, J_GAUCHE, 0 };
+#endif
+#if ARBRE_SCRIPT == 18
+// zone 2 : a droite en permanence (depart -DARBRE_X=1400 -DARBRE_RANG=12)
+static const u16 arbre_script[] = { 30, 0, 1500, J_DROITE, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -1963,6 +2143,7 @@ static void arbre_tick(u8 j)
 		anim_cpt = 1;
 		return;
 	}
+	arbre_passages();							// (porte du bas : pas encore)
 	if (a_chute)
 	{
 		arbre_chute();
@@ -2118,6 +2299,7 @@ fin:
 	guerriers_logique(ensg_a, ensg_b, guerg_table, 4, true);
 	ennemis_logique();							// systeme B (sub_29544)
 	tuiles_anim();
+	arbre_retraits();
 	arbre_boule();
 	arbre_proj();
 	arbre_gouttes();

@@ -321,6 +321,29 @@ depart de BEASTS, 549 ticks dont 117 avec des gouttes, `-DTRACE_GOUT`), `SOUTERE
 tirage de la griffe est le meme). Rendu exact inchange (`SOUTERF1/F2/F8/FR/FA`). Fluidite (images a 2 / 3 VBL) :
 script 1 398 / 15, guerriers 545 / 0, gouttes (rangee `$2e`, 4 guerriers en plus) 362 / 122, boule 498 / 32.
 
+### Zone 2 : carte du puits et passages (2026-10-14)
+- **Donnees** : deuxieme jeu de blocs dans SOUTER.BIN (`CARTE2`, `TTYPES2`, `TDATA2`, `CODE2`, `CTAB2`, `LMASK2`,
+  `CDEB2`) : carte de l'etat `puits3`, 192 tuiles de l'etat `passage1` (completees a 256 vides), trous remplis comme
+  l'arbre ; tuiles compilees : 224 Ko (fichier : 2,69 Mo, + 608 Ko). Couleurs : APAL passe a 28 jeux (rangs des
+  constantes `A_*` de beast-falcon : zone 2, zone 3, eclair, apres le gardien). Meme fond que l'arbre.
+- **Rendu** : `zone_tuiles(k)` met les pointeurs de la composition sur le jeu k et fait tout recomposer ; camera =
+  `a_x - 1 - 32 * a_coldec` (zone 2 : la carte du puits commence 38 colonnes plus loin). Tuiles animees par jeu.
+- **Logique** (beast-falcon `arbre_zone1-3`, `arbre_vers_zone2/1`) : passage en zone 2 en passant la base `$8ce` rangee
+  `$c` (retour a la base `$1be6`), zone 3 en rangee `$1c` (bases `$1fd6` / `$1fb6`) ; base + `$1388`, camera + 10000
+  en zones 2-3 ; statue (tuiles `$80`-`$89`, colonnes 5-6, rangees 13-17) posee a la premiere entree (`carte_ecrire`),
+  retiree au depart d'une nouvelle partie ; la statue arrete la marche a gauche ; points de passage des zones 2 et 3
+  (`arbre_table2/3`), dont la limite des bandes 0-1 a la ligne 30 (`BANDES_Y[0]`). Les guerriers des tables (rangee
+  `$c` et 6 de la zone 2) y apparaissent. Base `$1c2f` rangee 0 : la marche a gauche s'arrete aussi (original
+  `$2ee78`, absent de beast-falcon, comme le griffon). Retraits de l'arbre (objet en main perdu a 3 endroits).
+- Corrige au passage : le tirage de la griffe (`$4f`) ne se fait qu'en zone 1 (comme beast-falcon).
+- Pas encore : monstre de la zone 2 (et l'eclair, les projectiles sur lui), creatures et systeme B des zones 2-3,
+  levier, porte du bas, cle 2, gardien et objet de la zone 3, musique, le puits.
+Verifie : rendu exact de la zone 2 (`SOUTERZ1`-`Z3` : 2 vues figees, 150 images en mouvement, `-DZONE_DEPART=2`,
+`make_souter.py --ref ... 7e argument 2`) ; logique identique a beast-falcon sans le monstre (copie de travail
+`-DSANS_MONSTRE`) : `SOUTERZ4` (script 7 : passage en zone 2 et retour) et `SOUTERZ5` (a droite en zone 2 : guerriers
+de la rangee `$c`, coups recus), 299 ticks chacune ; traces de l'arbre inchangees ; tests au hasard H1-H6 sans
+plantage (`SOUTERH6` : depart en zone 2, `-DARBRE_ZONE=2`).
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe

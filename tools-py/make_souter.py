@@ -90,6 +90,24 @@ def tuiles_arbre():
     return mem, carte, [tile_indices(jeu, t) for t in range(NTUILES)]
 
 
+# Zone 2 (et 3) : le souterrain du puits, atteint par l'arbre (beast-falcon make_assets.py puits, arbre : carte $44e00 de
+# l'etat puits3, 192 tuiles en $46300 de l'etat passage1 ; completees ici a 256 tuiles vides)
+ETAT_PUITS, ETAT_Z2, TUILES_Z2 = "puits3", "passage1", 192
+
+
+def tuiles_zone2():
+    mem = open(os.path.join(mp.ETAT, ETAT_PUITS + ".bin"), "rb").read()
+    carte = mem[0x44E00:0x44E00 + RANGEES * COLS]
+    m2 = open(os.path.join(mp.ETAT, ETAT_Z2 + ".bin"), "rb").read()
+    jeu = m2[0x46300:0x46300 + 300 * TUILES_Z2]
+    return m2, carte, [tile_indices(jeu, t) for t in range(TUILES_Z2)] + [np.zeros((25, 32), np.uint8)] * (
+        NTUILES - TUILES_Z2)
+
+
+def tuiles_zone(z):
+    return tuiles_zone2() if z >= 2 else tuiles_arbre()
+
+
 # Jeux de couleurs du premier plan de l'arbre (sub_3664a ; beast-falcon ARBRE_PALETTES : V S C R D E), dans maison3
 ARBRE_PALETTES = [0x4238A, 0x42398, 0x423A6, 0x423B4, 0x423C2, 0x423D0]
 SAUT_TABLE = 0x2DC8A                     # ecarts de y du saut (beast-falcon make_assets.py : octets signes jusqu'a $32)
@@ -122,11 +140,8 @@ def remplir_trous(tuiles, seuil):
     return res
 
 
-def construire(seuil=0, remplir=False):
-    mem, carte, tuiles = tuiles_arbre()
-    if remplir:
-        tuiles = remplir_trous(tuiles, seuil)
-        seuil = 0
+def blocs_tuiles(carte, tuiles, seuil, bord_g, suffixe=""):
+    """Blocs CARTE, TTYPES, TDATA, CODE, CTAB, LMASK, CDEB d'une carte et de ses tuiles (suffixe : zone 2)."""
     assert max(carte) < NTUILES
     ttypes, tdata, gs_all = bytearray(), bytearray(), []
     for t in tuiles:
@@ -153,7 +168,49 @@ def construire(seuil=0, remplir=False):
             tab.extend(uniques[c] + e for e in ent)
             deb.extend(uniques[c] + d for d in dl)
             lmask.append(sum(1 << ly for ly in range(25) if any(g[0] for g in gl[ly])))
-    print(f"tuiles compilees : {len(uniques)} routines, {len(code)} octets")
+    print(f"tuiles compilees{suffixe} : {len(uniques)} routines, {len(code)} octets")
+    carte_b = bytes([bord_g] * (COLS_G * RANGEES)) + bytes(carte) + bytes(COLS_D * RANGEES)
+    return [("CARTE" + suffixe, carte_b), ("TTYPES" + suffixe, bytes(ttypes)), ("TDATA" + suffixe, bytes(tdata)),
+            ("CODE" + suffixe, bytes(code)), ("CTAB" + suffixe, struct.pack(f">{len(tab)}L", *tab)),
+            ("LMASK" + suffixe, struct.pack(f">{len(lmask)}L", *lmask)),
+            ("CDEB" + suffixe, struct.pack(f">{len(deb)}L", *deb))]
+
+
+# Jeux de couleurs des zones 2 et 3 (beast-falcon make_assets.py ARBRE_Z2_PALETTES, ARBRE_Z3_PALETTES dans passage1,
+# ARBRE_PAL_GARDIEN dans l'etat des creatures de la zone 3) : rangs 6-27 de APAL (constantes A_* de beast-falcon)
+ARBRE_Z2_PALETTES = [0x5AF9E, 0x3BEBA, 0x3BEE4, 0x3BF0E, 0x3BF00, 0x3BEC8, 0x3BED6, 0x3BF46,
+                     0x3BF1C, 0x3BEF2, 0x3BF54, 0x3BF2A, 0x3BF38]
+ARBRE_Z3_PALETTES = [0x5AFBA, 0x5AFC8, 0x5AFD6, 0x5AFE4, 0x5AF90, 0x5AFF2, 0x5AFAC]
+ARBRE_PAL_GARDIEN = [0x36170, 0x5B00E]
+
+
+def apal_bloc(mem):
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import make_assets as ma
+    m2 = open(os.path.join(mp.ETAT, ETAT_Z2 + ".bin"), "rb").read()
+    mp3 = open(os.path.join(mp.ETAT, ma.CREATURES_Z3_ETAT + ".bin"), "rb").read()
+    jeux = ([(mem, a) for a in ARBRE_PALETTES] + [(m2, a) for a in ARBRE_Z2_PALETTES + ARBRE_Z3_PALETTES]
+            + [(mp3, a) for a in ARBRE_PAL_GARDIEN])
+    return b"".join(struct.pack(">7H", *[mp.ste(c) for c in palette_pp(mm, a)]) for mm, a in jeux)
+
+
+def construire(seuil=0, remplir=False):
+    mem, carte, tuiles = tuiles_arbre()
+    _, carte2, tuiles2 = tuiles_zone2()
+    if remplir:
+        tuiles = remplir_trous(tuiles, seuil)
+        tuiles2 = remplir_trous(tuiles2, seuil)
+        seuil = 0
+    # carte bordee : colonnes avant la colonne 0 (la fenetre peut y commencer : fosse aux piques, colonnes 2-7 ; l'original
+    # y lit d'autres donnees) en roche ($18, comme les colonnes 0-1), apres la fin vides (l'original : des zeros) ; zone 2 :
+    # vides des deux cotes
+    t1 = blocs_tuiles(carte, tuiles, seuil, 0x18)
+    t2 = blocs_tuiles(carte2, tuiles2, seuil, 0, "2")
+    return t1, t2, mem
+
+
+def construire_suite(seuil=0, remplir=False):
+    t1, t2, mem = construire(seuil, remplir)
     # fond : [version 16][ligne 184][groupe 40] (le fond se repete tous les 320 px) ; PAD lignes de marge avant et
     # apres (lignes hors de la fenetre des rangees du haut et du bas : composees, jamais montrees)
     f = np.array(FOND_PLACES, np.uint8)[fond_indices()]
@@ -165,16 +222,10 @@ def construire(seuil=0, remplir=False):
                 fond += struct.pack(">4H", *mp.plans(triple[y, 16 * k + sh:16 * k + sh + 16]))
     fond += bytes(PAD * FOND_LIGNE)
     pal = palettes(mem)
-    # carte bordee : colonnes avant la colonne 0 (la fenetre peut y commencer : fosse aux piques, colonnes 2-7 ; l'original
-    # y lit d'autres donnees) en roche ($18, comme les colonnes 0-1), apres la fin vides (l'original : des zeros)
-    carte_b = bytes([0x18] * (COLS_G * RANGEES)) + bytes(carte) + bytes(COLS_D * RANGEES)
-    blocs = [("CARTE", carte_b), ("TTYPES", bytes(ttypes)), ("TDATA", bytes(tdata)),
-             ("CODE", bytes(code)), ("CTAB", struct.pack(f">{len(tab)}L", *tab)),
-             ("LMASK", struct.pack(f">{len(lmask)}L", *lmask)), ("CDEB", struct.pack(f">{len(deb)}L", *deb)), ("FOND", bytes(fond)),
+    blocs = t1 + [("FOND", bytes(fond)),
              ("PAL", struct.pack(">48H", *[mp.ste(c) for c in pal])), ("IMG", images_bloc()[0]), ("MORT", mort_table()),
              ("CREA", images_bloc()[1]["_CREA"]), ("ENB", images_bloc()[1]["_ENB"]),
-             ("APAL", b"".join(struct.pack(">7H", *[mp.ste(c) for c in palette_pp(mem, a)]) for a in ARBRE_PALETTES)),
-             ("SAUT", saut_table())]
+             ("APAL", apal_bloc(mem)), ("SAUT", saut_table())] + t2
     return blocs
 
 
@@ -616,7 +667,7 @@ def nom_fichier(seuil, remplir=False):
 
 
 def ecrire(sortie, seuil=0, remplir=False):
-    blocs = construire(seuil, remplir)
+    blocs = construire_suite(seuil, remplir)
     _, carte, tuiles = tuiles_arbre()
     if not seuil:                        # (en-tetes : ceux du fichier exact, les blocs sont les memes)
         ecrire_tour(sortie, carte, tuiles)
@@ -667,11 +718,13 @@ def trous_figes(camera, y0, seuil):
     return m
 
 
-def reference(camera, y0, png, remplir=0, heros=None):
+def reference(camera, y0, png, remplir=0, heros=None, zone=1):
     """Ecran attendu (320x200) : bandeau noir (lignes 0-15), puis 184 lignes du souterrain : premier
-    plan du monde (x = camera + px, y = y0 + ligne), sinon fond a la colonne (px + camera / 2) mod 320."""
+    plan du monde (x = camera + px, y = y0 + ligne), sinon fond a la colonne (px + camera / 2) mod 320 ; zone 2 : carte
+    et tuiles du puits (couleurs de l'arrivee dans l'arbre, comme SOUTER.PRG sans la logique)."""
     from PIL import Image
-    mem, carte, tuiles = tuiles_arbre()
+    mem, _, _ = tuiles_arbre()
+    _, carte, tuiles = tuiles_zone(zone)
     if remplir:
         tuiles = remplir_trous(tuiles, remplir)
     pal = palettes(mem)
@@ -707,7 +760,8 @@ if __name__ == "__main__":
         sys.exit(1 if (d & ~m).any() else 0)
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
         reference(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], int(sys.argv[5]) if len(sys.argv) > 5 else 0,
-                  int(sys.argv[6]) if len(sys.argv) > 6 else None)
+                  int(sys.argv[6]) if len(sys.argv) > 6 and int(sys.argv[6]) >= 0 else None,
+                  int(sys.argv[7]) if len(sys.argv) > 7 else 1)
     else:
         a = sys.argv[2] if len(sys.argv) > 2 else "0"   # n : trous figes ; Rn : trous remplis
         ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data", int(a.lstrip("R")), a.startswith("R"))

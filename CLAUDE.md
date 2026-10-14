@@ -108,7 +108,9 @@ ce qui etait impossible avec le Videl du Falcon.
   rangee `$26` depuis la gauche, script 12 ; `-DTRACE_GUER=1-4` : le guerrier A, B, A ou B de gauche dans la trace),
   `SOUTERH4` / `SOUTERH5` (au hasard depuis le couloir des guerriers / la rangee `$26`), `SOUTERD1` (gouttes, script 13, `-DTRACE_GOUT`), `SOUTERE1`
   (boule du griffon jusqu'au bris puis projectiles, script 14, `-DTRACE_BOULE`), `SOUTERJ1` (teleporteur, script 15) ;
-  `-DARBRE_ARME1` : objet 1 en main, `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
+  `-DARBRE_ARME1` : objet 1 en main, `SOUTERZ1`-`Z3` (rendu exact de la zone 2, `-DZONE_DEPART=2` ; reference :
+  `make_souter.py --ref CAM Y0 png 0 0 2`), `SOUTERZ4`/`Z5`/`Z6` (zone 2 : scripts 17, 18, comparees a beast-falcon
+  `-DSANS_MONSTRE`), `SOUTERH6` (au hasard depuis la zone 2) ; `-DARBRE_ZONE=2|3` : depart en zone 2 ou 3, `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
   (0 Normal, 1 Easy, 2 Story : energie + 0, 10, 30) : Story par defaut dans `SOUTER.PRG`, Normal dans les variantes de
   test (comparees a beast-falcon), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).

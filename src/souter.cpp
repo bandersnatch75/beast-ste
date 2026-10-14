@@ -42,6 +42,9 @@ S_SUPER_SSP(AGT_CONFIG_STACK);
 
 AGT_MAIN;
 
+#ifndef ZONE_DEPART								// (camera libre : jeu de tuiles du depart, 2 = souterrain du puits)
+#define ZONE_DEPART 1
+#endif
 #ifndef CAMERA
 #define CAMERA 448
 #endif
@@ -98,7 +101,8 @@ static const int BANDEAU_LIGNE = 160;
 static const int FOND_LIGNE = SO_NG_SRC * 8;	// fond : [version 16][ligne 184][groupe 40]
 static const int CAM_MAX = SO_COLS * 32 - 336;	// fenetre de 21 groupes dans la carte
 static const int Y_MAX = SO_RANGEES * 25 - FH;
-static const s16 BANDES_Y[2] = { Y_DECOR + 75, Y_DECOR + 150 };	// couleurs du premier plan (copperlist $27620)
+static s16 BANDES_Y[2] = { Y_DECOR + 75, Y_DECOR + 150 };	// couleurs du premier plan (copperlist $27620 ; zone 3 :
+																//  limite des bandes 0-1 a la ligne 30 a un endroit)
 
 // donnees (SOUTER.BIN, make_souter.py)
 static u8 *dat;
@@ -109,6 +113,12 @@ static u32 *ctab;								// [variante 3][tuile][ligne 25] adresses des entrees
 static const u32 *lmask;						// [variante 3][tuile] : bit ly = ligne avec un pixel de tuile
 static u32 *cdeb;								// [variante 3][tuile][26] : debut du code de chaque ligne, sortie
 static u16 *cases;								// carte de travail : [colonne][rangee] tuile * 25, * 26, * 4
+// jeux de tuiles : 0 l'arbre (zone 1), 1 le souterrain du puits (zones 2-3 ; blocs CARTE2...) ; zone_tuiles(k) met
+// les pointeurs ci-dessus sur le jeu k (tout est recompose)
+struct zone_t { const u8 *carte, *ttypes; const u32 *tdata; u32 *ctab; const u32 *lmask; u32 *cdeb; u16 *cases; };
+static zone_t zones[2];
+static s16 zone_k;								// jeu en cours
+static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
 
 static const int NB_TAMPONS = 3;
 static u8 *ruban[NB_TAMPONS];
@@ -142,10 +152,12 @@ static u16 masque_tampon[3 * SO_HEROS_H];
 static s16 heros_img;							// image du heros (rang dans SO_HEROS)
 static const u8 *carte;
 // tuiles animees : exemplaires de la carte (indice, tuile d'origine ; plus loin : tuiles_animees)
-static const int ANIM_MAX = 8;
-static s16 anim_n, anim_i[ANIM_MAX];
+static const int ANIM_MAX = 12;
+static s16 anim_n, anim_i[ANIM_MAX], anim_z[ANIM_MAX];
 static u8 anim_t[ANIM_MAX], anim_sale[ANIM_MAX];	// (sale : bit b = a redessiner dans le tampon b)
 
+static void zone_tuiles(s16 k);
+static void carte_ecrire(s16 i, u8 t);
 #include "arbre.inl"
 
 static shifter_ste shift;
@@ -216,9 +228,6 @@ static bool charger(const char *nom)
 	if (lu != taille)
 		return false;
 	const u32 *offs = (const u32 *)dat;
-	carte = dat + offs[SO_CARTE] + SO_COLS_G * SO_RANGEES;	// (colonnes de bordure avant : indices negatifs)
-	ttypes = dat + offs[SO_TTYPES];
-	tdata = (const u32 *)(dat + offs[SO_TDATA]);
 	fond = dat + offs[SO_FOND];
 	pal = (const u16 *)(dat + offs[SO_PAL]);
 	img_dat = dat + offs[SO_IMG];
@@ -227,33 +236,45 @@ static bool charger(const char *nom)
 	ob_enb = dat + offs[SO_ENB];
 	apal = (const u16 *)(dat + offs[SO_APAL]);
 	saut_table = (const s8 *)(dat + offs[SO_SAUT]);
-	ctab = (u32 *)(dat + offs[SO_CTAB]);
-	u32 code = (u32)(dat + offs[SO_CODE]);
-	for (s16 i = 0; i < 3 * SO_NTUILES * 25; i++)
-		ctab[i] += code;
-	lmask = (const u32 *)(dat + offs[SO_LMASK]);
-	cdeb = (u32 *)(dat + offs[SO_CDEB]);
-	cases = (u16 *)Malloc((s32)(SO_COLS_G + SO_COLS + SO_COLS_D) * SO_RANGEES * 6);
-	if (!cases)
-		return false;
-	cases += 3 * SO_COLS_G * SO_RANGEES;
-	for (s16 i = -SO_COLS_G * SO_RANGEES; i < (SO_COLS + SO_COLS_D) * SO_RANGEES; i++)
+	static const s16 blocs[2][7] = { { SO_CARTE, SO_TTYPES, SO_TDATA, SO_CODE, SO_CTAB, SO_LMASK, SO_CDEB },
+		{ SO_CARTE2, SO_TTYPES2, SO_TDATA2, SO_CODE2, SO_CTAB2, SO_LMASK2, SO_CDEB2 } };
+	for (s16 k = 0; k < 2; k++)
 	{
-		u16 t = carte[i];
-		cases[3 * i] = 25 * t;
-		cases[3 * i + 1] = 26 * t;
-		cases[3 * i + 2] = 4 * t;
-	}
-	for (s16 i = 0; i < 3 * SO_NTUILES * 26; i++)
-		cdeb[i] += code;
-#if LOGIQUE
-	for (s16 i = 0; i < SO_COLS * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
-		if (carte[i] == 0x58 || carte[i] == 0x4f)
+		const s16 *bl = blocs[k];
+		zone_t &z = zones[k];
+		z.carte = dat + offs[bl[0]] + SO_COLS_G * SO_RANGEES;	// (colonnes de bordure avant : indices negatifs)
+		z.ttypes = dat + offs[bl[1]];
+		z.tdata = (const u32 *)(dat + offs[bl[2]]);
+		u32 code = (u32)(dat + offs[bl[3]]);
+		z.ctab = (u32 *)(dat + offs[bl[4]]);
+		for (s16 i = 0; i < 3 * SO_NTUILES * 25; i++)
+			z.ctab[i] += code;
+		z.lmask = (const u32 *)(dat + offs[bl[5]]);
+		z.cdeb = (u32 *)(dat + offs[bl[6]]);
+		for (s16 i = 0; i < 3 * SO_NTUILES * 26; i++)
+			z.cdeb[i] += code;
+		z.cases = (u16 *)Malloc((s32)(SO_COLS_G + SO_COLS + SO_COLS_D) * SO_RANGEES * 6);
+		if (!z.cases)
+			return false;
+		z.cases += 3 * SO_COLS_G * SO_RANGEES;
+		for (s16 i = -SO_COLS_G * SO_RANGEES; i < (SO_COLS + SO_COLS_D) * SO_RANGEES; i++)
 		{
-			anim_i[anim_n] = i;
-			anim_t[anim_n++] = carte[i];
+			u16 t = z.carte[i];
+			z.cases[3 * i] = 25 * t;
+			z.cases[3 * i + 1] = 26 * t;
+			z.cases[3 * i + 2] = 4 * t;
 		}
+#if LOGIQUE
+		for (s16 i = 0; i < SO_COLS * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
+			if (z.carte[i] == 0x58 || (z.carte[i] == 0x4f && !k))	// (la griffe : zone 1 seulement)
+			{
+				anim_z[anim_n] = k;
+				anim_i[anim_n] = i;
+				anim_t[anim_n++] = z.carte[i];
+			}
 #endif
+	}
+	zone_tuiles(ZONE_DEPART >= 2);
 	fond += (u32)SO_PAD * FOND_LIGNE;			// (marges avant et apres : lignes hors de la fenetre)
 	return true;
 }
@@ -270,11 +291,39 @@ static s16 fen_w0, fen_y0;
 // d'image, la carte (pour les groupes qui entreront dans la fenetre) et les cellules visibles de chaque tampon
 
 static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz);
+
+static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (groupes pleins compris)
+{
+	zone_k = k;
+	const zone_t &z = zones[k];
+	carte = z.carte;
+	ttypes = z.ttypes;
+	tdata = z.tdata;
+	ctab = z.ctab;
+	lmask = z.lmask;
+	cdeb = z.cdeb;
+	cases = z.cases;
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		prec_w[b] = prec_y[b] = -1000;
+	cles_invalides = true;
+}
+
+// case i de la carte en cours (statue de la zone 2...) : carte et carte de travail ; le rendu suit quand la case entre
+// dans la fenetre (sinon : zone_tuiles)
+static void carte_ecrire(s16 i, u8 t)
+{
+	((u8 *)carte)[i] = t;
+	cases[3 * i] = 25 * t;
+	cases[3 * i + 1] = 26 * t;
+	cases[3 * i + 2] = 4 * t;
+}
 #if LOGIQUE
 static void tuiles_animees()					// (apres la logique : images du moment dans la carte)
 {
 	for (s16 k = 0; k < anim_n; k++)
 	{
+		if (anim_z[k] != zone_k)
+			continue;
 		s16 i = anim_i[k];
 		u8 t = tuile_animee(anim_t[k]);
 		if (carte[i] == t)
@@ -291,7 +340,7 @@ static void tuiles_animees_dessiner(s16 b, s16 w0, s16 y0)	// cellules visibles 
 {
 	for (s16 k = 0; k < anim_n; k++)
 	{
-		if (!(anim_sale[k] & (1 << b)))
+		if (anim_z[k] != zone_k || !(anim_sale[k] & (1 << b)))
 			continue;
 		anim_sale[k] &= ~(1 << b);
 		s16 c = anim_i[k] / SO_RANGEES, r = anim_i[k] % SO_RANGEES;
@@ -623,6 +672,11 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	static u32 rmask[9];
 	static u32 plan0[9][12];					// plan des rangees entieres (lignes 0-24)
 	static s16 cle_w0 = -1, cle_r0 = -1, cle_nr = -1;
+	if (cles_invalides)
+	{
+		cles_invalides = false;
+		cle_w0 = -1;
+	}
 	if (w0 != cle_w0 || r0 != cle_r0 || nr != cle_nr)
 	{
 		cle_w0 = w0;
@@ -1074,7 +1128,7 @@ int AGT_EntryPoint()
 	heros_y = SO_HEROS_Y;
 #if LOGIQUE
 	arbre_depart();
-	cam = a_x - 1;
+	cam = a_x - 1 - 32 * a_coldec;
 	y0 = 25 * s_rang + s_sous;
 #endif
 	s16 dx = 1, dy = 1;
@@ -1200,7 +1254,7 @@ int AGT_EntryPoint()
 				if (a_ticks == TRACE)
 					fin = true;
 #endif
-				cam = a_x - 1;					// (beast-falcon : pixel 0 de l ecran en a_x - 1)
+				cam = a_x - 1 - 32 * a_coldec;	// (beast-falcon : pixel 0 de l ecran en a_x - 1 ; zone 2 : carte du puits)
 				y0 = 25 * s_rang + s_sous;
 				continue;
 #endif
