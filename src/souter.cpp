@@ -76,6 +76,12 @@ AGT_MAIN;
 #ifndef FIGE
 #define FIGE 0
 #endif
+#ifdef CHATEAU_DEPART							// (test : le chateau ; CH_LUMIERE : torche prise)
+#define FICHIER "CHATEAU.BIN"
+#ifndef CH_LUMIERE
+#define CH_LUMIERE 0
+#endif
+#endif
 #ifndef FICHIER									// donnees : SOUTERR6.BIN (trous de 6 px au plus remplis), SOUTER.BIN (exact),
 #define FICHIER "SOUTERR6.BIN"					//  SOUTER6.BIN (figes : scintillent, triple tampon)
 #endif
@@ -166,7 +172,9 @@ static const int TRACES = 64, SAUVE_TAILLE = 30 * 1024;	// (heros, extension, cr
 static trace_t traces[NB_TAMPONS][TRACES];
 static s16 nb_traces[NB_TAMPONS];
 static u8 *sauve[NB_TAMPONS];						// (SAUVE_TAILLE chacun : alloues au depart)
-static u16 masque_tampon[3 * SO_HEROS_H];
+static u16 *masque_tampon;						// masque decale d'une passe (objets.s : mots x lignes ; au plus 21 groupes x
+												//  184 lignes, alloue au depart ; avant : 3 x 52, la taille du heros, que
+												//  le gardien debordait)
 static s16 heros_img;							// image du heros (rang dans SO_HEROS)
 static const u8 *carte;
 // tuiles animees : exemplaires de la carte (indice, tuile d'origine ; plus loin : tuiles_animees)
@@ -285,6 +293,11 @@ static bool charger(const char *nom)
 	{
 		const s16 *bl = blocs[k];
 		zone_t &z = zones[k];
+		if (k && offs[bl[0]] == offs[bl[1]])		// (pas de 2e jeu de tuiles : chateau, blocs vides)
+		{
+			z = zones[0];
+			continue;
+		}
 		z.carte = dat + offs[bl[0]] + SO_COLS_G * SO_RANGEES;	// (colonnes de bordure avant : indices negatifs)
 		z.ttypes = dat + offs[bl[1]];
 		z.tdata = (const u32 *)(dat + offs[bl[2]]);
@@ -559,8 +572,8 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 		pa.coul = coul;
 		pa.debut = i0 == 0;
 		u16 taille = (u16)(8 * pa.mots * n);
-		if (!mb && d_sauve + taille > sauve[b] + SAUVE_TAILLE)	// (garde : la passe ne tient pas, pas dessinee)
-		{
+		if ((!mb && d_sauve + taille > sauve[b] + SAUVE_TAILLE) || nb_traces[b] >= TRACES)	// (garde : la passe ne
+		{																					//  tient pas, pas dessinee)
 			L = z;
 			continue;
 		}
@@ -838,7 +851,8 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	s16 cf = (s16)((16 * w0 - cam + fcol + 640) % 320);	// colonne du fond au debut du groupe w0
 	const u8 *fv = fond + (u32)FOND_LIGNE * FH * (cf & 15) + 8 * (cf >> 4);
 #if LOGIQUE
-	if (a_puits)								// le puits : fond noir (couleurs du playfield 2 noires)
+	if (a_puits || ch_noir)						// le puits : fond noir (couleurs du playfield 2 noires) ; le chateau sans la
+												//  torche (obscurite)
 		fv = fond_noir + (u32)FOND_LIGNE * SO_PAD;
 #endif
 	fond_fen = fv;
@@ -962,7 +976,8 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	}
 #endif
 #if LOGIQUE
-	if (t_bord || a_puits)						// teleporteur : image decalee ; puits : fond noir (pas celui du tampon B) ;
+	if (t_bord || a_puits || ch_noir)			// teleporteur : image decalee ; puits, chateau obscur : fond noir (pas
+												//  celui du tampon B) ;
 		nb_b = 0;								//  toutes les lignes en mode A
 	if (g_expl)									// explosion : lignes 0-149 de la fenetre en mode B (le fond seul)
 	{
@@ -1160,7 +1175,7 @@ static void composer(s16 b, s16 cam, s16 y0, s16 fcol)
 		for (s16 c = 0; c < 16; c++)
 			p[c] = pal[c];
 #if LOGIQUE
-		const u16 *a = apal + 7 * (eclair_blanc && k < 2 ? A_BLANC : a_bandes[k]);	// (eclair : bandes 0-1 blanches)
+		const u16 *a = apal + 7 * (eclair_blanc && k < 2 ? a_blanc : a_bandes[k]);	// (eclair : bandes 0-1 blanches)
 		for (s16 c = 0; c < 7; c++)
 			p[1 + c] = a[c];
 #endif
@@ -1315,11 +1330,11 @@ static u8 *lire_fichier(const char *nom, long *taille)
 	return d;
 }
 
-static bool charger_son()
+static bool charger_son(bool chateau)			// (chateau : sa banque, SONCHAT)
 {
 	long t;
-	son_image = lire_fichier("SONPUITS.BIN", &t);
-	son_corr = lire_fichier("SONPUITS.COR", &son_t_corr);
+	son_image = lire_fichier(chateau ? "SONCHAT.BIN" : "SONPUITS.BIN", &t);
+	son_corr = lire_fichier(chateau ? "SONCHAT.COR" : "SONPUITS.COR", &son_t_corr);
 	u8 *m = (u8 *)alloc(2 * 2048 * 2 + 65 * 256 + 16);
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
 	return son_image && son_corr && son_tampons;
@@ -1342,11 +1357,16 @@ static int souter_principal()
 	if (!bSTE)
 		return echec("STE requis");
 #endif
-	if (!charger(FICHIER))
-		return echec(FICHIER " : lecture impossible");
+	const char *fichier = FICHIER;
+#ifdef SOUTER_MODULE
+	if (so_param->entree == SO_ENTREE_CHATEAU)	// (chateau : ses donnees)
+		fichier = "CHATEAU.BIN";
+#endif
+	if (!charger(fichier))
+		return echec("donnees des souterrains : lecture impossible");
 #if SON
-	if (!charger_son())
-		return echec("SONPUITS.BIN / SONPUITS.COR : lecture impossible");
+	if (!charger_son(fichier[0] == 'C'))		// (CHATEAU.BIN : la banque du chateau)
+		return echec("son des souterrains : lecture impossible");
 #endif
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
@@ -1384,6 +1404,9 @@ static int souter_principal()
 		if (!sauve[b] || !listes[b])
 			return echec("memoire insuffisante");
 	}
+	masque_tampon = (u16 *)alloc(2L * NG * SO_FH);
+	if (!masque_tampon)
+		return echec("memoire insuffisante");
 	noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
 	if (!noir_lignes)
 		return echec("memoire insuffisante");
@@ -1403,12 +1426,19 @@ static int souter_principal()
 #if LOGIQUE
 #ifdef SOUTER_MODULE
 	energie_bonus = so_param->bonus;
-	arbre_depart(so_param->entree == SO_ENTREE_PUITS ? ENTREE_PUITS : ENTREE_ARBRE);
+	lumiere = so_param->lumiere;
+	arbre_depart(so_param->entree == SO_ENTREE_PUITS ? ENTREE_PUITS : so_param->entree == SO_ENTREE_CHATEAU ?
+		ENTREE_CHATEAU : ENTREE_ARBRE);
 	energie = so_param->energie;
 	souter_sortie = SORTIE_AUCUNE;
 #else
 	arbre_partie();
+#ifdef CHATEAU_DEPART							// (test : -DCHATEAU_DEPART : le chateau, CHATEAU.BIN ; -DCH_LUMIERE=1 :
+	lumiere = CH_LUMIERE;						//  torche prise)
+	arbre_depart(ENTREE_CHATEAU);
+#else
 	arbre_depart();
+#endif
 #endif
 	cam = a_puits ? PUITS_X0 : a_x - 1 - 32 * a_coldec;
 	y0 = 25 * s_rang + s_sous;
@@ -1640,6 +1670,7 @@ static int souter_principal()
 #endif
 		so_param->sortie = souter_sortie != SORTIE_AUCUNE ? souter_sortie : SORTIE_ECHAP;
 		so_param->energie = energie;
+		so_param->direction = direction;
 		return 0;
 #endif
 		*(volatile u32 *)0xa0 = 0;

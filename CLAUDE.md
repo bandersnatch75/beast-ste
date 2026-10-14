@@ -18,7 +18,7 @@ ce qui etait impossible avec le Videl du Falcon.
   en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
   mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
-  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits), `BEASTPM` / `BEASTAM` (puits / porte de l'arbre : entree, sortie par un module a joystick scripte `src/var/SOUTMODP.cpp` / `SOUTMODA.cpp`, retour ; mesures du tas en `$210`, `MEM_TAS`), `BEASTM` (boucle titre/chargement/partie/mort
+  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits), `BEASTPM` / `BEASTAM` / `BEASTCM` (puits / porte de l'arbre / porte du chateau : entree, sortie par un module a joystick scripte `src/var/SOUTMODP.cpp` / `SOUTMODA.cpp` / `SOUTMODC.cpp`, retour ; mesures du tas en `$210`, `MEM_TAS`), `BEASTM` (boucle titre/chargement/partie/mort
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
@@ -28,6 +28,11 @@ ce qui etait impossible avec le Videl du Falcon.
   la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue
   (`niveau_souterrain`, `plaine_charger`, `plaine_activer`). C++ compile en `-O2` (`OPT`, Makefile) : le `-Ofast`
   d'AGT triple presque la taille du code et le jeu ne tiendrait plus en 4 Mo.
+- **Chateau** (`docs/chateau-ste.md`, `src/chateau.inl`, `CHATEAU.BIN` : `make_souter.py --chateau`, rendu de
+  reference `--ref-chateau CAMERA Y0 png`) : moteur des souterrains, `-DCHATEAU_DEPART` (commence au chateau ;
+  `-DCH_LUMIERE=1` : torche prise), `CHATEAU_X`, `CHATEAU_RANG`, `CHATEAU_ZONE`, `CHATEAU_DIR` comme beast-falcon.
+  Variantes : `SOUTERCH` (torche, joystick), `SOUTERCO` (sans, obscurite), `SOUTERCT` / `SOUTERCU` (traces des
+  scripts 29 / 30), `SOUTERN1`-`N3` (decor fige contre la reference). Couleurs : `tools-py/apercu_chateau.py`.
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.

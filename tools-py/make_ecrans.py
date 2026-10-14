@@ -108,7 +108,8 @@ CHARG_FUSIONS = {"marais": {0xF00: 0xA00, 0x700: 0x500, 0x321: 0x311, 0xB88: 0xA
 CHARG_TEXTE_COUL = 0x754       # COLOR01 de la bande haute resolution ($28490)
 CHARG_ECRANS = {"MARAIS": "marais",   # fichier CH<nom>.BIN -> texte (fa.CHARG_TEXTES)
                 "PUITE": "puits_entree", "PUITC": "puits_cle", "PUITS": "puits_sortie",
-                "ARBRE": "arbre_entree", "ARBRS": "arbre_sortie"}
+                "ARBRE": "arbre_entree", "ARBRS": "arbre_sortie",
+                "CHATE": "chateau_entree", "CHATT": "chateau_torche", "CHATS": "chateau_sortie"}
 
 
 def ste12(c):

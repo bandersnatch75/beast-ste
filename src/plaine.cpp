@@ -2022,18 +2022,22 @@ static bool niveau_souterrain(s16 niveau)
 	son_fondu();
 	for (s16 v = 0; v < INTRO_FONDU_MAXI && !son_fini; v++)
 		attendre_vbl(1);
-	if (!ecran_chargement(niveau == NIVEAU_PUITS ? "CHPUITE.BIN" : "CHARBRE.BIN"))
+	if (!ecran_chargement(niveau == NIVEAU_PUITS ? "CHPUITE.BIN" : niveau == NIVEAU_CHATEAU ? "CHCHATE.BIN" :
+		"CHARBRE.BIN"))
 		return false;
 	vbl_suite = 0;								// (le lecteur de la plaine est dans le tas : arrete avant de le reutiliser ;
 	son_fin();									//  l'ecran noir de ecran_chargement reste montre)
 	tas_pos = tas_marque;
 	souter_param_t p;
-	p.entree = niveau == NIVEAU_PUITS ? SO_ENTREE_PUITS : SO_ENTREE_ARBRE;
+	p.entree = niveau == NIVEAU_PUITS ? SO_ENTREE_PUITS : niveau == NIVEAU_CHATEAU ? SO_ENTREE_CHATEAU : SO_ENTREE_ARBRE;
 	p.energie = energie;
+	p.lumiere = lumiere;
+	p.direction = 1;
 	p.bonus = energie_bonus;
 	p.sortie = SO_SORTIE_ECHAP;
 	if (!souterrain(p))							// (donnees illisibles : retour devant l'entree)
-		p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : SO_SORTIE_ARBRE;
+		p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : niveau == NIVEAU_CHATEAU ? SO_SORTIE_CHATEAU :
+			SO_SORTIE_ARBRE;
 #ifdef MEM_TAS
 	printf("BENCH tas : %ld octets, souterrains jusqu'a %ld, sortie %d\r\n", tas_taille, tas_pos, p.sortie);
 	((volatile long *)0x210)[0] = tas_taille;		// (la console ne sort plus pendant la partie : lecture par le
@@ -2056,6 +2060,11 @@ static bool niveau_souterrain(s16 niveau)
 		return false;
 	case SO_SORTIE_ECHAP:
 		return false;
+	case SO_SORTIE_CHATEAU:						// ("You step outside again..." : avec la torche, ou sans ; loc_28d60)
+		if (!ecran_chargement(lumiere ? "CHCHATT.BIN" : "CHCHATS.BIN"))
+			return false;
+		retour_plaine(CH_SORTIE_BASE, p.direction);
+		return true;
 	case SO_SORTIE_PUITS:						// ("Perhaps a key would have helped ?" sans la 2e cle)
 		if (!ecran_chargement(souterrain_cle2() ? "CHPUITS.BIN" : "CHPUITC.BIN"))
 			return false;
@@ -2109,12 +2118,10 @@ int AGT_EntryPoint()
 #if !ECRANS
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
 #elif defined(MEM_ATTENTE)
-	{
-		long total = 0, plus_grand = (long)Malloc(-1), n;
-		while ((n = (long)Malloc(-1)) > 16 && Malloc(n))	// (blocs gardes : mesure seulement)
-			total += n;
-		printf("BENCH memoire libre (jeu complet) : %ld octets, plus grand bloc %ld\r\n", total, plus_grand);
-	}
+	// (tas : toute la memoire libre ; marge = ce qui reste quand la plaine est chargee ; les souterrains en prennent
+	//  ~32 Ko de moins sous Hatari)
+	printf("BENCH tas (jeu complet) : %ld octets, plaine %ld, marge %ld\r\n", (long)tas_taille, (long)tas_pos,
+		(long)(tas_taille - tas_pos));
 #endif
 #ifdef MEM_ATTENTE
 	Crawcin();									// (mesure de la memoire : le message reste a l'ecran)

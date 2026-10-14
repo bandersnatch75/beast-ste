@@ -17,3 +17,8 @@
   STE, a confirmer : la queue des f, g, y doit etre entiere sur la ligne 190) (ecriture de `$ff8260` par la liste, dans la bordure
   droite, des que le compteur d'adresse video atteint la ligne) : texte net, sans ligne decalee ni parasite au bord
   gauche, image du dessus intacte ; partie qui suit en basse resolution partout ; STE et Mega STE.
+- **Memoire libre** (`BEASTMJ.PRG`, message a l'ecran, une touche pour continuer) : taille du tas (toute la memoire
+  libre) et marge quand la plaine est chargee. Sous Hatari (EmuTOS 256 Ko, 4 Mo) : tas 3 698 120, marge 64 Ko ; les
+  souterrains prennent ~32 Ko de moins que la plaine. A relever sur un STE de 4 Mo avec TOS 1.62 / 2.06, avec et sans
+  accessoires et pilote de disque dur : marge negative = la plaine ne se recharge pas en sortant d'un souterrain
+  (message "memoire insuffisante"). Decide de la passe d'optimisation de la memoire (apres le chateau).

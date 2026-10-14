@@ -10,9 +10,11 @@ struct souter_param_t
 	short energie;								// a l'entree, puis au retour
 	short bonus;								// difficulte : energie de plus (0, 10, 30)
 	short sortie;								// au retour : SO_SORTIE_*
+	short lumiere;								// torche prise (chateau : sans, l'obscurite)
+	short direction;							// au retour : sens du regard du heros (sortie du chateau)
 };
-enum { SO_ENTREE_ARBRE, SO_ENTREE_PUITS };
-enum { SO_SORTIE_ARBRE, SO_SORTIE_PUITS, SO_SORTIE_MORT, SO_SORTIE_ECHAP };
+enum { SO_ENTREE_ARBRE, SO_ENTREE_PUITS, SO_ENTREE_CHATEAU };	// (SO_ENTREE_CHATEAU : CHATEAU.BIN, porte du chateau)
+enum { SO_SORTIE_ARBRE, SO_SORTIE_PUITS, SO_SORTIE_MORT, SO_SORTIE_ECHAP, SO_SORTIE_CHATEAU };
 
 bool souterrain(souter_param_t &p);			// false : donnees illisibles ou memoire insuffisante
 void souterrain_nouvelle_partie(short bonus);	// etat des souterrains d'une nouvelle partie (objets pris, levier...)

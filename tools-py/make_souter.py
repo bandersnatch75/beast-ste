@@ -229,6 +229,121 @@ def construire_suite(seuil=0, remplir=False):
     return blocs
 
 
+
+# --- Chateau (zones 5-7 : moteur des souterrains, comme l'original ; beast-falcon make_assets.py chateau) : carte $38680
+# (91 x 59), 256 tuiles $38688, fond $38678 (320x184 x 3 plans) ; couleurs du premier plan : jeux de 7 couleurs
+# (CHATEAU_PALETTES de beast-falcon, etat welcome). CHATEAU.BIN : memes blocs, dans le meme ordre que SOUTER (les
+# blocs de la zone 2 vides).
+# Places 8-15 (option B du proprietaire, 2026-10-15, tools-py/apercu_chateau.py) : 8 creature ; 9-11 gris neutres
+# partages par le fond (ses bruns 443 332 221) et le heros (545 434 323) ; 12-13 et 15 heros (767 a00 348) ; 14 la
+# couleur claire de l'arme (abd, et les reflets ddd du heros). Fond : 021 (1 800 pixels) et 232 -> 222, 610 -> a00,
+# 555 -> 444.
+CH_PLACES = [0x544, 0x444, 0x333, 0x222, 0x767, 0xA00, 0xABD, 0x348]
+CH_DYN = (8,)
+CH_FOND_COUL = [0x000, 0x443, 0x332, 0x221, 0x232, 0x021, 0x610, 0x555]   # index du fichier -> couleur ($5b214)
+CH_FOND_PLACES = [0, 9, 10, 11, 11, 11, 13, 9]                            # index du fichier -> place
+CH_PAL_ETAT = "welcome"
+
+
+def ch_place(c):
+    dispo = [(0, 0)] + [(8 + k, v) for k, v in enumerate(CH_PLACES) if 8 + k not in CH_DYN]
+    return min(dispo, key=lambda kv: int(((rgb(kv[1]) - rgb(c)) ** 2).sum()))[0]
+
+
+def tuiles_chateau():
+    carte = open(os.path.join(mp.JEU, "38680.bin"), "rb").read()[:RANGEES * COLS]
+    jeu = open(os.path.join(mp.JEU, "38688.bin"), "rb").read()
+    return carte, [tile_indices(jeu, t) for t in range(NTUILES)]
+
+
+def ch_fond():
+    """Fond du chateau en places (index du fichier -> CH_FOND_COUL -> place)."""
+    places = CH_FOND_PLACES
+    f = planar_to_indices(open(os.path.join(mp.JEU, "38678.bin"), "rb").read(), 320, FH, 3)
+    return np.array(places, np.uint8)[f]
+
+
+def ch_palettes():
+    """[bande 3][16] couleurs $0RGB : jeu CH_DEF ($5b206) sur les 3 bandes, places 8-15."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import make_assets as ma
+    mem = open(os.path.join(mp.ETAT, CH_PAL_ETAT + ".bin"), "rb").read()
+    return ([0] + palette_pp(mem, ma.CHATEAU_PALETTES[0]) + CH_PLACES) * 3
+
+
+def ch_apal():
+    """Jeux de couleurs du premier plan du chateau (CHATEAU_PALETTES de beast-falcon, rangs CH_* de chateau.i)."""
+    sys.path.insert(0, os.path.join(FALCON, "tools-py"))
+    import make_assets as ma
+    mem = open(os.path.join(mp.ETAT, CH_PAL_ETAT + ".bin"), "rb").read()
+    return b"".join(struct.pack(">7H", *[mp.ste(c) for c in palette_pp(mem, a)]) for a in ma.CHATEAU_PALETTES)
+
+
+def fond_bloc(f):
+    """[version 16][ligne 184][groupe 40] (le fond se repete tous les 320 px), PAD lignes de marge avant et apres."""
+    triple = np.concatenate([f, f, f], axis=1)
+    fond = bytearray(PAD * FOND_LIGNE)
+    for sh in range(16):
+        for y in range(FH):
+            for k in range(NG_SRC):
+                fond += struct.pack(">4H", *mp.plans(triple[y, 16 * k + sh:16 * k + sh + 16]))
+    return bytes(fond + bytes(PAD * FOND_LIGNE))
+
+
+def chateau_blocs(seuil=6):
+    carte, tuiles = tuiles_chateau()
+    tuiles = remplir_trous(tuiles, seuil)            # (trous remplis, comme SOUTERR6.BIN)
+    t1 = blocs_tuiles(carte, tuiles, 0, 0)
+    # images (memes rangs que SOUTER : heros, extensions, compteur, icones...) dans les places du chateau
+    global PLACES_FIXES, PLACES_DYN
+    garde = PLACES_FIXES, PLACES_DYN
+    PLACES_FIXES, PLACES_DYN = CH_PLACES, CH_DYN
+    try:
+        souter = dict(construire_suite(seuil, True))  # (creatures et ennemis : ceux de l'arbre pour l'instant)
+    finally:
+        PLACES_FIXES, PLACES_DYN = garde
+    vides = [(nom + "2", b"") for nom in ("CARTE", "TTYPES", "TDATA", "CODE", "CTAB", "LMASK", "CDEB")]
+    return t1 + [("FOND", fond_bloc(ch_fond())),
+                 ("PAL", struct.pack(">48H", *[mp.ste(c) for c in ch_palettes()])), ("IMG", souter["IMG"]),
+                 ("MORT", souter["MORT"]), ("CREA", souter["CREA"]), ("ENB", souter["ENB"]), ("APAL", ch_apal()),
+                 ("SAUT", souter["SAUT"])] + vides
+
+
+def ecrire_chateau(sortie):
+    blocs = chateau_blocs()
+    noms_souter = [b for b, _ in construire_suite(6, True)]
+    assert [b for b, _ in blocs] == noms_souter, "CHATEAU.BIN : blocs dans l'ordre de SOUTER"
+    off, offs = 4 * len(blocs), []
+    for _, d in blocs:
+        offs.append(off)
+        off += (len(d) + 3) & ~3
+    with open(os.path.join(sortie, "CHATEAU.BIN"), "wb") as f:
+        f.write(struct.pack(f">{len(blocs)}L", *offs))
+        for _, d in blocs:
+            f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
+    print(f"CHATEAU.BIN : {off} octets")
+
+
+def reference_chateau(camera, y0, png):
+    """Ecran attendu du chateau (comme reference) : couleurs CH_DEF, sans heros."""
+    from PIL import Image
+    carte, tuiles = tuiles_chateau()
+    tuiles = remplir_trous(tuiles, 6)
+    pal, f = ch_palettes(), ch_fond()
+    img = np.zeros((200, 320), np.int32)
+    for i in range(FH):
+        y = y0 + i
+        r, ly = divmod(y, 25)
+        for x in range(320):
+            X = camera + x
+            c = X // 32
+            v = tuiles[carte[c * RANGEES + r]][ly, X % 32] if 0 <= c < COLS else 0
+            img[BANDEAU + i, x] = pal[v] if v else pal[f[i, (x + camera // 2) % 320]]
+    rgb_ = np.stack([(img >> 8) & 15, (img >> 4) & 15, img & 15], -1).astype(np.uint8) * 17
+    Image.fromarray(rgb_).save(png)
+    print(png)
+
+
 PAD = 25                                 # lignes de marge du fond (avant et apres)
 FOND_LIGNE = NG_SRC * 8                  # 320 octets entre deux lignes d'une version du fond
 RUBAN_LIGNE = 168
@@ -793,6 +908,12 @@ if __name__ == "__main__":
         m = trous_figes(int(sys.argv[2], 0), int(sys.argv[3], 0), int(sys.argv[4]))
         print(f"{d.sum()} pixels differents, dont {(d & ~m).sum()} hors des trous figes ({m.sum()} pixels de trous)")
         sys.exit(1 if (d & ~m).any() else 0)
+    if len(sys.argv) > 1 and sys.argv[1] == "--chateau":     # --chateau SORTIE : CHATEAU.BIN
+        ecrire_chateau(sys.argv[2] if len(sys.argv) > 2 else "build/data")
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "--ref-chateau":  # --ref-chateau CAMERA Y0 png
+        reference_chateau(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4])
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
         reference(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], int(sys.argv[5]) if len(sys.argv) > 5 else 0,
                   int(sys.argv[6]) if len(sys.argv) > 6 and int(sys.argv[6]) >= 0 else None,

@@ -1111,14 +1111,15 @@ static void pp_depart()							// depart : celle du depart, ou (variantes de test
 // --- entrees (sub_2dccc : haut pousse debout ou en marche) ---------------------------------------------------------------
 // Devant le puits du depart (bases $68e-$6a3) ou la porte de l'arbre-maison ($147-$14e : son $389), au lieu de sauter,
 // le heros se tourne (image 3/4) pendant ENTREE_DOS ticks, puis de face, et le jeu change de niveau (loc_28b5a,
-// loc_3049a). (Porte du chateau $1bb9-$1bc6 : pas encore, on y saute ; "IT OPENS" et la porte ouverte : pas encore.)
+// loc_3049a) ; porte du chateau ($1bb9-$1bc6, zone 4 : son $389, loc_2e938).
 static const s16 ENTREE_DOS = 5;
-enum { NIVEAU_PUITS = 1, NIVEAU_ARBRE };
+enum { NIVEAU_PUITS = 1, NIVEAU_ARBRE, NIVEAU_CHATEAU };
 static s16 entree_niveau;							// (niveau de l'entree prise)
 static s16 entree_t;								// 0, ou ticks depuis l'entree prise (plus de commandes)
 static s16 niveau_demande;						// entree finie : niveau a charger (plaine.cpp)
 static const s16 PUITS_BASE0 = 0x68e, PUITS_BASE1 = 0x6a3, ARBRE_BASE0 = 0x147, ARBRE_BASE1 = 0x14e;
 static const s16 PUITS_SORTIE_BASE = 0x69e;		// retour a la plaine en sortant du puits (loc_1ebc6)
+static const s16 CHATEAU_BASE0 = 0x1bb9, CHATEAU_BASE1 = 0x1bc6, CH_SORTIE_BASE = 0x1bbe;	// (sortie : loc_28d60)
 
 static bool entree_test()
 {
@@ -1134,6 +1135,11 @@ static bool entree_test()
 	}
 	else if (base >= PUITS_BASE0 && base <= PUITS_BASE1)
 		entree_niveau = NIVEAU_PUITS;
+	else if (base >= CHATEAU_BASE0 && base <= CHATEAU_BASE1)
+	{
+		bruit(0x389);							// porte du chateau ($2df74)
+		entree_niveau = NIVEAU_CHATEAU;
+	}
 	else
 		return false;
 	entree_t = 1;
@@ -1182,13 +1188,15 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 
 #if ECRANS
 // retour a la plaine a la base `base`, regard dans le sens `dir` (loc_1ebc6 : sortie du puits) : comme un depart, sans
-// le message, energie gardee, musique de la plaine (morceau 2)
+// le message, energie et torche gardees, musique de la plaine (morceau 2, beast-falcon retour_plaine)
 static void retour_plaine(s16 base, s16 dir)
 {
-	s16 e = energie;
+	s16 e = energie, l = lumiere;
 	depart_plaine(2 * (s32)base, false);
 	energie = e;
+	lumiere = l;
 	direction = dir;
+	musique = 2;
 }
 #endif
 

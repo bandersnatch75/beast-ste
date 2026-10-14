@@ -460,6 +460,16 @@ remis a zero a chaque partie (`souterrain_nouvelle_partie`).
   la partie : mesures du tas en `$210` (`MEM_TAS`), lues par le debogueur de Hatari (`m $210-$21c`).
 - Pas encore : le message "IT OPENS" et l'image de la porte ouverte a l'entree de l'arbre.
 
+### Debordement du masque des objets (corrige le 2026-10-15)
+`masque_tampon` (masque decale d'une passe, src/objets.s : mots x lignes) faisait 3 x 52 mots, la taille du heros ;
+le gardien de la zone 3 (et toute passe de plus de 156 mots) debordait sur les tableaux suivants, puis, apres la
+reorganisation de la memoire du module, sur `liste_attente` : plantage au depart de `SOUTERR1` / `SOUTERK8`
+(adresse impaire dans `liste_vbl`), qui pouvait aussi toucher le jeu complet pres du gardien. Maintenant 21 x 184 mots,
+alloue au depart (pas dans la memoire permanente : marge de la plaine) ; `traces` borne aussi (TRACES). Traces de
+nouveau identiques (R1, K8). A noter : la paire `SOUTERO2` / `SOUTERA2` (meme partie avec les images recadrees ou
+non) differe deja avant (la partie diverge avec `SOUTNR6.BIN`) ; les vraies donnees (recadrees) restent identiques a
+beast-falcon (`SOUTERD1`, script 13 : 549 ticks).
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe
