@@ -24,3 +24,11 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre
 (relachee depuis l'arrivee) = bureau ; ecran de fin (crane) : bouton/Espace relache d'abord, Echap, ou fin de la
 musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup recu (test).
+
+## Non porte, ni sur Falcon ni sur STE (releve le 2026-10-15)
+- **Piege de sprites `sub_2c59a`** (bloc par tick, avant les gouttes `sub_2a0c8`) : table `$2c572` (base min, base
+  max, rangee ; puis couleurs et donnees) : arbre, rangee `$16`, bases `$660`-`$6d0` ; souterrain du puits, rangee
+  `$c`, bases `$1dc4`-`$1f24`. Il pose un sprite (x `$37b16` selon `$38308`+7, y `$3c`, `$37d30` / `$37d32` = 1),
+  derriere le premier plan (`$37b46` = `$23`), et joue le bruitage `$310`. A analyser (quel objet ?) et a porter.
+- **Bombe du dragon (zone 4 de la plaine)** : le proprietaire a remarque l'absence de son a l'explosion. Aucun
+  bruitage dans le systeme B de l'original (`sub_29544`, ni dans les VBL) : a verifier dans l'original (FS-UAE).
