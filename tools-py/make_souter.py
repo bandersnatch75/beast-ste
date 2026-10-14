@@ -307,7 +307,7 @@ def saut_table():
 
 def images_bloc():
     """IMG : repertoire (par image : mots largeur en groupes w, hauteur h, longs offsets des plans et du masque depuis
-    le debut du bloc), puis les donnees (format de src/objets.s : lignes de w + 2 groupes, les groupes 0 et w + 1
+    le debut du bloc, mots dx, dy : coin du recadrage dans l'image d'origine), puis les donnees (format de src/objets.s : lignes de w + 2 groupes, les groupes 0 et w + 1
     vides ; masque : lignes de w + 2 mots, 1 = pixel de l'image). -> (bloc, constantes)."""
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import heros as h
@@ -463,10 +463,16 @@ def images_bloc():
                      for v in set(ind[ind > 0].tolist())}
             imgs.append(np.vectorize(lambda v: tab_c[v] if v else 0)(ind).astype(np.uint8))
     cst["SO_DYN"] = "{ " + ", ".join("{ 0x%03x, 0x%03x }" % (mp.ste(a), mp.ste(b)) for a, b in dyn_t) + " }"
-    # repertoire et donnees
+    # repertoire et donnees ; chaque image est recadree sur ses pixels (lignes et colonnes transparentes des bords
+    # enlevees : moins de groupes a dessiner, sauver et remettre) : dx, dy = position du recadrage dans l'image
     rep, data = bytearray(), bytearray()
-    base = 12 * len(imgs)
+    base = 16 * len(imgs)
     for f in imgs:
+        ys, xs = np.nonzero(f)
+        dx = dy = 0
+        if len(ys) and os.environ.get("SOUTER_RECADRE", "1") != "0":	# (SOUTER_RECADRE=0 : sans, pour comparer)
+            dy, dx = int(ys.min()), int(xs.min())
+            f = f[dy:int(ys.max()) + 1, dx:int(xs.max()) + 1]
         hh, ww = f.shape
         w = (ww + 15) // 16
         large = np.zeros((hh, 16 * (w + 2)), np.uint8)
@@ -479,7 +485,7 @@ def images_bloc():
         for y in range(hh):
             for g in range(w + 2):
                 data += struct.pack(">H", mp.plans((large[y, 16 * g:16 * g + 16] != 0) * 1)[0])
-        rep += struct.pack(">HHLL", w, hh, o_p, o_m)
+        rep += struct.pack(">HHLLhh", w, hh, o_p, o_m, dx, dy)
     cst["SO_IMG_NB"] = len(imgs)
     cst["_CREA"] = crea
     return bytes(rep + data), cst

@@ -181,6 +181,13 @@ extern "C"
 }
 static void zone_tuiles(s16 k);
 static void carte_ecrire(s16 i, u8 t);
+#ifdef PROFIL									// (profil de la logique : postes de arbre_tick)
+extern "C" u32 prof_temps();
+static u32 prof_l[8];
+#define PROF_L(k, x) { u32 t0_ = prof_temps(); x; prof_l[k] += prof_temps() - t0_; }
+#else
+#define PROF_L(k, x) x
+#endif
 #include "arbre.inl"
 
 static shifter_ste shift;
@@ -224,7 +231,8 @@ extern "C"
 	u32 prof_temps();
 }
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
-static u32 prof[9];
+static u32 prof[14];
+static s32 prof_images;							// (PROFIL : images comptees)
 #ifdef TRACE
 static s16 trace[TRACE][13];
 #endif
@@ -449,12 +457,31 @@ static inline u32 ll(const u8 *p) { return *(const u32 *)p; }
 // coul >= 0 : silhouette de cette couleur (flash). Une passe par suite de lignes de meme mode (A : ruban, coupee a la
 // fin de l'anneau ; B : fond du tampon) ; ce qu'elle recouvre dans le ruban est sauve (heros_effacer le remet).
 static u8 *d_sauve;
+static const int IMG_ENTREE = 16;				// repertoire IMG : w, h, plans, masque, dx, dy (images recadrees)
+
+// lignes [l0, l0 + h) de l'image d'origine (h < 0 : jusqu'a la fin), son pixel 0 en x et sa ligne l0 en y -> les memes
+// pour l'image recadree (coin dx, dy dans l'origine) ; faux s'il ne reste aucune ligne
+static bool recadrer(const u8 *e, s16 &x, s16 &y, s16 &l0, s16 &h)
+{
+	s16 dy = lw(e + 14), hh = lw(e + 2);
+	s16 la = l0 > dy ? l0 : dy, lz = h < 0 ? dy + hh : l0 + h;
+	if (lz > dy + hh)
+		lz = dy + hh;
+	if (la >= lz)
+		return false;
+	y += la - l0;
+	x += lw(e + 12);
+	l0 = la - dy;
+	h = lz - la;
+	return true;
+}
+
 static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 coul = -1)
 {
-	const u8 *e = img_dat + 12 * img;
+	const u8 *e = img_dat + IMG_ENTREE * img;
+	if (!recadrer(e, x, y, l0, h))
+		return;
 	s16 w = lw(e);
-	if (h < 0)
-		h = lw(e + 2) - l0;
 	const u8 *plans = img_dat + ll(e + 4), *masque = img_dat + ll(e + 8);
 	s16 spas = 8 * (w + 2), mpas = 2 * (w + 2);
 	s16 qq = fen_q;
@@ -602,9 +629,9 @@ static void image_derriere(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, bool h
 	dessiner_image(b, cam, y0, img, x, y, l0, h, coul);
 	if (!haut && !bas)
 		return;
-	const u8 *e = img_dat + 12 * img;
-	if (h < 0)
-		h = lw(e + 2) - l0;
+	const u8 *e = img_dat + IMG_ENTREE * img;
+	if (!recadrer(e, x, y, l0, h))
+		return;
 	s16 wpx = 16 * lw(e), ya = haut ? y : 150, yz = bas ? y + h : 150;
 	if (ya < y)
 		ya = y;
@@ -726,7 +753,9 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 // a change depuis la derniere image de ce tampon
 static void image_fixe(u8 *tampon, s16 img, s16 x, s16 y)
 {
-	const u8 *e = img_dat + 12 * img;
+	const u8 *e = img_dat + IMG_ENTREE * img;
+	x += lw(e + 12);
+	y += lw(e + 14);
 	s16 w = lw(e), s = x & 15;
 	passe_t p;
 	p.dst = tampon + (u16)(BANDEAU_LIGNE * y) + 8 * (x >> 4);
@@ -796,7 +825,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	fen_w0 = w0;
 	fen_y0 = y0;
 	fen_q = fcol;
-	PROF(8, heros_effacer(b));
+	PROF(13, heros_effacer(b));
 	PROF(0, pleins(b, w0, y0));
 #if LOGIQUE
 	tuiles_animees_dessiner(b, w0, y0);
@@ -949,7 +978,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	for (s16 k = 0; k < COMPO_FOIS; k++)
 		PROF(1, souter_composer(&cfg));
 	PROF(8, heros_dessiner(b, cam, y0));
-	bandeau_dessiner(b);
+	PROF(10, bandeau_dessiner(b));
 	image_compte++;
 	// lignes 0 et 1 de l'anneau recopiees apres sa fin (changement d'adresse retarde ; apres le heros)
 	u32 *s = (u32 *)(ruban[b] + 8 * w0), *d = (u32 *)(ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w0);
@@ -1208,7 +1237,9 @@ static u8 __attribute__((unused)) commandes()
 static void montrer(s16 b)
 {
 #if !BENCH
+	u32 ta = prof_temps();
 	while (liste_attente) { }
+	prof[11] += prof_temps() - ta;
 #endif
 	liste_attente = (u8 *)listes[b];
 }
@@ -1342,6 +1373,9 @@ int AGT_EntryPoint()
 		liste_rythme = 1;
 		prof_demarrer();
 #endif
+#ifdef PROFIL									// (profil pendant une partie : -DPROFIL avec AUTOTEST=7 et TRACE)
+		prof_demarrer();
+#endif
 #if TOUR
 		for (s16 k = 0; k < TOUR_N; k++)
 		{
@@ -1379,7 +1413,11 @@ int AGT_EntryPoint()
 			}
 			s16 ticks = 2;
 #else
-			while ((s16)(vbl_prec - g_vbl) < 2) { }
+			{
+				u32 ta = prof_temps();
+				while ((s16)(vbl_prec - g_vbl) < 2) { }
+				prof[11] += prof_temps() - ta;
+			}
 			s16 ticks = (s16)(vbl_prec - g_vbl);
 			vbl_prec = g_vbl;
 			if (ticks > 4)
@@ -1393,7 +1431,7 @@ int AGT_EntryPoint()
 			for (s16 t = 0; t < ticks; t++)
 			{
 #if LOGIQUE
-				arbre_tick(commandes());
+				PROF(9, arbre_tick(commandes()));
 #ifdef TRACE
 				if (a_ticks <= TRACE)			// (essai : positions de chaque tick, comparees a beast-falcon)
 				{
@@ -1497,9 +1535,10 @@ int AGT_EntryPoint()
 				heros_tick(cam - cam_av, y0 - y0_av);
 			}
 			b = tampon_libre(b);
-			composer(b, cam, y0, fond_col(cam));
+			PROF(12, composer(b, cam, y0, fond_col(cam)));
 			montrer(b);
 			image++;
+			prof_images++;
 		}
 		*(volatile u32 *)0xa0 = 0;
 #if SON
@@ -1526,6 +1565,28 @@ int AGT_EntryPoint()
 		printf("BENCH tick %d a_x %d rang %d sous %d img %d dir %d m_actif %d m_x %d m_y %d energie %d eb_actif %d eb_x %d"
 			" eb_y %d eb_pas %d\r\n", t, tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], tr[8], tr[9], tr[10], tr[11],
 			tr[12]);
+	}
+#endif
+#ifdef PROFIL
+	{
+		static const char *nom[14] = { "pleins", "composition", "liste", "", "decoupe", " tuiles", " lignes B",
+			" segments", "objets", "logique", "bandeau", "attente", "image (tout)", "effacement" };
+		u32 tout = 0;
+		for (s16 k = 0; k < 14; k++)
+			if (k == 9 || k == 11 || k == 12)
+				tout += prof[k];
+		printf("BENCH profil : %ld images ; par image, en centiemes de VBL (le son, dans les interruptions, est compte dans"
+			" chaque poste)\r\n", (long)prof_images);
+		for (s16 k = 0; k < 14; k++)
+			if (*nom[k])
+			{
+				long c = (long)((u32)(prof[k] / prof_images) * 651 * 100 / 160256);
+				printf("BENCH   %-12s %ld\r\n", nom[k], c);
+			}
+		printf("BENCH   %-12s %ld\r\n", "total", (long)((u32)(tout / prof_images) * 651 * 100 / 160256));
+		static const char *nl[8] = { "", "points", "chenilles", "guerriers", "systeme B", "creatures", "", "" };
+		for (s16 k = 1; k < 6; k++)
+			printf("BENCH    logique %-10s %ld\r\n", nl[k], (long)((u32)(prof_l[k] / prof_images) * 651 * 100 / 160256));
 	}
 #endif
 #if BENCH

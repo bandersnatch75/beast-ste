@@ -414,6 +414,21 @@ redessine qu'au changement d'energie ou des cles (avant : a chaque image du coeu
 (images a 2 / 3 / 4 VBL, avec le son) : script 1 de l'arbre 275 / 93 -> 344 / 51 ; couloir des guerriers 198 / 226 ->
 347 / 131 ; gouttes 228 / 86 / 93 -> 246 / 125 / 56.
 
+### Profil en jeu et optimisations (2026-10-14)
+`-DPROFIL` (avec `AUTOTEST=7` et `TRACE`) : temps par poste pendant une partie scriptee, logique et son compris
+(centiemes de VBL par image ; budget a 25 img/s : 200) ; `SOUTERP1`-`P8` : script 1 de l'arbre, couloir des guerriers,
+gouttes, monstre, avec et sans le son. Avant : objets (dessin + effacement) 77-130, logique 25-40, composition 35-55,
+le son ~+15 % partout.
+- **Essai abandonne** : ne plus sauver le decor sous les objets (ne remettre que les groupes pleins du rectangle,
+  `pleins_rect` ; la composition refait les autres) : aucun gain, la sauvegarde ne coute presque rien et la remise par
+  `pleins_rect` un peu plus que la copie.
+- **Images recadrees** (`make_souter.py` : lignes et colonnes transparentes des bords enlevees, coin dx, dy dans le
+  repertoire, entrees de 16 octets ; `recadrer`) : guerriers (boites de 64 px pour 32), creatures, eclats... ; rendu
+  identique (images figees de 6 parties : `SOUTERO1`-`O6` contre `SOUTERA1`-`A6`, donnees sans recadrage
+  `SOUTNR6.BIN` = `SOUTER_RECADRE=0`) ; donnees : 86 Ko de moins. Gain (images a 2 / 3 / 4 VBL) : guerriers avec le son
+  294 / 162 -> 463 / 55, sans 527 / 12 -> 545 / 0 ; gouttes avec le son 237 / 108 / 70 -> 292 / 150 / 14, sans 314 / 154
+  -> 488 / 38 ; monstre : peu de gain (une image de 160x150 pleine).
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe

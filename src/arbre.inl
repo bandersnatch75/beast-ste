@@ -2843,12 +2843,12 @@ static void arbre_tick(u8 j)
 			saut_avant = 0;
 	}
 fin:
-	arbre_points();
+	PROF_L(1, arbre_points());
 	arbre_monstre();
-	arbre_chenilles();
-	guerriers_logique(ens_a, ens_b, guerrier_table, 3, false);
-	guerriers_logique(ensg_a, ensg_b, guerg_table, 4, true);
-	ennemis_logique();							// systeme B (sub_29544)
+	PROF_L(2, arbre_chenilles());
+	PROF_L(3, guerriers_logique(ens_a, ens_b, guerrier_table, 3, false));
+	PROF_L(3, guerriers_logique(ensg_a, ensg_b, guerg_table, 4, true));
+	PROF_L(4, ennemis_logique());				// systeme B (sub_29544)
 	arbre_eclair();
 	tuiles_anim();
 	arbre_gardien();
@@ -2857,7 +2857,7 @@ fin:
 	arbre_boule();
 	arbre_proj();
 	arbre_gouttes();
-	creatures_logique();
+	PROF_L(5, creatures_logique());
 	evt_63a();
 	{											// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)
 		s16 yc = 25 * s_rang + s_sous;
