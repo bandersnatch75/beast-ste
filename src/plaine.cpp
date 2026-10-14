@@ -1309,13 +1309,22 @@ static u8 *d_sauve, *d_sauve_fin;
 
 // image img (rang dans OBJETS.BIN) : son pixel 0 de la ligne l0 a l'ecran en (x, y) ; h lignes (-1 : toutes), coupees
 // a la ligne bas ; flash : silhouette de la couleur claire de chaque zone
-// (e : entree de 24 octets de l'image, decalages depuis base ; objet() : image de OBJETS.BIN)
+// (e : entree de OB_ENTREE octets de l'image, decalages depuis base ; objet() : image de OBJETS.BIN ; image recadree
+// sur ses pixels : coin (dx, dy) de la boite d'origine, les lignes l0 a l0 + h sont celles de la boite d'origine)
 static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H,
 	bool flash = false)
 {
-	s16 w = lw(e);
-	if (h < 0)
-		h = lw(e + 2) - l0;
+	s16 w = lw(e), dx = sw(e + 24), dy = sw(e + 26), hr = lw(e + 2);
+	{
+		s16 a = l0 > dy ? l0 : dy;				// premiere ligne dessinee (de la boite d'origine)
+		s16 f = h < 0 || l0 + h > dy + hr ? dy + hr : l0 + h;
+		if (f <= a)
+			return;
+		x += dx;
+		y += a - l0;
+		h = f - a;
+		l0 = a - dy;
+	}
 	s16 y0 = y < bandeau_h ? bandeau_h : y, y1 = y + h;	// (cache par le bandeau)
 	if (bas > AP_H)
 		bas = AP_H;
@@ -1424,12 +1433,14 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 // image fixe img au pixel x de la ligne y d'un tampon lineaire (bandeau : lignes de 160 octets), une variante
 static inline void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H, bool flash = false)
 {
-	objet_e(ob_img + 24 * img, ob_data, x, y, l0, h, bas, flash);
+	objet_e(ob_img + OB_ENTREE * img, ob_data, x, y, l0, h, bas, flash);
 }
 
 static void objet_fixe(u8 *tampon, s16 pas, s16 img, s16 x, s16 y)
 {
-	const u8 *e = ob_img + 24 * img;
+	const u8 *e = ob_img + OB_ENTREE * img;
+	x += sw(e + 24);							// (image recadree : coin de sa boite d'origine)
+	y += sw(e + 26);
 	s16 w = lw(e), h = lw(e + 2), s = x & 15;
 	passe_t p;
 	p.dst = tampon + mulu16(y, pas) + 8 * (x >> 4);
@@ -1531,6 +1542,10 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		objet(OB_FOSSE + fosse_img, 2 * 0x88 - 128, 0xd9 - M_VSTART);
 #endif
 	PROF(11);
+	// porte ouverte de l'arbre-maison (sub_2dd8e : collee dans le premier plan a l'entree, jusqu'au changement de
+	// niveau), sous le heros
+	if (porte_x)
+		objet(OB_PORTE, porte_x, PORTE_Y);
 	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
@@ -1544,7 +1559,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	}
 	PROF(12);
 	if (welcome)
-		objet(OB_WELCOME, WELCOME_X, WELCOME_Y);
+		objet(welcome_img ? OB_OUVRE : OB_WELCOME, WELCOME_X, WELCOME_Y);
 	// energie : coeur, puis (energie - 8) sur deux chiffres (pas dans les variantes comparees au rendu de reference)
 	if (!ENNEMIS)
 		return;

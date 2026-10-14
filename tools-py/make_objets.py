@@ -53,6 +53,8 @@ AP_H = 175
 # ne coupent pas : places instables dans leur zone)
 ZONES = [(0, 76), (76, 97), (97, 170), (170, 175)]
 ZONES_DIR = 4  # decalages de plans par image dans IMG
+IMG_ENTREE = 28  # octets par image dans IMG : w, h, masque, 4 variantes, dx, dy (coin du recadrage)
+RECADRE = os.environ.get("OBJETS_RECADRE", "1") != "0"
 PLACES_ARBRES = range(9, 16)  # couleurs du premier plan : changent selon la position (palettes de l'original)
 
 
@@ -90,6 +92,13 @@ class Images:
         l'image. -> rang. Lignes de w + 2 groupes : un groupe vide avant (le Blitter lit le mot
         precedent : FXSR) et apres (decalee, l'image deborde d'un groupe). Variantes identiques
         partagees."""
+        # recadrage sur les pixels de l'image (OBJETS_RECADRE=0 : boites entieres) : coin (dx, dy) dans le repertoire
+        dx = dy = 0
+        if RECADRE and alpha.any():
+            ys, xs = np.nonzero(alpha)
+            dy, dx = int(ys.min()), int(xs.min())
+            alpha = alpha[dy:ys.max() + 1, dx:xs.max() + 1]
+            variantes = [ind[dy:dy + alpha.shape[0], dx:dx + alpha.shape[1]] for ind in variantes]
         hh, ww = alpha.shape
         w = (ww + 15) // 16
         o_var, faits = [], {}
@@ -106,7 +115,7 @@ class Images:
         op = np.zeros((hh, 16 * (w + 2)), np.uint8)
         op[:, 16:16 + ww] = alpha
         self.data += plans4(op.reshape(hh, w + 2, 16))[..., 0].tobytes()
-        self.dir.append(struct.pack(">HHL4L", w, hh, o_m, *o_var))
+        self.dir.append(struct.pack(">HHL4Lhh", w, hh, o_m, *o_var, dx, dy))
         return len(self.dir) - 1
 
     def ajouter_couleurs(self, mots, alpha, places=None, zones=None):
@@ -286,6 +295,16 @@ def welcome(imgs, cst):
     places = {0: 0, mp.PLACES['welcome']: mp.WELCOME_ROUGE}
     cst["OB_WELCOME"] = imgs.ajouter_couleurs(mots, alpha, places)
     cst["WELCOME_X"], cst["WELCOME_Y"] = ma.WELCOME_X if hasattr(ma, "WELCOME_X") else x0 + 16, y0
+    # "IT OPENS" (porte de l'arbre-maison, etat maison1) : meme place, memes couleurs
+    mots, alpha = ma.sprite_crop(*ma.OUVRE)
+    cst["OB_OUVRE"] = imgs.ajouter_couleurs(mots, alpha, places)
+    # porte ouverte de l'arbre-maison (sub_2dd8e : $3aea0, 32x46, 3 plans du premier plan) : couleurs f du premier
+    # plan -> places 8 + f (qui suivent sa palette du moment)
+    import planar
+    m1 = open(os.path.join(ETAT, "maison1.bin"), "rb").read()
+    porte = planar.planar_to_indices(m1[ma.PORTE_ADR:ma.PORTE_ADR + 3 * ma.PORTE_H * ma.PORTE_L // 8],
+                                     ma.PORTE_L, ma.PORTE_H, 3)
+    cst["OB_PORTE"] = imgs.ajouter_indices([np.where(porte > 0, porte + 8, 0).astype(np.uint8)], porte > 0)
 
 
 # --- ennemis (systemes A et B) ----------------------------------------------------------------
@@ -579,6 +598,7 @@ def ecrire(sortie):
         for k, (b, d) in enumerate(blocs):
             f.write(f"#define OB_BLOC_{b} {k}  // {len(d)} octets\n")
         f.write(f"#define OB_NB {len(imgs.dir)}  // images\n")
+        f.write(f"#define OB_ENTREE {IMG_ENTREE}  // octets par image (IMG : w, h, masque, 4 variantes, dx, dy)\n")
         f.write(f"#define OB_ZONES {len(imgs.zones)}  // zones de palette (variantes des images en couleurs)\n")
         f.write("#define OB_ZONES_Y0 { " + ", ".join(str(y0) for y0, _, _ in imgs.zones) + " }\n")
         f.write("#define FLASH_Z { " + ", ".join(str(cst.pop(f"FLASH_Z{z}")) for z in range(len(imgs.zones)))

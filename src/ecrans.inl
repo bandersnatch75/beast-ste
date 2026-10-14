@@ -856,10 +856,12 @@ static const s16 diff_bonus[3] = { 0, 10, 30 };
 // h = $e0 (l'original : $d8 et $dc, x = 304 et 312, caches par la fenetre de 288 px de l'Amiga ; le STE montre 320 px)
 static const s16 ARBRE_H0 = 0xe0, ARBRE_P0 = 400, ARBRE_HP = 0xe0, ARBRE_P = 125;
 static s16 arbre_h, arbre_p;
-static u8 arbre_e[24], menu_e[2][24];			// entrees d'objet (format de make_objets.py) ; menu : texte, version
+static u8 arbre_e[OB_ENTREE], menu_e[2][OB_ENTREE];			// entrees d'objet (format de make_objets.py) ; menu : texte, version
 static const u8 *arbre_base;
 static s16 arbre_y;
 static const u16 *arbre_coul;					// 3 couleurs (places 9-11 sous le bandeau)
+static const s16 MENU_PLACE = 12;				// texte du menu sous le bandeau : place libre (pas de premier plan), gris
+static const u16 MENU_GRIS = 0xccc;				//  999 comme beast-falcon (mot STE : bit de poids faible en bit 3)
 // lune (beast-falcon dessiner_ciel) : fixe, dans le bandeau, derriere les nuages (sur le bleu du ciel seulement) et le
 // logo ; couleurs : les places 1-8 les plus proches sur chaque ligne ; dessinee une fois. (Dirigeables : pas pour
 // l'instant : les redessiner dans le bandeau a chaque pas coutait trop, docs/ecrans-ste.md.)
@@ -886,6 +888,7 @@ static void entree_objet(u8 *e8, s16 w, s16 h, u32 o_masque, u32 o_plans)
 	*(u32 *)&e[2] = o_masque;
 	for (s16 z = 0; z < 4; z++)					// (memes couleurs dans toutes les zones)
 		*(u32 *)&e[4 + 2 * z] = o_plans;
+	e[12] = e[13] = 0;							// (pas de recadrage : dx, dy)
 }
 
 static bool charger_titre()
@@ -1012,43 +1015,6 @@ static inline void ciel_poser(const ciel_obj_t &co, s16 x, s16 y, s16 g, u16 *p)
 		p[pp] = (u16)((p[pp] & ~m) | (o[1 + pp] & m));
 }
 
-// places des couleurs d'un texte (lignes y0-y1) : parmi les places 1-8 qui ne changent pas sur ces lignes (degrade des
-// montagnes), la plus claire, et celle qui est la plus proche des 2/3 de sa luminosite
-static void places_texte(s16 y0, s16 y1, u8 *clair, u8 *moyen)
-{
-	s16 lum[9];
-	for (s16 k = 1; k <= 8; k++)
-	{
-		const u16 c = pal_origine[16 * y0 + k];
-		lum[k] = -1;
-		bool stable = true;
-		for (s16 y = y0; y < y1; y++)
-			stable &= pal_origine[16 * y + k] == c;
-		if (stable)
-			lum[k] = (s16)(niv((u16)((c >> 8) & 15)) + niv((u16)((c >> 4) & 15)) + niv((u16)(c & 15)));
-	}
-	s16 cl = 1;
-	for (s16 k = 1; k <= 8; k++)
-		if (lum[k] > lum[cl])
-			cl = k;
-	s16 mo = cl, em = 100;
-	for (s16 k = 1; k <= 8; k++)
-	{
-		if (lum[k] < 0)
-			continue;
-		s16 e = (s16)(lum[k] - 2 * lum[cl] / 3);
-		if (e < 0)
-			e = (s16)-e;
-		if (e < em)
-		{
-			em = e;
-			mo = k;
-		}
-	}
-	*clair = (u8)cl;
-	*moyen = (u8)mo;
-}
-
 // menu (texte bord de noir, police 5 x 7) -> deux objets a la largeur des textes (lignes de w + 2 groupes, le premier
 // vide), places comme sur beast-falcon : le selecteur au centre (ligne menu_y, sur les montagnes), la version a droite
 // 10 lignes plus bas (beast-falcon : en bas a droite, sur l'herbe, ou les objets ne vont pas ici)
@@ -1059,9 +1025,7 @@ static void titre_menu()
 	ec_copie(q, " >");
 	const char *textes[2] = { tx, VERSION_STE };
 	s16 xs[2] = { (s16)((320 - 6 * ec_longueur(tx)) / 2), (s16)(316 - 6 * ec_longueur(VERSION_STE)) };
-	u8 coul[2], inutile;
-	places_texte((s16)(menu_y - 1), (s16)(menu_y + 8), &coul[0], &inutile);
-	places_texte((s16)(menu_y + 9), (s16)(menu_y + 18), &inutile, &coul[1]);
+	const u8 coul[2] = { MENU_PLACE, MENU_PLACE };
 	for (s16 i = 0; i < 2; i++)
 	{
 		static u8 pix[MENU_H][16 * MENU_W];
@@ -1195,7 +1159,8 @@ static void titre_dessiner()
 }
 
 // palette des lignes 0-174 : celle d'origine ; dans le bandeau, places 8-15 de TITREL.BIN (bleus du dirigeable,
-// couleurs du logo : fixes, pas d'entree de liste en plus) ; dessous, places 9-11 : le grand arbre
+// couleurs du logo : fixes, pas d'entree de liste en plus) ; dessous, places 9-11 : le grand arbre, place 12 : le texte
+// du menu
 static void titre_palette()
 {
 	u16 *pw = (u16 *)pal;
@@ -1206,8 +1171,11 @@ static void titre_palette()
 		for (s16 k = place8_libre(y) ? 0 : 1; k < 8; k++)	//  si elle est libre)
 			pw[16 * y + 8 + k] = lp[8 * y + k];
 	for (s16 y = TITRE_BANDE; y < AP_H; y++)
+	{
 		for (s16 k = 0; k < 7; k++)
 			pw[16 * y + 9 + k] = arbre_coul[k < 3 ? k : 0];
+		pw[16 * y + MENU_PLACE] = MENU_GRIS;	// (meme couleur sur toutes les lignes : pas d'entree de liste en plus)
+	}
 	for (s16 k = 0; k < 16; k++)
 		pal0_titre[k] = pw[k];
 	preparer_palette();

@@ -76,6 +76,21 @@ un transfert non HOG (pas utilise).
   le bleu-gris du ciel (678). Places reperees par leur couleur (`make_plaine.py`, `PLACES`).
 - Ecart : lezard bleu = bleu du pagne du heros (348) ; creatures hautes dans le ciel en gris.
 
+## Images recadrees (2026-10-15)
+`make_objets.py` (`Images.ajouter_indices`) recadre chaque image sur ses pixels : entree de 28 octets dans IMG
+(`OB_ENTREE` : w, h, masque, 4 variantes, puis dx, dy = coin de la boite d'origine) ; `objet_e` / `objet_fixe` decalent
+le dessin et convertissent les lignes l0 a l0 + h (dessin partiel du heros) ; `OBJETS_RECADRE=0` : boites entieres.
+L'en-tete des ennemis (ENB) garde les tailles d'origine (logique). Rendu identique au pixel pres (8 images figees avec
+ennemis : combat, actions du heros, boules, statue, cairns, zone 4 ; ecran de titre). OBJETS.BIN 954 -> 775 Ko ; en
+memoire 55 Ko de moins : marge du jeu complet quand la plaine est chargee 9 -> 64 Ko (souterrains : 97 Ko).
+
+## Porte de l'arbre-maison (2026-10-15)
+Comme beast-falcon : en entrant (haut devant la porte, bases $147-$14e), son $389, "IT OPENS" (etat maison1, meme place
+et memes couleurs que WELCOME : `OB_OUVRE`, `welcome_img`) et la porte ouverte (`OB_PORTE` : $3aea0 de maison1, 32x46,
+couleurs du premier plan dans les places 9-15 ; ligne 129, x 128 + decalage fin du premier plan ; jusqu'au changement
+de niveau), sous le heros. L'original montre aussi des fleches rouges "IN" au-dessus et au-dessous de la porte
+(etat maison1) ; beast-falcon ne les a pas non plus : a etudier.
+
 ## Memoire
 OBJETS.BIN : 702 Ko (187 images ; masque non decale). PLAINE.BIN sans le heros pre-decale :
 -349 Ko. Memoire libre apres chargement (PLAINEME, avec PLAINE.BIN, le plus gros) : **56 Ko** (reserve de sauvegarde

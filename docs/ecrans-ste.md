@@ -27,8 +27,9 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
    (beast-falcon `SPRITES_CIEL`, fixe : dessinee une fois, derriere les nuages : seulement sur le bleu du ciel ;
    couleurs : places 1-8 les plus proches), le **gros dirigeable**, fixe a gauche (meme principe) et le logo BEAST. Menu **place comme sur beast-falcon** : le selecteur au
    centre ligne 150, sur les montagnes, la version a droite 10 lignes plus bas (beast-falcon : en bas a droite, sur
-   l'herbe, ou nos objets ne vont pas) : deux objets dessines a chaque image, dans les places de la palette des
-   montagnes qui ne changent pas sur leurs lignes (la plus claire, un gris moyen) : **difficulte** (Normal / Easy / Story = energie + 0 / 10 / 30, comme beast-falcon ; gauche/droite
+   l'herbe, ou nos objets ne vont pas) : deux objets dessines a chaque image, en gris 999 comme beast-falcon (place
+   12, libre sous le bandeau : pas de premier plan ; meme couleur sur toutes les lignes, pas d'entree de liste ;
+   avant le 2026-10-15 : la plus claire des places des montagnes, aa9988, plus ocre ; places 13-15 encore libres) : **difficulte** (Normal / Easy / Story = energie + 0 / 10 / 30, comme beast-falcon ; gauche/droite
    ou 1-3) ; pas de mode graphique. Bouton/Espace : fondu de la musique puis la partie ; Echap (relachee depuis
    l'arrivee) : bureau.
 5. **Ecran de chargement** (beast-falcon `src/chargement.i`, voir plus bas) : le marais et le texte qui defile ;

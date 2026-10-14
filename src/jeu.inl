@@ -51,7 +51,7 @@ static s16 poing, poing_bas, poing_pas, poing_tests, accroupi, acc_pas;
 static s16 energie = 20, invuln, flash, mort, heros_ligne0, heros_haut = HEROS_HAUT;
 static s16 fosse, fosse_img, fosse_cpt, fosse_pas;
 static const s8 *fosse_table;
-static s16 cri_mort, welcome, eclair, coeur_cpt = 1, coeur_img;
+static s16 cri_mort, welcome, welcome_img, porte_x, eclair, coeur_cpt = 1, coeur_img;
 static s16 coup_k, coup_zone;
 static s16 fin_partie;
 static s16 zone;								// 0 ou 4 (fin de la plaine, chateau : zones_logique)
@@ -60,6 +60,7 @@ static u16 alea = 1;
 
 static const s16 ENERGIE_MAX = 20, ENERGIE_MORT = 8, ANIM_TICKS = 5, MORT_TICKS = 5, INVULN_TICKS = 80;
 static s16 energie_bonus;						// difficulte (ecran de titre) : 0 Normal, 10 Easy, 30 Story (beast-falcon)
+static const s16 PORTE_Y = 129;					// (porte ouverte de l'arbre-maison : ligne)
 static const s16 FLASH_TICKS = 5, WELCOME_TICKS = 250, ECLAIR_TICKS = 2;
 
 enum { POING_SORTIE = 1, POING_TENDU = 2, POING_RETOUR = 3, POING_NB_TESTS = 3, POING_RETOUR_TICKS = 3 };
@@ -1124,8 +1125,12 @@ static bool entree_test()
 	s16 base = base_monde();
 	if (zone == 0 && base >= ARBRE_BASE0 && base <= ARBRE_BASE1)
 	{
-		bruit(0x389);							// arbre-maison (sub_2dccc) : porte ouverte
+		bruit(0x389);							// arbre-maison (sub_2dccc) : porte ouverte, "IT OPENS"
 		entree_niveau = NIVEAU_ARBRE;
+		welcome = WELCOME_TICKS;				// ($37b3e = $fa, $37b42 = $ca9a : meme place que WELCOME)
+		welcome_img = 1;
+		porte_x = (s16)(((8 - 2 * (base - 0x14a)) & 15) + 128);	// (x 128 + decalage fin du premier plan :
+																//  8 a la base $14a, - 2 par pas ; etat maison1)
 	}
 	else if (base >= PUITS_BASE0 && base <= PUITS_BASE1)
 		entree_niveau = NIVEAU_PUITS;
@@ -1160,6 +1165,7 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	en_explosion = eclair = fosse = eb0_etape = 0;
 	pic_actif = piege_actif = m_actif = 0;
 	welcome = vrai_depart ? WELCOME_TICKS : 0;
+	welcome_img = porte_x = 0;
 	invuln = flash = mort = heros_ligne0 = 0;
 	heros_haut = HEROS_HAUT;
 	memset(enb, 0, sizeof(enb));
