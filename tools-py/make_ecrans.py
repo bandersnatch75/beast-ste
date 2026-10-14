@@ -107,7 +107,8 @@ def crane():
 CHARG_FUSIONS = {"marais": {0xF00: 0xA00, 0x700: 0x500, 0x321: 0x311, 0xB88: 0xA77}}
 CHARG_TEXTE_COUL = 0x754       # COLOR01 de la bande haute resolution ($28490)
 CHARG_ECRANS = {"MARAIS": "marais",   # fichier CH<nom>.BIN -> texte (fa.CHARG_TEXTES)
-                "PUITE": "puits_entree", "PUITC": "puits_cle"}
+                "PUITE": "puits_entree", "PUITC": "puits_cle", "PUITS": "puits_sortie",
+                "ARBRE": "arbre_entree", "ARBRS": "arbre_sortie"}
 
 
 def ste12(c):
@@ -123,7 +124,21 @@ def chargement(texte):
     f = open(os.path.join(fa.EXTRACTED, "jeu", fa.CHARG_IMAGES[img]), "rb").read()
     pal = list(struct.unpack(">32H", f[:64]))
     idx = planar.planar_to_indices(f[64:], 224, 117, 5)
-    fus = CHARG_FUSIONS.get(img, {})
+    fus = CHARG_FUSIONS.get(img)
+    if fus is None:                                 # fusions gloutonnes : la paire de moindre cout (pixels de la couleur
+        fus = {}                                    #  fusionnee x distance au carre) jusqu'a 16 couleurs (noir compris)
+        cnt = {}
+        for i, n in zip(*np.unique(idx, return_counts=True)):
+            cnt[pal[i]] = cnt.get(pal[i], 0) + int(n)
+        cnt.pop(0, None)
+        rgb3 = lambda c: np.array([(c >> 8) & 15, (c >> 4) & 15, c & 15])
+        while len(cnt) + 1 > 16:
+            a_, b_ = min(((a, b) for a in cnt for b in cnt if a != b),
+                         key=lambda ab: cnt[ab[0]] * int(((rgb3(ab[0]) - rgb3(ab[1])) ** 2).sum()))
+            fus = {k: (b_ if v == a_ else v) for k, v in fus.items()}
+            fus[a_] = b_
+            cnt[b_] += cnt.pop(a_)
+        print(f"chargement {texte} : fusions " + ", ".join(f"{a:03x}->{b:03x}" for a, b in fus.items()))
     coul = []                                       # couleurs gardees, noir (bordures) en tete
     for c in [0] + [pal[i] for i in sorted(set(idx.ravel().tolist()))]:
         c = fus.get(c, c)

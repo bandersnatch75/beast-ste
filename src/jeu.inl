@@ -1108,20 +1108,28 @@ static void pp_depart()							// depart : celle du depart, ou (variantes de test
 }
 
 // --- entrees (sub_2dccc : haut pousse debout ou en marche) ---------------------------------------------------------------
-// Devant le puits du depart (bases $68e-$6a3), au lieu de sauter, le heros se tourne (image 3/4) pendant ENTREE_DOS
-// ticks, puis de face, et le jeu change de niveau (loc_28b5a). (Arbre-maison $147-$14e et porte du chateau
-// $1bb9-$1bc6 : pas encore, on y saute.)
+// Devant le puits du depart (bases $68e-$6a3) ou la porte de l'arbre-maison ($147-$14e : son $389), au lieu de sauter,
+// le heros se tourne (image 3/4) pendant ENTREE_DOS ticks, puis de face, et le jeu change de niveau (loc_28b5a,
+// loc_3049a). (Porte du chateau $1bb9-$1bc6 : pas encore, on y saute ; "IT OPENS" et la porte ouverte : pas encore.)
 static const s16 ENTREE_DOS = 5;
-enum { NIVEAU_PUITS = 1 };
+enum { NIVEAU_PUITS = 1, NIVEAU_ARBRE };
+static s16 entree_niveau;							// (niveau de l'entree prise)
 static s16 entree_t;								// 0, ou ticks depuis l'entree prise (plus de commandes)
 static s16 niveau_demande;						// entree finie : niveau a charger (plaine.cpp)
-static const s16 PUITS_BASE0 = 0x68e, PUITS_BASE1 = 0x6a3;
+static const s16 PUITS_BASE0 = 0x68e, PUITS_BASE1 = 0x6a3, ARBRE_BASE0 = 0x147, ARBRE_BASE1 = 0x14e;
 static const s16 PUITS_SORTIE_BASE = 0x69e;		// retour a la plaine en sortant du puits (loc_1ebc6)
 
 static bool entree_test()
 {
 	s16 base = base_monde();
-	if (base < PUITS_BASE0 || base > PUITS_BASE1)
+	if (zone == 0 && base >= ARBRE_BASE0 && base <= ARBRE_BASE1)
+	{
+		bruit(0x389);							// arbre-maison (sub_2dccc) : porte ouverte
+		entree_niveau = NIVEAU_ARBRE;
+	}
+	else if (base >= PUITS_BASE0 && base <= PUITS_BASE1)
+		entree_niveau = NIVEAU_PUITS;
+	else
 		return false;
 	entree_t = 1;
 	heros_img = HEROS_TROIS_QUARTS;
@@ -1133,7 +1141,7 @@ static void entree_logique()
 	if (++entree_t == ENTREE_DOS + 1)
 	{
 		heros_img = HEROS_FACE;					// ici, l'original change de niveau
-		niveau_demande = NIVEAU_PUITS;
+		niveau_demande = entree_niveau;
 	}
 }
 

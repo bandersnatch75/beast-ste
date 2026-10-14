@@ -36,11 +36,15 @@
 #include "souter_tour.h"
 #endif
 
+#ifdef SOUTER_MODULE								// (jeu complet : le programme, la machine et la pile sont ceux du jeu)
+extern machine machinestate;
+#else
 machine machinestate;
 
 S_SUPER_SSP(AGT_CONFIG_STACK);
 
 AGT_MAIN;
+#endif
 
 #ifndef SON										// son des souterrains (banque SONPUITS : morceaux 1-4, bruitages ; docs/son-ste.md) :
 #define SON LOGIQUE								//  avec la logique de l'arbre, sauf -DSON=0
@@ -161,7 +165,7 @@ static const int TRACES = 64, SAUVE_TAILLE = 30 * 1024;	// (heros, extension, cr
 																//  lignes ; explosion : 26 eclats de 3 groupes x 30 lignes)
 static trace_t traces[NB_TAMPONS][TRACES];
 static s16 nb_traces[NB_TAMPONS];
-static u8 sauve[NB_TAMPONS][SAUVE_TAILLE];
+static u8 *sauve[NB_TAMPONS];						// (SAUVE_TAILLE chacun : alloues au depart)
 static u16 masque_tampon[3 * SO_HEROS_H];
 static s16 heros_img;							// image du heros (rang dans SO_HEROS)
 static const u8 *carte;
@@ -179,6 +183,14 @@ extern "C"
 	void son_bruitage(long code);
 	void son_fin();
 }
+// allocations : dans le jeu complet (SOUTER_MODULE), le tas a marque du jeu (mem_alloc : la plaine y est liberee
+// sous terre) ; seul, Malloc
+#ifdef SOUTER_MODULE
+#include "souter_mod.h"
+static void *alloc(s32 n) { return mem_alloc(n); }
+#else
+static void *alloc(s32 n) { return (void *)Malloc(n); }
+#endif
 static void zone_tuiles(s16 k);
 static void carte_ecrire(s16 i, u8 t);
 #ifdef PROFIL									// (profil de la logique : postes de arbre_tick)
@@ -251,7 +263,7 @@ static bool charger(const char *nom)
 		return false;
 	long taille = Fseek(0, (short)f, 2);
 	Fseek(0, (short)f, 0);
-	dat = (u8 *)Malloc(taille);
+	dat = (u8 *)alloc(taille);
 	if (!dat)
 		return false;
 	long lu = Fread((short)f, taille, dat);
@@ -284,7 +296,7 @@ static bool charger(const char *nom)
 		z.cdeb = (u32 *)(dat + offs[bl[6]]);
 		for (s16 i = 0; i < 3 * SO_NTUILES * 26; i++)
 			z.cdeb[i] += code;
-		z.cases = (u16 *)Malloc((s32)(SO_COLS_G + SO_COLS + SO_COLS_D) * SO_RANGEES * 6);
+		z.cases = (u16 *)alloc((s32)(SO_COLS_G + SO_COLS + SO_COLS_D) * SO_RANGEES * 6);
 		if (!z.cases)
 			return false;
 		z.cases += 3 * SO_COLS_G * SO_RANGEES;
@@ -773,10 +785,18 @@ static void image_fixe(u8 *tampon, s16 img, s16 x, s16 y)
 	objet_passe(&p);
 }
 
+static s16 bandeau_sig[NB_TAMPONS] = { -1, -1, -1 };	// (signature de ce qu'affiche le bandeau de chaque tampon)
+static s16 bandeau_sig_raz()
+{
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		bandeau_sig[b] = -1;
+	return 0;
+}
+
 static void bandeau_dessiner(s16 b)
 {
 #if LOGIQUE
-	static s16 sig[NB_TAMPONS] = { -1, -1, -1 };
+	s16 *sig = bandeau_sig;
 	s16 e = energie - ENERGIE_MORT;
 	if (e < 0)
 		e = 0;
@@ -991,7 +1011,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 
 static const int LISTE_ENTETE = 10;
 static const int LISTE_MOTS = 3200;			// (au plus ~50 entrees de 54 mots au plus)
-static u16 listes[NB_TAMPONS][LISTE_MOTS];
+static u16 *listes[NB_TAMPONS];						// (LISTE_MOTS chacune : allouees au depart)
 
 // Entrees de la liste : ligne 16 (debut du souterrain), bandes de couleurs, debuts et fins des segments B, et fin de
 // l'anneau dans un segment A (lignes 0 et 1 de l'anneau recopiees apres sa fin : le changement d'adresse peut venir
@@ -999,7 +1019,7 @@ static u16 listes[NB_TAMPONS][LISTE_MOTS];
 enum { E_VIDEO = 1, E_BANDE1 = 2, E_BANDE2 = 4, E_BANDE0 = 8 };
 
 // teleporteur : lignes noires (index 0) en haut et en bas de la fenetre (t_bord <= 92)
-static u16 noir_lignes[92 * RUBAN_LIGNE / 2 + 8];
+static u16 *noir_lignes;								// (92 * RUBAN_LIGNE + 16 octets nuls : alloues au depart)
 
 static void preparer_liste(s16 b, s16 cam, s16 y0)
 {
@@ -1257,8 +1277,12 @@ static s16 tampon_libre(s16 b)
 
 static int echec(const char *m)
 {
+#ifdef SOUTER_MODULE
+	(void)m;									// (jeu complet : le jeu affiche l'erreur)
+#else
 	printf("%s\r\n", m);
 	Crawcin();
+#endif
 	return -1;
 }
 
@@ -1284,7 +1308,7 @@ static u8 *lire_fichier(const char *nom, long *taille)
 		return 0;
 	*taille = Fseek(0, (short)f, 2);
 	Fseek(0, (short)f, 0);
-	u8 *d = (u8 *)Malloc(*taille);
+	u8 *d = (u8 *)alloc(*taille);
 	if (d && Fread((short)f, *taille, d) != *taille)
 		d = 0;
 	Fclose((short)f);
@@ -1296,19 +1320,28 @@ static bool charger_son()
 	long t;
 	son_image = lire_fichier("SONPUITS.BIN", &t);
 	son_corr = lire_fichier("SONPUITS.COR", &son_t_corr);
-	u8 *m = (u8 *)Malloc(2 * 2048 * 2 + 65 * 256 + 16);
+	u8 *m = (u8 *)alloc(2 * 2048 * 2 + 65 * 256 + 16);
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
 	return son_image && son_corr && son_tampons;
 }
 #endif
 
-int AGT_EntryPoint()
+#ifdef SOUTER_MODULE
+static souter_param_t *so_param;				// (jeu complet : entree, energie, difficulte ; au retour : sortie, energie)
+static u16 so_liste_noire[12];					// liste sans entree, palette noire : montree avant de rendre la main (le tas
+static const u16 so_noir[16] = { 0 };			//  va etre reutilise)
+#endif
+
+// chargement, affichage, boucle : seul (SOUTER.PRG) jusqu'a Echap ; dans le jeu complet jusqu'a une sortie
+static int souter_principal()
 {
+#ifndef SOUTER_MODULE
 	g_tracked_allocation_ += (int)(&end);
 	machinestate.configure();
 	printf("Souterrains (prototype STE) : chargement...\r\n");
 	if (!bSTE)
 		return echec("STE requis");
+#endif
 	if (!charger(FICHIER))
 		return echec(FICHIER " : lecture impossible");
 #if SON
@@ -1317,7 +1350,7 @@ int AGT_EntryPoint()
 #endif
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
-		u8 *m = (u8 *)Malloc(RUBAN_TAILLE + 512);
+		u8 *m = (u8 *)alloc(RUBAN_TAILLE + 512);
 		if (!m)
 			return echec("memoire insuffisante");
 		ruban[b] = (u8 *)(((u32)m + 256 + 255) & ~255);	// (256 octets avant : fenetre qui commence avant la colonne 0)
@@ -1326,42 +1359,64 @@ int AGT_EntryPoint()
 	{
 		if (!b)
 		{
-			fond_noir = (u8 *)Malloc((s32)FOND_LIGNE * (FH + 2 * SO_PAD));
+			fond_noir = (u8 *)alloc((s32)FOND_LIGNE * (FH + 2 * SO_PAD));
 			if (!fond_noir)
 				return echec("memoire insuffisante");
 			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
 		}
-		fondb[b] = (u8 *)Malloc((s32)FOND_LIGNE * FH);
+		fondb[b] = (u8 *)alloc((s32)FOND_LIGNE * FH);
 		if (!fondb[b])
 			return echec("memoire insuffisante");
 		memcpy(fondb[b], fond, (s32)FOND_LIGNE * FH);
 	}
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
-		u8 *m = (u8 *)Malloc(BANDEAU_LIGNE * Y_DECOR + 256);
+		u8 *m = (u8 *)alloc(BANDEAU_LIGNE * Y_DECOR + 256);
 		if (!m)
 			return echec("memoire insuffisante");
 		bandeau[b] = (u8 *)(((u32)m + 255) & ~255);
 		memset(bandeau[b], 0, BANDEAU_LIGNE * Y_DECOR);
 	}
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		sauve[b] = (u8 *)alloc(SAUVE_TAILLE);
+		listes[b] = (u16 *)alloc(2L * LISTE_MOTS);
+		if (!sauve[b] || !listes[b])
+			return echec("memoire insuffisante");
+	}
+	noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
+	if (!noir_lignes)
+		return echec("memoire insuffisante");
+	memset(noir_lignes, 0, 92L * RUBAN_LIGNE + 16);
 	{
 		static const u16 pb[8] = SO_BANDEAU_PAL;
 		for (s16 b = 0; b < NB_TAMPONS; b++)
 			for (s16 k = 0; k < 16; k++)
 				pal_bandeau[b][k] = k < 8 ? pb[k] : pal[k];
 	}
+#ifndef SOUTER_MODULE
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
+#endif
 
 	s16 cam = CAMERA, y0 = Y0;
 	heros_y = SO_HEROS_Y;
 #if LOGIQUE
+#ifdef SOUTER_MODULE
+	energie_bonus = so_param->bonus;
+	arbre_depart(so_param->entree == SO_ENTREE_PUITS ? ENTREE_PUITS : ENTREE_ARBRE);
+	energie = so_param->energie;
+	souter_sortie = SORTIE_AUCUNE;
+#else
+	arbre_partie();
 	arbre_depart();
+#endif
 	cam = a_puits ? PUITS_X0 : a_x - 1 - 32 * a_coldec;
 	y0 = 25 * s_rang + s_sous;
 #endif
 	s16 dx = 1, dy = 1;
 	long __attribute__((unused)) bench_vbl = 0;
 	{
+#ifndef SOUTER_MODULE
 		machinestate.save();
 		shift.configure();
 		shift.save();
@@ -1372,6 +1427,7 @@ int AGT_EntryPoint()
 		for (s16 bb = 0; bb < 2; bb++)
 			for (s16 k = 0; k < 16; k++)
 				shift.setcolour(bb, 0, k, pal[k]);
+#endif
 		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;
 #if SON
@@ -1424,6 +1480,10 @@ int AGT_EntryPoint()
 		{
 			if (key_states[1] || fin)
 				break;
+#ifdef SOUTER_MODULE
+			if (souter_sortie != SORTIE_AUCUNE)	// (sortie ou fin de partie : retour au jeu)
+				break;
+#endif
 #if BENCH
 			if (image == BENCH)
 			{
@@ -1452,6 +1512,10 @@ int AGT_EntryPoint()
 			{
 #if LOGIQUE
 				PROF(9, arbre_tick(commandes()));
+#ifdef SOUTER_MODULE
+				if (souter_sortie != SORTIE_AUCUNE)
+					break;
+#endif
 #ifdef TRACE
 				if (a_ticks <= TRACE)			// (essai : positions de chaque tick, comparees a beast-falcon)
 				{
@@ -1560,6 +1624,24 @@ int AGT_EntryPoint()
 			image++;
 			prof_images++;
 		}
+#ifdef SOUTER_MODULE
+		memset(so_liste_noire, 0, sizeof(so_liste_noire));	// (en-tete de liste : aucune entree ; +8 adresse video, +16
+		*(u32 *)&so_liste_noire[4] = (u32)so_noir;			//  palette : noire)
+		*(const u16 **)&so_liste_noire[8] = so_noir;
+		liste_attente = 0;
+		liste_active = (u8 *)so_liste_noire;
+		{
+			s16 v = g_vbl;
+			while (g_vbl == v) { }
+		}
+#if SON
+		vbl_suite = 0;
+		son_fin();
+#endif
+		so_param->sortie = souter_sortie != SORTIE_AUCUNE ? souter_sortie : SORTIE_ECHAP;
+		so_param->energie = energie;
+		return 0;
+#endif
 		*(volatile u32 *)0xa0 = 0;
 #if SON
 		vbl_suite = 0;
@@ -1628,6 +1710,36 @@ int AGT_EntryPoint()
 	return 0;
 }
 
+#ifndef SOUTER_MODULE
 entitydef_t entity_dictionary[] =
 {
 };
+#endif
+
+#ifdef SOUTER_MODULE
+// --- dans le jeu complet (src/souter_mod.cpp, src/souter_mod.h) ------------------------------------------------------
+
+void souterrain_nouvelle_partie(short bonus)
+{
+	energie_bonus = bonus;
+	arbre_partie();
+}
+
+bool souterrain_cle2() { return cle2 != 0; }
+
+bool souterrain(souter_param_t &p)
+{
+	so_param = &p;
+	anim_n = 0;									// (la carte et les donnees sont relues a chaque entree)
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		nb_traces[b] = 0;
+	bandeau_sig_raz();
+	image_compte = 0;
+	return souter_principal() == 0;
+}
+#else
+int AGT_EntryPoint()
+{
+	return souter_principal();
+}
+#endif

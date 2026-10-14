@@ -229,10 +229,33 @@ static s16 titre_ciel;							// ecran de titre : lignes bandeau_h a titre_ciel -
 static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de compteur
 
 #include "jeu.inl"
+#if ECRANS
+#include "souter_mod.h"
+#endif
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 // fichier entier en memoire (taille dans *taille)
+// Tas a marque (jeu complet) : un seul bloc pris apres l'intro, decoupe a la demande ; la plaine y est chargee au-dessus de
+// la marque ; sous terre, on revient a la marque (la plaine est liberee d'un coup) et les souterrains s'y servent, puis on
+// y revient encore et la plaine est relue (memes allocations dans le meme ordre : memes adresses). Avant le tas (intro,
+// ecran du materiel) : Malloc / Mfree.
+static u8 *tas;
+static s32 tas_taille, tas_pos, tas_marque;
+
+void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/souter_mod.h)
+{
+	n = (n + 3) & ~3;
+	if (tas_pos + n > tas_taille)
+		return 0;
+	void *p = tas + tas_pos;
+	tas_pos += n;
+	return p;
+}
+
+static void *alloc(long n) { return tas ? mem_alloc(n) : (void *)Malloc(n); }
+static const long TAS_RESERVE = 4096;
+
 static u8 *lire_fichier(const char *nom, long *taille)
 {
 	long f = Fopen(nom, 0);
@@ -240,7 +263,7 @@ static u8 *lire_fichier(const char *nom, long *taille)
 		return 0;
 	*taille = Fseek(0, (short)f, 2);
 	Fseek(0, (short)f, 0);
-	u8 *d = (u8 *)Malloc(*taille);
+	u8 *d = (u8 *)alloc(*taille);
 	if (d && Fread((short)f, *taille, d) != *taille)
 		d = 0;
 	Fclose((short)f);
@@ -253,7 +276,7 @@ static long son_t_corr;
 
 static u8 *son_tampons_allouer()
 {
-	u8 *t = (u8 *)Malloc(2 * 2048 * 2 + 65 * 256 + 16);
+	u8 *t = (u8 *)alloc(2 * 2048 * 2 + 65 * 256 + 16);
 	return t ? (u8 *)(((u32)t + 1) & ~1) : 0;
 }
 
@@ -275,7 +298,7 @@ static bool charger(const char *nom)
 	// taille du fichier (variable : le code des tuiles compilees depend du seuil des trous figes)
 	long taille = Fseek(0, (short)f, 2);
 	Fseek(0, (short)f, 0);
-	dat = (u8 *)Malloc(taille);
+	dat = (u8 *)alloc(taille);
 	if (!dat)
 		return false;
 	long lu = Fread((short)f, taille, dat);
@@ -326,8 +349,8 @@ static bool meme_bande(s16 a, s16 b)
 // enregistrements des lignes de tuiles (composer_bord), carte de rendu, lignes d'arbre, bandes, fond0
 static bool preparer()
 {
-	recs = (u8 *)Malloc((s32)PL_NTUILES * 25 * REC);
-	fond0 = (u8 *)Malloc((s32)H * FOND0_LIGNE);
+	recs = (u8 *)alloc((s32)PL_NTUILES * 25 * REC);
+	fond0 = (u8 *)alloc((s32)H * FOND0_LIGNE);
 	if (!recs || !fond0)
 		return false;
 	for (s16 t = 0; t < PL_NTUILES; t++)
@@ -506,7 +529,7 @@ static bool preparer_lignes()
 		}
 		total += n + 1;
 	}
-	u8 *m = (u8 *)Malloc(total * (4 + sizeof(info_t)));
+	u8 *m = (u8 *)alloc(total * (4 + sizeof(info_t)));
 	if (!m)
 		return false;
 	u32 *pe = (u32 *)m;
@@ -1855,7 +1878,9 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 static void titre_dessiner() { }
 #endif
 
-#ifdef MEM_ATTENTE
+#ifdef MEM_TAS
+#define MEM_TRACE(t) printf("BENCH %s : tas %ld\r\n", t, tas_pos)
+#elif defined(MEM_ATTENTE)
 #define MEM_TRACE(t) printf("BENCH %s : plus grand bloc libre %ld\r\n", t, (long)Malloc(-1))
 #else
 #define MEM_TRACE(t)
@@ -1871,6 +1896,164 @@ static int echec(const char *m, const char *nom = "")
 	Crawcin();
 	return -1;
 }
+
+// donnees et tampons de la plaine (au lancement, puis au retour des souterrains : tas revenu a la marque) ; 0, ou le
+// message d'erreur
+static const char *plaine_charger()
+{
+	if (!charger(FICHIER))
+		return FICHIER " : lecture impossible";
+	MEM_TRACE("plaine chargee");
+#if SON
+	if (!charger_son())
+		return "SONPLAIN.BIN / .COR : lecture impossible";
+#endif
+	if (!charger_objets())
+		return "OBJETS.BIN : lecture impossible";
+	MEM_TRACE("objets charges");
+#if ECRANS
+	if (!charger_titre())
+		return "TITREL.BIN : lecture impossible";
+#endif
+	MEM_TRACE("titre charge");
+	preparer_tables_code();
+	preparer_suites();
+	if (!preparer() || !preparer_lignes())
+		return "memoire insuffisante";
+	MEM_TRACE("prepare");
+	preparer_trous_mur();
+	fond0b_bloc = (u8 *)alloc((s32)NB_TAMPONS * H * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin s'en sert)
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		ruban[b] = (u8 *)alloc(RUBAN_TAILLE);
+		if (!ruban[b])
+			return "memoire insuffisante";
+		ruban[b] = (u8 *)(((u32)ruban[b] + 255) & ~255);
+		mur_ruban[b] = (u8 *)alloc(MUR_TAILLE);
+		if (!mur_ruban[b])
+			return "memoire insuffisante";
+		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
+		fond0b[b] = fond0b_bloc ? fond0b_bloc + (s32)b * H * FOND0_LIGNE : 0;
+		bandeau[b] = (u8 *)alloc(BANDEAU * BANDEAU_LIGNE + 2);
+		if (!bandeau[b])
+			return "memoire insuffisante";
+#if ECRANS
+		bandeau_jeu[b] = bandeau[b];
+#endif
+		remplir_bandeau(bandeau[b], BANDEAU * BANDEAU_LIGNE / 8);
+		sauve_pool[b] = (u8 *)alloc(SAUVE_TAILLE);
+		if (!fond0b[b] || !sauve_pool[b])
+			return "memoire insuffisante";
+	}
+	recopier_fond0b();
+#ifdef MEM_TAS
+	printf("BENCH tas : plaine jusqu'a %ld\r\n", tas_pos);
+#endif
+	return 0;
+}
+
+// mise en route de la plaine (au lancement, puis au retour des souterrains) : palette, liste d'affichage, son,
+// preparations des palettes et des objets
+static void plaine_activer()
+{
+	for (s16 b = 0; b < NB_TAMPONS; b++)		// rubans neufs (retour des souterrains) : groupes pleins et figes a
+		fenetre_prec[b] = -1000;				//  ecrire dans toute la fenetre, modes des lignes a refaire
+	plans_deja = false;
+	palette_ligne0();
+	liste_pal0 = pal;
+	*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
+#if SON
+	son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
+#if !ECRANS
+	son_musique(musique);						// musique du depart (2 ; 3 : variante placee en zone 4)
+#endif
+	musique = -1;
+	vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
+#endif
+#if BANDEAU
+	{										// palette du bandeau (places 1-7, puis degrade des chiffres 8-15)
+		static const u16 pb[7] = BANDEAU_PAL, pd[8] = BANDEAU_DEGRADE;
+		u16 *pw = (u16 *)pal;
+		for (s16 y = 0; y < BANDEAU; y++)
+		{
+			for (s16 k = 0; k < 7; k++)
+				pw[y * 16 + 1 + k] = pb[k];
+			for (s16 k = 0; k < 8; k++)
+				pw[y * 16 + 8 + k] = pd[k];
+		}
+	}
+#endif
+	preparer_palette();
+	preparer_offsets();
+	preparer_zones();
+	preparer_palettes_objets();
+#if ECRANS
+	for (s16 k = 0; k < 16 * AP_H; k++)			// palette des lignes 0-174 en jeu
+		pal_jeu[k] = pal[k];
+	for (s16 k = 0; k < 16; k++)
+		pal0_jeu[k] = pal[k];
+#endif
+}
+
+#if ECRANS
+// Souterrains (beast-falcon souterrain_niveau : arbre_niveau par la porte de l'arbre, puits_niveau par le puits) :
+// fondu de la musique, ecran de chargement de l'entree, puis la plaine liberee (tas revenu a la marque) et le moteur des
+// souterrains (src/souter_mod.h) ; au retour, la plaine relue et remise en route, puis selon la sortie : ecran de
+// chargement et retour a la plaine (a gauche de l'arbre : base $14e, regard a gauche ; en haut du puits : base $69e),
+// ou l'ecran de fin (mort), ou l'ecran de titre (Echap). Retour : false = l'ecran de titre.
+static const s16 ARBRE_SORTIE_BASE = 0x14e;		// (loc_3018c)
+static bool niveau_souterrain(s16 niveau)
+{
+	son_fondu();
+	for (s16 v = 0; v < INTRO_FONDU_MAXI && !son_fini; v++)
+		attendre_vbl(1);
+	if (!ecran_chargement(niveau == NIVEAU_PUITS ? "CHPUITE.BIN" : "CHARBRE.BIN"))
+		return false;
+	vbl_suite = 0;								// (le lecteur de la plaine est dans le tas : arrete avant de le reutiliser ;
+	son_fin();									//  l'ecran noir de ecran_chargement reste montre)
+	tas_pos = tas_marque;
+	souter_param_t p;
+	p.entree = niveau == NIVEAU_PUITS ? SO_ENTREE_PUITS : SO_ENTREE_ARBRE;
+	p.energie = energie;
+	p.bonus = energie_bonus;
+	p.sortie = SO_SORTIE_ECHAP;
+	if (!souterrain(p))							// (donnees illisibles : retour devant l'entree)
+		p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : SO_SORTIE_ARBRE;
+#ifdef MEM_TAS
+	printf("BENCH tas : %ld octets, souterrains jusqu'a %ld, sortie %d\r\n", tas_taille, tas_pos, p.sortie);
+	((volatile long *)0x210)[0] = tas_taille;		// (la console ne sort plus pendant la partie : lecture par le
+	((volatile long *)0x210)[1] = tas_pos;			//  debogueur de Hatari, m $210-$21c)
+	((volatile long *)0x210)[2] = p.sortie;
+#endif
+	tas_pos = tas_marque;
+	const char *err = plaine_charger();
+	if (err)
+	{
+		echec(err);
+		Pterm0();
+	}
+	plaine_activer();
+	energie = p.energie;
+	switch (p.sortie)
+	{
+	case SO_SORTIE_MORT:
+		ecran_fin();
+		return false;
+	case SO_SORTIE_ECHAP:
+		return false;
+	case SO_SORTIE_PUITS:						// ("Perhaps a key would have helped ?" sans la 2e cle)
+		if (!ecran_chargement(souterrain_cle2() ? "CHPUITS.BIN" : "CHPUITC.BIN"))
+			return false;
+		retour_plaine(PUITS_SORTIE_BASE, 1);
+		return true;
+	default:									// ("That wasn't a very valiant effort !")
+		if (!ecran_chargement("CHARBRS.BIN"))
+			return false;
+		retour_plaine(ARBRE_SORTIE_BASE, -1);
+		return true;
+	}
+}
+#endif
 
 int AGT_EntryPoint()
 {
@@ -1892,51 +2075,21 @@ int AGT_EntryPoint()
 		return echec("STE requis");
 #endif
 	MEM_TRACE("fin de partie chargee");
-	if (!charger(FICHIER))
-		return echec(" : lecture impossible", FICHIER);
-	MEM_TRACE("plaine chargee");
-#if SON
-	if (!charger_son())
-		return echec("SONPLAIN.BIN / .COR : lecture impossible");
-#endif
-	if (!charger_objets())
-		return echec("OBJETS.BIN : lecture impossible");
-	MEM_TRACE("objets charges");
 #if ECRANS
-	if (!charger_titre())
-		return echec("TITREL.BIN : lecture impossible");
-#endif
-	MEM_TRACE("titre charge");
-	preparer_tables_code();
-	preparer_suites();
-	if (!preparer() || !preparer_lignes())
+	tas_taille = (long)Malloc(-1) - TAS_RESERVE;	// tas a marque : toute la memoire libre (moins une reserve pour le TOS)
+	tas = (u8 *)Malloc(tas_taille);
+	if (!tas)
 		return echec("memoire insuffisante");
-	MEM_TRACE("prepare");
-	preparer_trous_mur();
-	fond0b_bloc = (u8 *)Malloc((s32)NB_TAMPONS * H * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin s'en sert)
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-	{
-		ruban[b] = (u8 *)Malloc(RUBAN_TAILLE);
-		if (!ruban[b])
-			return echec("memoire insuffisante");
-		ruban[b] = (u8 *)(((u32)ruban[b] + 255) & ~255);
-		mur_ruban[b] = (u8 *)Malloc(MUR_TAILLE);
-		if (!mur_ruban[b])
-			return echec("memoire insuffisante");
-		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
-		fond0b[b] = fond0b_bloc ? fond0b_bloc + (s32)b * H * FOND0_LIGNE : 0;
-		bandeau[b] = (u8 *)Malloc(BANDEAU * BANDEAU_LIGNE + 2);
-		if (!bandeau[b])
-			return echec("memoire insuffisante");
-#if ECRANS
-		bandeau_jeu[b] = bandeau[b];
+	tas_marque = tas_pos = 0;
 #endif
-		remplir_bandeau(bandeau[b], BANDEAU * BANDEAU_LIGNE / 8);
-		sauve_pool[b] = (u8 *)Malloc(SAUVE_TAILLE);
-		if (!fond0b[b] || !sauve_pool[b])
-			return echec("memoire insuffisante");
+#ifdef MEM_TAS
+	printf("BENCH tas : %ld octets\r\n", tas_taille);
+#endif
+	{
+		const char *err = plaine_charger();
+		if (err)
+			return echec(err);
 	}
-	recopier_fond0b();
 
 #if !ECRANS
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
@@ -1970,39 +2123,8 @@ int AGT_EntryPoint()
 
 		shift.set_fieldmode(false);
 		shift.init(STLow200);
-		palette_ligne0();
-		liste_pal0 = pal;
-		*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
-#if SON
-		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
-#if !ECRANS
-		son_musique(musique);						// musique du depart (2 ; 3 : variante placee en zone 4)
-#endif
-		musique = -1;
-		vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
-#endif
-#if BANDEAU
-		{										// palette du bandeau (places 1-7, puis degrade des chiffres 8-15)
-			static const u16 pb[7] = BANDEAU_PAL, pd[8] = BANDEAU_DEGRADE;
-			u16 *pw = (u16 *)pal;
-			for (s16 y = 0; y < BANDEAU; y++)
-			{
-				for (s16 k = 0; k < 7; k++)
-					pw[y * 16 + 1 + k] = pb[k];
-				for (s16 k = 0; k < 8; k++)
-					pw[y * 16 + 8 + k] = pd[k];
-			}
-		}
-#endif
-		preparer_palette();
-		preparer_offsets();
-		preparer_zones();
-		preparer_palettes_objets();
+		plaine_activer();
 #if ECRANS
-		for (s16 k = 0; k < 16 * AP_H; k++)			// palette des lignes 0-174 en jeu
-			pal_jeu[k] = pal[k];
-		for (s16 k = 0; k < 16; k++)
-			pal0_jeu[k] = pal[k];
 		titre_entrer();								// ecran de titre (musique 1)
 #ifdef SANS_TITRE
 		titre_sortir();								// (test : partie tout de suite)
@@ -2087,11 +2209,12 @@ int AGT_EntryPoint()
 #endif
 #if ECRANS
 			bool quitter = false;
-			if (niveau_demande)					// puits (provisoire : ecrans de chargement, retour devant le puits)
+			if (niveau_demande)					// arbre, puits : les souterrains (niveau_souterrain)
 			{
+				s16 n = niveau_demande;
 				niveau_demande = 0;
-				if (!puits_provisoire())
-					titre_entrer();				// (Echap sur un ecran de chargement)
+				if (!niveau_souterrain(n))
+					titre_entrer();				// (Echap, fin de partie)
 				plans_deja = false;
 				structure_ver++;
 				vbl_prec = g_vbl;

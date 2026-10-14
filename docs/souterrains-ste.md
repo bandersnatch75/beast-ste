@@ -439,6 +439,27 @@ Aussi : `script_joystick` (tests) lit le script de proche en proche (il le repar
 ce qui gonflait la logique mesuree). Traces toutes identiques a beast-falcon. Affichage avec le son (images a 2 / 3 /
 4 VBL) : guerriers 463 / 55 -> 518 / 18 ; gouttes 292 / 150 / 14 -> 340 / 134 / 2 ; script 1 344 / 51 -> 355 / 44.
 
+### Dans le jeu complet (2026-10-15)
+Un seul programme (`BEAST.PRG`) : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE` : sans
+programme principal ni reglage de la machine ; `souterrain(souter_param_t &)` : entree arbre / puits, energie ; retour :
+sortie arbre / puits / mort / Echap, energie). Comme l'original, la plaine et les souterrains ne cohabitent pas : tas a
+marque (`mem_alloc`, `src/plaine.cpp`), la plaine est liberee en entrant, le souterrain s'installe a sa place, puis la
+plaine est relue du disque (`niveau_souterrain` : ecrans de chargement de l'entree et de la sortie, liste noire et son
+arrete avant de reutiliser le tas). Etat des souterrains garde d'un passage a l'autre (cles, levier, objets pris...) et
+remis a zero a chaque partie (`souterrain_nouvelle_partie`).
+- **Memoire** (4 Mo, Hatari, EmuTOS) : tas 3 698 244 octets ; plaine jusqu'a 3 688 924 (marge 9 Ko), souterrains
+  jusqu'a 3 601 028 (97 Ko). Le code du module (~35 Ko + 13 Ko de variables) reste en memoire : en `-Ofast` (reglage
+  d'AGT) le code du jeu faisait 98 + 47 Ko et la plaine ne se rechargeait plus ; en `-O2` 38 + 35 Ko, vitesse presque la
+  meme (plaine, tour PLAINEN8 : 2.26 -> 2.27 VBL par image ; souterrains, images a 3 VBL : 46 -> 50, 19 -> 28, 133 ->
+  140 sur ~400-530). **A faire** : plus de marge pour la plaine (vraie machine : accessoires, pilote de disque dur) ;
+  piste : recadrer les images de OBJETS.BIN comme celles des souterrains (~59 Ko).
+- Au retour, rubans de la plaine neufs : `plaine_activer` remet `fenetre_prec` (groupes pleins et figes a reecrire ;
+  sans cela, rectangles noirs sur le toit du puits) et `plans_deja`.
+- Tests : `BEASTPM` (puits), `BEASTAM` (porte de l'arbre) : sans intro ni titre, entree, sortie par un joystick scripte
+  (`ARBRE_SCRIPT` 27 : haut ; 28 : gauche), retour devant l'entree, en boucle. La console TOS ne sort plus rien pendant
+  la partie : mesures du tas en `$210` (`MEM_TAS`), lues par le debogueur de Hatari (`m $210-$21c`).
+- Pas encore : le message "IT OPENS" et l'image de la porte ouverte a l'entree de l'arbre.
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe

@@ -18,11 +18,16 @@ ce qui etait impossible avec le Videl du Falcon.
   en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
   mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
-  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits, provisoire : ecrans puis retour), `BEASTM` (boucle titre/chargement/partie/mort
+  `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits), `BEASTPM` / `BEASTAM` (puits / porte de l'arbre : entree, sortie par un module a joystick scripte `src/var/SOUTMODP.cpp` / `SOUTMODA.cpp`, retour ; mesures du tas en `$210`, `MEM_TAS`), `BEASTM` (boucle titre/chargement/partie/mort
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
   `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon. Tests sur vraie machine : `docs/tests-materiel.md`.
+- **Souterrains dans le jeu complet** : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE`,
+  interface `src/souter_mod.h`), lie aux seuls programmes BEAST ; memoire : tas a marque (`mem_alloc`, plaine.cpp) :
+  la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue
+  (`niveau_souterrain`, `plaine_charger`, `plaine_activer`). C++ compile en `-O2` (`OPT`, Makefile) : le `-Ofast`
+  d'AGT triple presque la taille du code et le jeu ne tiendrait plus en 4 Mo.
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.

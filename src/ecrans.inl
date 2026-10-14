@@ -809,20 +809,6 @@ static bool ecran_chargement(const char *nom)
 	return partie;
 }
 
-// Puits (loc_28b5a), PROVISOIRE tant que les souterrains ne sont pas portes : fondu de la musique (sub_30480), ecran de
-// chargement de l'entree ("Peering over the edge..."), puis directement celui de la sortie sans la cle ("Perhaps a key
-// would have helped ?", loc_1ebc6) et retour a la plaine devant le puits (base $69e). false : Echap.
-static bool puits_provisoire()
-{
-	son_fondu();
-	for (s16 v = 0; v < INTRO_FONDU_MAXI && !son_fini; v++)
-		attendre_vbl(1);
-	if (!ecran_chargement("CHPUITE.BIN") || !ecran_chargement("CHPUITC.BIN"))
-		return false;
-	retour_plaine(PUITS_SORTIE_BASE, 1);
-	return true;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 //	Ecran de titre (beast-falcon src/attract.i, attract mode de l'original loc_2a4b8) : la plaine qui defile comme une
 //	marche a droite, sans heros ni premier plan (ni arbres, ni puits : lignes en mode B, defilement materiel), le mur,
@@ -906,11 +892,11 @@ static bool charger_titre()
 {
 	long t;
 	titre_logo = lire_fichier("TITREL.BIN", &t);
-	titre_bande = (u8 *)Malloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2);
-	menu_obj[0] = (u8 *)Malloc((long)MENU_H * (MENU_W + 2) * 10);
-	menu_obj[1] = (u8 *)Malloc((long)MENU_H * (MENU_W + 2) * 10);
-	pal_origine = (u16 *)Malloc(2L * 16 * AP_H);
-	pal_jeu = (u16 *)Malloc(2L * 16 * AP_H);
+	titre_bande = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2);
+	menu_obj[0] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
+	menu_obj[1] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
+	pal_origine = (u16 *)alloc(2L * 16 * AP_H);
+	pal_jeu = (u16 *)alloc(2L * 16 * AP_H);
 	if (!titre_logo || !titre_bande || !menu_obj[0] || !menu_obj[1] || !pal_origine || !pal_jeu)
 		return false;
 	for (s16 k = 0; k < 16 * AP_H; k++)			// (avant le bandeau du jeu)
@@ -944,7 +930,7 @@ static bool charger_titre()
 		co.y = (s16)c[3];
 		co.ng = (s16)((co.w + 15) / 16 + 1);
 		c += 4;
-		co.lignes = (u16 *)Malloc(10L * co.h * co.ng);
+		co.lignes = (u16 *)alloc(10L * co.h * co.ng);
 		if (!co.lignes)
 			return false;
 		u16 *d = co.lignes;
@@ -1281,6 +1267,7 @@ static void titre_sortir()
 	plans_deja = false;
 	structure_ver++;
 	energie_bonus = diff_bonus[difficulte];
+	souterrain_nouvelle_partie(energie_bonus);	// (etat des souterrains : objets pris, levier... de zero)
 	depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
 	ticks_jeu = 0;
 }

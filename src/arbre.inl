@@ -31,8 +31,9 @@ static const u16 *apal;							// [jeu 6][7] couleurs 1-7 des bandes (SOUTER.BIN,
 static const s8 *saut_table;					// (SAUT)
 
 static s32 a_ticks;								// ticks depuis l'entree (scripts de test)
-static const s16 ENERGIE_BONUS = DIFFICULTE == 2 ? 30 : DIFFICULTE == 1 ? 10 : 0;	// (difficulte : souter.cpp)
-static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = ENERGIE_MAX + ENERGIE_BONUS;
+static s16 energie_bonus = DIFFICULTE == 2 ? 30 : DIFFICULTE == 1 ? 10 : 0;	// (difficulte : souter.cpp ; le jeu complet la
+																				//  donne a l'entree)
+static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = ENERGIE_MAX;
 static s16 demi_tour, saut, montee, saut_avant, pied, pied_pas;
 static s16 poing, poing_bas, poing_pas, poing_tests, accroupi, acc_pas;
 static s16 invuln, flash, mort, cri_mort, heros_ligne0, heros_haut = SO_HEROS_H, coeur_cpt = 1, coeur_img;
@@ -223,7 +224,41 @@ static s16 t_phase, t_cpt, t_bord;				// teleporteur : phase (0, 1 fermeture, 2 
 static s16 p_droite, p_x, p_y, pj_cpt, pj_img;	// projectile de l'objet 1 (plus loin)
 
 static void index_construire();
-static void arbre_depart()
+static void puits_mode();
+static void musique(s16 n);
+static void arbre_fin();						// (sortie, fin de partie : plus loin)
+
+// nouvelle partie : l'etat des souterrains qui survit aux allers et retours (beast-falcon : remis a une nouvelle partie,
+// beast.s) : objets pris, levier, boule brisee, objet en main, gardien, barriere ; energie au maximum
+static void arbre_partie()
+{
+	energie = ENERGIE_MAX + energie_bonus;
+	cle = potion = eb0_etape = 0;
+	cle2 = potion3 = objet3 = porte_basse = 0;
+#ifdef ARBRE_LEVIER								// (test : levier de la zone 2 baisse)
+	levier = 1;
+#else
+	levier = 0;
+#endif
+	gardien_coups = barriere_ouverte = 0;
+#ifdef ARBRE_ARME1								// (test : objet 1 en main, celui de la boule du griffon)
+	arme = boule_brisee = 1;
+#else
+	arme = boule_brisee = 0;
+#endif
+#ifdef ARBRE_ARME								// (test : objet de la zone 3 en main, pour le gardien)
+	objet3 = 1;
+	arme = 2;
+#endif
+#ifdef ARBRE_CLE2								// (test : 2e cle prise, gardien tue, pour la porte du bas)
+	cle2 = barriere_ouverte = 1;
+#endif
+}
+
+// entree dans les souterrains (beast-falcon souterrain_niveau) : par la porte de l'arbre (en haut a gauche) ou par le
+// puits (en haut de son echelle) ; l'etat du niveau (ennemis, creatures, statue, monstre...) repart de zero
+enum { ENTREE_ARBRE, ENTREE_PUITS };
+static void arbre_depart(s16 entree = ENTREE_ARBRE)
 {
 	index_construire();
 #ifdef ARBRE_X										// (test : -DARBRE_X=n -DARBRE_RANG=r : depart ailleurs, comme beast-falcon)
@@ -273,10 +308,8 @@ static void arbre_depart()
 	pied = poing = poing_tests = accroupi = 0;
 	invuln = flash = mort = cri_mort = heros_ligne0 = 0;
 	heros_haut = SO_HEROS_H;
-	energie = ENERGIE_MAX + ENERGIE_BONUS;
 	fin_partie = false;
-	m_actif = cle = potion = eb0_etape = 0;
-	cle2 = potion3 = objet3 = porte_basse = 0;
+	m_actif = 0;
 	eb_vider();
 	chenilles_vider();
 	guerriers_vider();
@@ -284,32 +317,21 @@ static void arbre_depart()
 	b_etat = p_actif = t_phase = t_bord = a_puits = 0;
 	a_musique = 1;								// (musique du souterrain, morceau 1 : demandee par l'appelant)
 	mon_x = mon_coups = mon_vis = a_eclair = g_expl = 0;
-#ifdef ARBRE_LEVIER								// (test : levier de la zone 2 baisse)
-	levier = 1;
-#else
-	levier = 0;
-#endif
-	gardien_coups = barriere_ouverte = 0;
 	eclair_blanc = false;
-#ifdef ARBRE_ARME1								// (test : objet 1 en main, celui de la boule du griffon)
-	arme = boule_brisee = 1;
-#else
-	arme = boule_brisee = 0;
-#endif
 	arme_img = 0;
 	arme_cpt = 1;
 	alea = 0;
 	t4f_cpt = t58_cpt = 1;
 	t58_img = 0;
 	t4f_img = 0x4f;
-#ifdef ARBRE_ARME								// (test : objet de la zone 3 en main, pour le gardien)
-	objet3 = 1;
-	arme = 2;
-#endif
-#ifdef ARBRE_CLE2								// (test : 2e cle prise, gardien tue, pour la porte du bas)
-	cle2 = barriere_ouverte = 1;
-	barriere_carte();							// (zones 2-3 : carte du puits en cours)
-#endif
+	if (entree == ENTREE_PUITS)					// par le puits : en haut de l'echelle (beast-falcon puits_haut)
+	{
+		s_rang = 0;
+		puits_mode();
+		musique(4);
+	}
+	if (barriere_ouverte && a_zone >= 2)		// gardien deja tue : barriere effacee (carte relue)
+		barriere_carte();
 	a_ycam = 25 * s_rang + s_sous;
 }
 
@@ -392,7 +414,7 @@ static void monstre_pris()
 	{
 		potion = 1;
 		bruit(0x30e);
-		energie = ENERGIE_MAX + ENERGIE_BONUS;	// (plafond de la difficulte : energie_plafond de beast-falcon)
+		energie = ENERGIE_MAX + energie_bonus;	// (plafond de la difficulte : energie_plafond de beast-falcon)
 		monstre_apparait(cr_fiches() + CF_TAILLE * SO_CR_POTION_MSG);
 	}
 	else if (x == 0x1c3c)						// 2e cle (souterrain du puits, $31696) : son $300, icone
@@ -404,7 +426,7 @@ static void monstre_pris()
 	{
 		potion3 = 1;
 		bruit(0x30e);
-		energie = ENERGIE_MAX + ENERGIE_BONUS;
+		energie = ENERGIE_MAX + energie_bonus;
 		monstre_apparait(cr_fiches() + CF_TAILLE * SO_CR_POTION3_MSG);
 	}
 	else if (x == 0x1cc1)						// objet de la zone 3 ($3172a) : son $30e, message (selon le y de la prise) ;
@@ -2626,6 +2648,14 @@ static const u16 arbre_script[] = { 30, 0, 80, J_DROITE, 150, 0, 160, J_GAUCHE, 
 // barriere, puis coups de poing (feu 8 ticks sur 24), puis a droite (script 10 de beast-falcon)
 static const u16 arbre_script[] = { 30, 0, 230, J_DROITE, 238, J_FEU, 254, 0, 262, J_FEU, 278, 0, 286, J_FEU, 302, 0, 310, J_FEU, 326, 0, 334, J_FEU, 350, 0, 358, J_FEU, 374, 0, 382, J_FEU, 398, 0, 406, J_FEU, 422, 0, 430, J_FEU, 446, 0, 454, J_FEU, 470, 0, 478, J_FEU, 494, 0, 502, J_FEU, 518, 0, 526, J_FEU, 542, 0, 550, J_FEU, 566, 0, 574, J_FEU, 590, 0, 598, J_FEU, 614, 0, 622, J_FEU, 638, 0, 646, J_FEU, 662, 0, 670, J_FEU, 686, 0, 694, J_FEU, 710, 0, 718, J_FEU, 734, 0, 742, J_FEU, 758, 0, 766, J_FEU, 782, 0, 790, J_FEU, 806, 0, 814, J_FEU, 830, 0, 838, J_FEU, 854, 0, 862, J_FEU, 878, 0, 886, J_FEU, 902, 0, 910, J_FEU, 926, 0, 934, J_FEU, 950, 0, 958, J_FEU, 974, 0, 982, J_FEU, 998, 0, 1006, J_FEU, 1022, 0, 1030, J_FEU, 1046, 0, 1054, J_FEU, 1070, 0, 1078, J_FEU, 1094, 0, 1102, J_FEU, 1118, 0, 1126, J_FEU, 1142, 0, 1150, J_FEU, 1166, 0, 1174, J_FEU, 1190, 0, 1590, J_DROITE, 0 };
 #endif
+#if ARBRE_SCRIPT == 27
+// jeu complet (module de BEASTPM, entree par le puits) : en haut, jusqu'a la sortie du puits
+static const u16 arbre_script[] = { 30, 0, 3000, J_HAUT, 0 };
+#endif
+#if ARBRE_SCRIPT == 28
+// jeu complet (module de BEASTAM, entree par la porte de l'arbre) : a gauche, jusqu'a la sortie de l'arbre
+static const u16 arbre_script[] = { 30, 0, 3000, J_GAUCHE, 0 };
+#endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
@@ -2663,6 +2693,21 @@ static u8 hasard_joystick()
 	return j;
 }
 #endif
+
+// sortie (a gauche de l'arbre, en haut du puits) ou fin de partie : dans le jeu complet (SOUTER_MODULE), le tick suivant
+// n'a pas lieu, souterrain() rend la main avec la raison ; seul (SOUTER.PRG), une nouvelle partie dans l'arbre
+enum { SORTIE_AUCUNE = -1, SORTIE_ARBRE, SORTIE_PUITS, SORTIE_MORT, SORTIE_ECHAP };
+static s16 souter_sortie = SORTIE_AUCUNE;
+static void arbre_fin()
+{
+#ifdef SOUTER_MODULE
+	souter_sortie = fin_partie ? SORTIE_MORT : a_puits ? SORTIE_PUITS : SORTIE_ARBRE;
+#else
+	arbre_partie();
+	arbre_depart();
+	musique(1);
+#endif
+}
 
 static void arbre_tick(u8 j)
 {
@@ -2713,11 +2758,8 @@ static void arbre_tick(u8 j)
 	if (a_puits)								// dans le puits : l'echelle seulement
 	{
 		puits_tick(j);
-		if (a_sortie)							// (sortie vers la plaine : ici, retour au depart)
-		{
-			arbre_depart();
-			musique(1);
-		}
+		if (a_sortie)							// (sortie vers la plaine : seul, retour au depart)
+			arbre_fin();
 		return;
 	}
 	if (t_phase)								// teleporteur en cours : le jeu est arrete
@@ -2929,11 +2971,8 @@ fin:
 #ifdef PROFIL
 	prof_l[7] += prof_temps() - t_fin;			// (de fin a la fin du tick)
 #endif
-	if (a_sortie || fin_partie)					// (sortie vers la plaine, fin de partie : ici, retour au depart)
-	{
-		arbre_depart();
-		musique(1);
-	}
+	if (a_sortie || fin_partie)					// (sortie vers la plaine, fin de partie : seul, retour au depart)
+		arbre_fin();
 }
 
 
