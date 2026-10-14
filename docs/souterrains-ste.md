@@ -289,6 +289,38 @@ hauteur de chacun des 4) : `SOUTERG1`/`SOUTERG2` (couloir des guerriers, rangee 
 identiques, coups recus et enfoncements compris), `SOUTERG3`/`SOUTERG4` (rangee `$26`, venant de gauche, 497 ticks
 identiques). Test au hasard depuis le couloir : `SOUTERH4`.
 
+### Gouttes, boule du griffon, tuiles animees, teleporteur (2026-10-14)
+Portes de beast-falcon (`arbre_gouttes`, `arbre_boule`, `boule_coup`, `arme_logique`, `proj_lance`, `arbre_proj`,
+`arbre_tuiles_anim`, `arbre_tele`), meme ordre dans le tick.
+- **Gouttes** (rangee `$2e`, bases `$730`-`$815`) : deux gouttes, avec les effets croises de l'original (attente de
+  l'une dans le mot de l'autre, octets qui debordent) ; tant qu'elles sont la, la creature n'avance ni ne s'affiche.
+  Image 16x31 (etat `boule`), couleurs 69b 368 146 : places 8 et 14 (les 2 plus frequentes), 146 -> 348.
+- **Boule du griffon** (base `$707`, rangee `$26`, regard a gauche) : rebond, 7 chocs puis le bris (couleurs du feu),
+  puis l'**objet 1 en main** : poing anime (4 images de 6 ticks, extension `SO_ARME1`), et a chaque coup de poing un
+  **projectile** (32x45) qui enfonce les guerriers venant de la gauche (vers la droite : le monstre de la zone 2, pas
+  encore). Pas de son a l'elan avec l'objet, pas de coup tant qu'un projectile vole. Musique 2 au bris : pas encore.
+- **Couleurs dynamiques** (places 8 et 14) : gouttes, sinon creature, sinon boule (bleue ou en feu), sinon projectile
+  (`SO_DYN` : 2 couleurs par jeu, les autres au plus proche parmi les places fixes). Un projectile en meme temps qu'une
+  creature prend ses couleurs (rare : arriere de la boule).
+- **Tuiles animees** : flammes `$58` (4 exemplaires, rangee `$1e` : `$58`-`$5a`, 8 ticks chacune) et griffe `$4f`
+  (rangee `$26` : `$4d`, `$4e`, `$4f`, `$4e` au hasard tous les 6 ticks). Elles sont pleines : composees seulement en
+  entrant dans la fenetre ; a chaque changement d'image, l'octet de la carte change (entrees suivantes) et les
+  exemplaires visibles sont redessines dans chaque tampon (`tuiles_animees`, bit par tampon).
+- **Teleporteur** (base `$856`, rangee `$26`) : jeu arrete, l'ecran se referme de 4 lignes par tick en haut et en bas
+  (23 ticks), l'image descendant avec lui, puis rouvre a la base `$85e` rangee `$11` (24 ticks). Sur STE, par la liste
+  du Timer B (`preparer_liste`) : lignes noires (adresse video sur un tampon de zeros), image et bandes de couleurs
+  decalees de `t_bord` lignes, sans mode B pendant l'effet.
+- **Griffon** : il bloque la marche a gauche (original `$2ee64` : sous terre, base `$6a4` rangee `$26`), test absent de
+  beast-falcon (le heros y traversait le griffon jusqu'au mur de lave) : corrige ici, a porter sur le Falcon
+  (`docs/ecarts-falcon.md`). `SOUTERK1` : a gauche depuis la droite du griffon (arret a a_x 332).
+- Ecart : les gouttes (et le heros, `heros_derriere`) sont derriere le premier plan dans l'original ; ici devant (la
+  priorite du heros derriere le premier plan n'est pas encore faite).
+Verifie tick par tick contre beast-falcon (copie de travail, scripts 34, 15 (le sien), 35) : `SOUTERD1` (gouttes,
+depart de BEASTS, 549 ticks dont 117 avec des gouttes, `-DTRACE_GOUT`), `SOUTERE1` (boule : chocs, bris, projectiles,
+547 ticks, `-DTRACE_BOULE`), `SOUTERJ1` (teleporteur, 224 ticks) ; les traces precedentes restent identiques (le
+tirage de la griffe est le meme). Rendu exact inchange (`SOUTERF1/F2/F8/FR/FA`). Fluidite (images a 2 / 3 VBL) :
+script 1 398 / 15, guerriers 545 / 0, gouttes (rangee `$2e`, 4 guerriers en plus) 362 / 122, boule 498 / 32.
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe

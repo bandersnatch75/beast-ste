@@ -3,9 +3,10 @@
 //	docs/analyse-chargement.md de beast-falcon, "L'arbre-maison") : marche contre les murs, demi-tour, saut, echelles
 //	(approche, montee, descente, fin de montee automatique, sortie), chute, points de passage (couleurs des bandes).
 //	Coups du heros, accroupi, coup recu, mort, coeur du compteur : ceux de la plaine (src/jeu.inl), dans l'ordre de
-//	l'arbre de beast-falcon. Creatures (cle, potion), systeme B, chenilles, guerriers.
-//	Pas encore : gouttes, boule du griffon, tuiles animees, passages de zone, teleporteur, musique, priorite du heros
-//	(derriere le premier plan), sortie a gauche et fin de partie (ici : retour au depart).
+//	l'arbre de beast-falcon. Creatures (cle, potion), systeme B, chenilles, guerriers, gouttes, boule du griffon (objet 1,
+//	projectiles), tuiles animees, teleporteur.
+//	Pas encore : passages de zone, musique, priorite du heros (derriere le premier plan), sortie a gauche et fin de
+//	partie (ici : retour au depart).
 //	Un tick de 50 Hz par appel (arbre_tick), valeurs de l'original telles quelles.
 //	Inclus par souter.cpp (carte, tables) ; commandes : J_* (bits du joystick).
 //======================================================================================================================
@@ -30,7 +31,8 @@ static const u16 *apal;							// [jeu 6][7] couleurs 1-7 des bandes (SOUTER.BIN,
 static const s8 *saut_table;					// (SAUT)
 
 static s32 a_ticks;								// ticks depuis l'entree (scripts de test)
-static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = ENERGIE_MAX;
+static const s16 ENERGIE_BONUS = DIFFICULTE == 2 ? 30 : DIFFICULTE == 1 ? 10 : 0;	// (difficulte : souter.cpp)
+static s16 a_x, s_rang, s_sous, direction, heros_y, anim_cpt, energie = ENERGIE_MAX + ENERGIE_BONUS;
 static s16 demi_tour, saut, montee, saut_avant, pied, pied_pas;
 static s16 poing, poing_bas, poing_pas, poing_tests, accroupi, acc_pas;
 static s16 invuln, flash, mort, cri_mort, heros_ligne0, heros_haut = SO_HEROS_H, coeur_cpt = 1, coeur_img;
@@ -102,20 +104,38 @@ static inline bool sol_tuile(u8 t) { return t >= 0xa4 && t <= 0xaa; }	// (zone 1
 static inline bool tuile_vide(u8 t) { return t == 0 || (t >= 0x32 && t <= 0x35); }	// (zone 1 : trous $32-$35)
 
 static u16 alea;								// (graine de beast-falcon : 0 au depart)
-static s16 t4f_cpt = 1;							// tuile animee $4f (griffe) : une image au hasard tous les 6 ticks
+// Tuiles animees (dessin des colonnes $2acd2, sub_3604a, sub_360a0 ; beast-falcon arbre_tuiles_anim), a chaque tick :
+// la tuile $58 (flammes) montre les tuiles $58, $59, $5a, 8 ticks chacune ; en zone 1, la tuile $4f, au hasard, $4d,
+// $4e, $4f ou $4e (table $36104) toutes les 6 ticks. L'original anime chaque tuile entree a l'ecran (5 emplacements
+// $37ba8, chacun avec son compteur ; $4f : l'emplacement 0 seulement) ; ici, comme beast-falcon, toutes en meme temps.
+// Le rendu (souter.cpp, tuiles_animees) change la carte et redessine les exemplaires visibles.
+static s16 t4f_cpt = 1, t58_cpt = 1, t58_img;
+static u8 t4f_img = 0x4f;
 static u16 hasard()								// octet pseudo-aleatoire (beast-falcon hasard)
 {
 	alea = (u16)(alea * 25173u + 13849u);
 	return alea >> 8;
 }
 
-static void tuiles_anim()						// (beast-falcon arbre_tuiles_anim : zone 1, griffe $4f ; le rendu des
-{												//  tuiles animees n'est pas encore fait, seul le tirage l'est)
-	if (!--t4f_cpt)
+static void tuiles_anim()
+{
+	if (!--t58_cpt)
+	{
+		t58_cpt = 8;
+		if (++t58_img == 3)
+			t58_img = 0;
+	}
+	if (!--t4f_cpt)								// (zone 1)
 	{
 		t4f_cpt = 6;
-		hasard();
+		static const u8 t4f[] = { 0x4d, 0x4e, 0x4f, 0x4e };
+		t4f_img = t4f[hasard() & 3];
 	}
+}
+
+static u8 tuile_animee(u8 t)					// tuile montree a la place de t (s_remap de beast-falcon)
+{
+	return t == 0x58 ? (u8)(0x58 + t58_img) : t == 0x4f ? t4f_img : t;
 }
 
 static void eb_vider();							// (systeme B : plus loin)
@@ -123,6 +143,10 @@ static bool chenille_bloque();					// (chenilles : plus loin)
 static void chenilles_vider();
 static bool guerrier_bloque(s16 sens);
 static void guerriers_vider();
+static void gouttes_vider();
+static s16 b_etat, p_actif, arme, boule_brisee, arme_img, arme_cpt;
+static s16 t_phase, t_cpt, t_bord;				// teleporteur : phase (0, 1 fermeture, 2 ouverture) ; lignes cachees
+static s16 p_droite, p_x, p_y, pj_cpt, pj_img;	// projectile de l'objet 1 (plus loin)
 
 static void arbre_depart()
 {
@@ -151,14 +175,25 @@ static void arbre_depart()
 	pied = poing = poing_tests = accroupi = 0;
 	invuln = flash = mort = cri_mort = heros_ligne0 = 0;
 	heros_haut = SO_HEROS_H;
-	energie = ENERGIE_MAX;
+	energie = ENERGIE_MAX + ENERGIE_BONUS;
 	fin_partie = false;
 	m_actif = cle = potion = eb0_etape = 0;
 	eb_vider();
 	chenilles_vider();
 	guerriers_vider();
+	gouttes_vider();
+	b_etat = p_actif = t_phase = t_bord = 0;
+#ifdef ARBRE_ARME1								// (test : objet 1 en main, celui de la boule du griffon)
+	arme = boule_brisee = 1;
+#else
+	arme = boule_brisee = 0;
+#endif
+	arme_img = 0;
+	arme_cpt = 1;
 	alea = 0;
-	t4f_cpt = 1;
+	t4f_cpt = t58_cpt = 1;
+	t58_img = 0;
+	t4f_img = 0x4f;
 	a_ycam = 25 * s_rang + s_sous;
 }
 
@@ -232,14 +267,15 @@ static void monstre_pris()
 	{
 		potion = 1;
 		bruit(0x30e);
-		energie = ENERGIE_MAX;
+		energie = ENERGIE_MAX + ENERGIE_BONUS;	// (plafond de la difficulte : energie_plafond de beast-falcon)
 		monstre_apparait(cr_fiches() + CF_TAILLE * SO_CR_POTION_MSG);
 	}
 }
 
+static s16 gouttes;								// gouttes en cours ($37c08) : la creature n'avance ni ne s'affiche
 static void monstre_logique()					// loc_35412
 {
-	if (!m_actif)
+	if (!m_actif || gouttes)
 		return;
 	if (m_retard)
 	{
@@ -691,6 +727,18 @@ struct guer_t { s16 actif, x, img, anim, att, cool, dur, seq, pousse, touche, ti
 static const s16 GUER_H = 57, GUER_Y = 93;
 static guer_t ens_a, ens_b, ensg_a, ensg_b;
 
+static void proj_guerrier(guer_t &g)			// (sub_35b16)
+{
+	if (!g.actif || g.touche)
+		return;
+	s16 d = arbre_camera() - 2 * (0x86 - p_x) - g.x;
+	if (d > 0xa || d < 0)
+		return;
+	g.touche = 1;
+	g.tidx = 0;
+	bruit(0x306);
+}
+
 static bool guerrier_bloque(s16 sens)
 {
 	s16 cam = arbre_camera();
@@ -758,6 +806,297 @@ static void arbre_poing_chenille()
 	c->touche = 1;
 	c->tidx = 0;
 	bruit(0x385);
+}
+
+// --- teleporteur (sub_31500) : a la base $856 rangee $26 (pas sur une echelle), son $30b ; l'ecran se referme de 4
+// lignes par tick en haut et en bas (DIWSTRT $2c -> $84, 23 ticks) ; l'image commence au haut de la fenetre, elle
+// descend donc avec lui (et le heros aussi : il reste a sa place dans le decor) ; le heros passe a la base $85e rangee
+// $11 (camera $694), devant le premier plan ($37b46 = $24) ; l'ecran se rouvre (24 ticks). Le jeu est arrete pendant
+// ce temps (boucles de sub_31500). Rendu : t_bord lignes noires en haut et en bas, image decalee (preparer_liste).
+static const s16 TELE_BASE = 0x856, TELE_RANG = 0x26, TELE_DEST_X = 2 * (0x85e - ARBRE_BASE0), TELE_DEST_RANG = 0x11;
+static const s16 TELE_FERME = 23, TELE_OUVRE = 24;
+
+static void arbre_tele()
+{
+	if (t_phase == 1)
+	{
+		t_bord = 4 * t_cpt++;					// fermeture : 0, 4, ... 88 lignes
+		if (t_cpt != TELE_FERME)
+			return;
+		a_x = TELE_DEST_X;						// arrivee ($31596)
+		s_rang = TELE_DEST_RANG;
+		s_sous = 0;
+		a_ycam = 25 * s_rang;
+		t_phase = 2;
+		t_cpt = 0;
+		return;
+	}
+	t_bord = 4 * (TELE_OUVRE - 1 - t_cpt++);	// ouverture : 92, 88, ... 0 lignes
+	if (t_cpt == TELE_OUVRE)
+		t_phase = t_bord = 0;
+}
+
+// --- boule du griffon (piege de sprites 6-7, $37d2a ; sub_2c4fc, VBL loc_358ca / loc_3598c ; beast-falcon arbre_boule) :
+// a la base $707 rangee $26, tant qu'elle n'est pas brisee ($382e8) : regard a gauche, elle apparait (x HSTART $3e, y
+// $92, dans la main $46 ticks) ; regard a droite, elle disparait. Elle monte et redescend dans la main (table $2c4ce :
+// y - v par tick ; 20 : y + 7 ; 50 : de nouveau dans la main $46 ticks). Coup de poing debout vers la gauche ($2d344,
+// boule_coup) dans la main a moins de 22 px : choc (son $306, images 1-4, 3 ticks chacune) ; au 8e : bris (son $308,
+// couleurs du feu, images 5-8, 8 ticks chacune), puis l'objet 1 est en main ($382ea = 1), $382e8, morceau 2.
+static const s16 B_REPOS = 0x46;
+static const s8 b_rebond[] = { 7,7,7,6,6,6,5,5,5,4,4,4,3,3,2,2,2,1,1,0,1,0,0,-1,0,-1,-1,-2,-2,-2,	// ($2c4ce)
+	-3,-3,-4,-4,-4,-5,-5,-5,-6,-6,-6,-7,20,-7,50 };
+static s16 b_repos, b_cpt, b_coups, b_choc, b_choc_cpt, b_img, b_wx, b_y;
+
+static void arbre_boule()
+{
+	if (arbre_base() == 0x707 && s_rang == 0x26 && !boule_brisee)	// apparition (sub_2c4fc)
+	{
+		if (direction >= 0)
+			b_etat = 0;							// regard a droite : plus de boule
+		else if (!b_etat)
+		{
+			b_etat = 1;
+			b_repos = 1;
+			b_coups = 8;
+			b_cpt = B_REPOS;
+			b_img = 0;
+			b_choc = 0;
+			b_y = 0x92;
+			b_wx = arbre_camera() + 2 * 0x1f;
+		}
+	}
+	if (!b_etat)
+		return;
+	if (b_etat == 2)							// bris (loc_3598c)
+	{
+		if (--b_cpt)
+			return;
+		b_cpt = 8;
+		if (++b_img != 9)
+			return;
+		b_etat = 0;								// objet 1 en main ($359b2)
+		arme = 1;
+		arme_img = 0;
+		arme_cpt = 1;
+		boule_brisee = 1;						// (musique 2 : pas encore)
+		return;
+	}
+	if (!b_repos)								// rebond (loc_358ca)
+	{
+		s16 v = b_rebond[b_cpt++];
+		if (v == 20)
+			b_y += 7;
+		else if (v == 50)
+		{
+			b_cpt = B_REPOS;
+			b_repos = 1;
+		}
+		else
+			b_y -= v;
+	}
+	else if (!--b_cpt)							// dans la main
+		b_repos = 0;
+	if (!b_choc)								// animation du choc ($35952)
+		return;
+	if (--b_choc_cpt)
+		return;
+	b_choc_cpt = 3;
+	if (++b_img == 5)
+	{
+		b_img = 0;
+		b_choc = 0;
+	}
+}
+
+// coup de poing debout vers la gauche ($2d344) : si elle est la, rien d'autre n'est touche (retour vrai) ; dans la main,
+// a moins de 22 px a gauche du heros : choc ou bris
+static bool boule_coup()
+{
+	if (b_etat != 1)
+		return false;
+	u16 d0 = (u16)(b_wx - arbre_camera()) >> 1;	// ($382ce - $37b16, octets) <= $b
+	u8 d2 = (u8)((SO_HEROS_X + 128) / 2 - d0);
+	if (d2 > 0xb || !b_repos)
+		return true;
+	poing_tests = 0;
+	if (!--b_coups)
+	{
+		b_etat = 2;								// bris
+		bruit(0x308);
+		b_cpt = 8;
+		b_img = 5;
+		b_choc = 0;
+	}
+	else
+	{
+		bruit(0x306);							// choc
+		b_choc = 1;
+		b_choc_cpt = 3;
+		b_img = 1;
+	}
+	return true;
+}
+
+// objet 1 en main, a chaque tick ($33d3c) : bras tendu (images POING, PBAS), image suivante de l'animation du poing
+// tous les 6 ticks (4 images, table $33f6c) ; sinon le compteur est a 1
+static void arme_logique()
+{
+	if (arme != 1)
+		return;
+	if (heros_img != H_POING && heros_img != H_PBAS)
+	{
+		arme_cpt = 1;
+		return;
+	}
+	if (--arme_cpt)
+		return;
+	arme_cpt = 6;
+	if (++arme_img == 4)
+		arme_img = 0;
+}
+
+// projectile de l'objet 1 ($37e6e) : au retour du bras d'un coup de poing (debout ou accroupi, $2d8ce / $2d99e ->
+// $2d910), objet 1 en main, s'il n'y en a pas deja un : son $304 ; x HSTART/2 $80 vers la gauche, $8c vers la droite
+// (coordonnees d'ecran), y $90 (accroupi $9c). A chaque tick (loc_35a5a) : image suivante tous les 5 ticks (2 images),
+// x + / - 3 ; vers la droite : disparait a x >= $dc (le monstre de la zone 2 : pas encore) ; vers la gauche : les
+// guerriers venant de la gauche a moins de $a s'enfoncent (son $306, sub_35b16), disparait a x <= $32.
+static void proj_lance()
+{
+	if (arme != 1 || p_actif)
+		return;
+	poing_tests = 0;
+	bruit(0x304);
+	p_actif = 1;
+	pj_cpt = 5;
+	pj_img = 0;
+	p_droite = direction >= 0;
+	p_x = p_droite ? 0x8c : 0x80;
+	p_y = poing_bas ? 0x9c : 0x90;
+}
+
+struct guer_t;
+static void proj_guerrier(guer_t &g);
+
+static void arbre_proj()
+{
+	if (!p_actif)
+		return;
+	if (!--pj_cpt)
+	{
+		pj_cpt = 5;
+		pj_img ^= 1;
+	}
+	if (p_droite)
+	{
+		p_x += 3;								// vers la droite
+		if (p_x >= 0xdc)
+			p_actif = 0;
+		return;
+	}
+	p_x -= 3;									// vers la gauche
+	proj_guerrier(ensg_a);
+	proj_guerrier(ensg_b);
+	if (p_x <= 0x32)
+		p_actif = 0;
+}
+
+// --- gouttes de l'arbre (sub_2a0c8, VBL $35338, sub_35372 ; beast-falcon arbre_gouttes) : rangee $2e, base de $730 a
+// $815, hors de l'echelle. Deux gouttes ($37c0a, $37c0e : mot actif, octets x HSTART/2 et y VSTART) en sprites 6-7 :
+// tant qu'elles sont la, la creature n'avance ni ne s'affiche. Apparition : x pseudo-aleatoire, y $3c ; heros derriere
+// le premier plan (ici : pas encore). Avant d'apparaitre, une goutte attend : le compteur est le mot qui suit son
+// emplacement dans l'original (pour la 1re : le mot actif de la 2e ; pour la 2e : celui de la creature, $37c12), mis a
+// un octet pseudo-aleatoire par l'apparition precedente : effets croises gardes. Chute de 2 lignes par tick (meme une
+// goutte inactive : jusqu'a y >= $f4, ou l'emplacement est efface) ; x suit le defilement ; contact : x de $82 a $8e et
+// y de y heros - $1e a y heros + $32 (octets ; coup recu, la goutte continue).
+struct goutte_t { u16 w; u8 x, y; };
+static goutte_t gt1, gt2;
+static u16 g_m;									// attente de la 2e (mot $37c12 hors creature)
+static s16 g_base;								// base au tick precedent
+
+static void gouttes_vider()
+{
+	gouttes = 0;
+	gt1 = gt2 = goutte_t();
+	g_m = 0;
+}
+
+static void goutte_tombe(goutte_t &g)			// (sub_35372)
+{
+	g.y += 2;
+	if (g.y >= 0xf4)
+	{
+		g = goutte_t();
+		return;
+	}
+	if (g.x < 0x82 || g.x > 0x8e)
+		return;
+	u8 h = (u8)((u8)heros_y - 0x1e);			// (octets, comme l'original : $382cf)
+	if (g.y < h || g.y > (u8)(h + 0x50))
+		return;
+	frapper_heros();
+}
+
+static void arbre_gouttes()
+{
+	s16 base = arbre_base();
+	u8 d = (u8)(base - g_base);
+	g_base = base;
+	if (gouttes)
+	{
+		gt1.x -= d;								// (sub_2f840 / loc_2f010 : x suit le heros)
+		gt2.x -= d;
+	}
+	if (!a_echelle && s_rang == 0x2e && base >= 0x730 && base <= 0x815)	// apparition (sub_2a0c8)
+	{
+		goutte_t *g = 0;
+		if (gt1.w == 1)
+		{
+			if (gt2.w != 1)
+			{
+				gouttes = 1;					// 2e goutte : attente = mot de la creature ($37c12)
+				if (m_actif)
+				{
+					m_actif = 0;				// (1 -> 0 : la creature disparait)
+					g_m = 0;
+				}
+				else if (g_m)
+					g_m--;
+				else
+				{
+					g_m = hasard();
+					g = &gt2;
+				}
+			}
+		}
+		else
+		{
+			gouttes = 1;						// 1re goutte : attente = mot actif de la 2e
+			if (gt2.w)
+				gt2.w--;
+			else
+			{
+				gt2.w = (gt2.w & 0xff00) | (u8)hasard();
+				g = &gt1;
+			}
+		}
+		if (g)
+		{
+			u16 x = hasard();					// x ($2a138)
+			if (x >= 0xb4)
+				x -= 0x38;
+			else if (x <= 0x5a)
+				x += 0x64;
+			g->w = 1;
+			g->x = (u8)x;
+			g->y = 0x3c;
+		}
+	}
+	if (!gouttes)								// chute (VBL $3535a)
+		return;
+	goutte_tombe(gt1);
+	goutte_tombe(gt2);
+	if (!gt1.w && !gt2.w)
+		gouttes = 0;
 }
 
 // --- guerriers a tete de cochon (sub_2b2fc a droite, sub_2b7ec a gauche ; beast-falcon arbre_guerriers, ----------
@@ -1030,7 +1369,9 @@ static void poing_test_touche()
 	{
 		if (arbre_poing_guerrierg())
 			return;
-		// (debout : la boule du griffon ; zone 2 : levier, monstre : pas encore)
+		if (!poing_bas && boule_coup())			// debout : la boule du griffon ($2d344)
+			return;
+		// (zone 2 : levier, monstre : pas encore)
 	}
 	else if (!poing_bas && arbre_poing_guerrier())	// debout vers la droite : guerriers
 		return;
@@ -1047,11 +1388,14 @@ static bool poing_logique(u8 j)
 	{
 		if (!(j & J_FEU))
 			return false;
+		if (p_actif)							// projectile en vol : pas de coup ($2cb8c)
+			return false;
 		if (accroupi && accroupi != ACC_BAS)
 			return false;
 		poing_bas = accroupi;
 		poing = POING_SORTIE;
-		bruit(0x380);
+		if (arme != 1)							// (objet 1 : pas de son a l'elan, $2cd7e)
+			bruit(0x380);
 		poing_pas = 0;
 		d1 = POING_SORTIE;
 	}
@@ -1096,6 +1440,7 @@ static bool poing_logique(u8 j)
 	if (p != 2)
 	{
 		heros_img = (poing_bas ? poing_retour_bas : poing_retour)[p];
+		proj_lance();							// objet 1 : projectile au retour du bras ($2d910)
 		return true;
 	}
 	poing = 0;
@@ -1230,6 +1575,8 @@ static void arbre_marche(s16 d)
 	}
 	if (guerrier_bloque(-1))					// contre un guerrier venant de la gauche, a d <= $1c ($2ee20)
 		return;
+	if (arbre_base() == 0x6a4 && s_rang == 0x26)	// le griffon ($2ee64 : sous terre, base $6a4, rangee $26 ; absent de
+		return;									//  beast-falcon)
 	u8 t = arbre_tuile(T_GAUCHE);
 	if (t == 0xb2 || t == 0xb3)
 		return;
@@ -1495,15 +1842,28 @@ static const u16 arbre_script[] = { 10, 0, 60, J_DROITE, 0 };
 static const u16 arbre_script[] = { 30, 0, 170, J_DROITE, 175, 0, 179, J_BAS, 200, J_BAS | J_FEU, 260, J_BAS, 280, 0,
 	400, J_DROITE, 0 };
 #endif
-#if ARBRE_SCRIPT == 11
+#if ARBRE_SCRIPT == 11 || ARBRE_SCRIPT == 13
 // guerriers venant de droite (depart -DARBRE_X=320 -DARBRE_RANG=30, couloir des guerriers) : a droite, puis coups de
-// poing et pas a droite en alternance
+// poing et pas a droite en alternance ; 13 : le meme depuis -DARBRE_X=164 -DARBRE_RANG=46 (gouttes)
 static const u16 arbre_script[] = { 30, 0, 60, J_DROITE, 150, 0, 160, J_FEU, 170, 0, 180, J_DROITE, 200, J_FEU, 210, 0, 220, J_DROITE, 240, J_FEU, 250, 0, 260, J_DROITE, 280, J_FEU, 290, 0, 300, J_DROITE, 320, J_FEU, 330, 0, 340, J_DROITE, 360, J_FEU, 370, 0, 380, J_DROITE, 400, J_FEU, 410, 0, 420, J_DROITE, 440, J_FEU, 450, 0, 460, J_DROITE, 480, J_FEU, 490, 0, 500, J_DROITE, 520, J_FEU, 530, 0, 540, J_DROITE, 560, J_FEU, 570, 0, 580, J_DROITE, 600, J_FEU, 610, 0, 620, J_DROITE, 640, J_FEU, 650, 0, 660, J_DROITE, 680, J_FEU, 690, 0, 700, J_DROITE, 720, J_FEU, 730, 0, 740, J_DROITE, 760, J_FEU, 770, 0, 780, J_DROITE, 800, J_FEU, 810, 0, 820, J_DROITE, 840, J_FEU, 850, 0, 860, J_DROITE, 880, J_FEU, 890, 0, 900, J_DROITE, 920, J_FEU, 930, 0, 940, J_DROITE, 960, J_FEU, 970, 0, 980, J_DROITE, 1100, 0, 0 };
 #endif
 #if ARBRE_SCRIPT == 12
 // guerriers venant de gauche (depart -DARBRE_X=800 -DARBRE_RANG=38, entre le teleporteur et la boule du griffon) :
 // pas a gauche et coups de poing en alternance, puis coups de poing
 static const u16 arbre_script[] = { 30, 0, 100, J_GAUCHE, 110, J_FEU, 120, 0, 130, J_GAUCHE, 140, J_FEU, 150, 0, 160, J_GAUCHE, 170, J_FEU, 180, 0, 190, J_GAUCHE, 200, J_FEU, 210, 0, 220, J_GAUCHE, 230, J_FEU, 240, 0, 250, J_GAUCHE, 260, J_FEU, 270, 0, 280, J_GAUCHE, 290, J_FEU, 300, 0, 310, J_GAUCHE, 320, J_FEU, 330, 0, 340, J_GAUCHE, 350, J_FEU, 360, 0, 370, J_GAUCHE, 380, J_FEU, 390, 0, 400, J_GAUCHE, 410, J_FEU, 420, 0, 430, J_GAUCHE, 440, J_FEU, 450, 0, 460, J_GAUCHE, 470, J_FEU, 480, 0, 490, J_GAUCHE, 500, J_FEU, 510, 0, 520, 0, 530, J_FEU, 540, 0, 550, 0, 560, J_FEU, 570, 0, 580, 0, 590, J_FEU, 600, 0, 610, 0, 620, J_FEU, 630, 0, 640, 0, 650, J_FEU, 660, 0, 670, 0, 680, J_FEU, 690, 0, 700, 0, 710, J_FEU, 720, 0, 730, 0, 740, J_FEU, 750, 0, 760, 0, 770, J_FEU, 780, 0, 790, 0, 800, J_FEU, 810, 0, 820, 0, 830, J_FEU, 840, 0, 850, 0, 860, J_FEU, 870, 0, 880, 0, 890, J_FEU, 900, 0, 910, 0, 920, J_FEU, 930, 0, 940, 0, 950, J_FEU, 960, 0, 970, 0, 980, J_FEU, 990, 0, 0 };
+#endif
+#if ARBRE_SCRIPT == 14
+// boule du griffon (depart -DARBRE_X=552 -DARBRE_RANG=38) : a gauche jusqu'a elle, puis coups de poing (8 ticks sur
+// 24) jusqu'au bris, puis projectiles (script 15 de beast-falcon)
+static const u16 arbre_script[] = { 30, 0, 140, J_GAUCHE, 160, 0, 168, J_FEU, 184, 0, 192, J_FEU, 208, 0, 216, J_FEU, 232, 0, 240, J_FEU, 256, 0, 264, J_FEU, 280, 0, 288, J_FEU, 304, 0, 312, J_FEU, 328, 0, 336, J_FEU, 352, 0, 360, J_FEU, 376, 0, 384, J_FEU, 400, 0, 408, J_FEU, 424, 0, 432, J_FEU, 448, 0, 456, J_FEU, 472, 0, 480, J_FEU, 496, 0, 504, J_FEU, 520, 0, 528, J_FEU, 544, 0, 552, J_FEU, 568, 0, 576, J_FEU, 592, 0, 600, J_FEU, 616, 0, 624, J_FEU, 640, 0, 648, J_FEU, 664, 0, 672, J_FEU, 688, 0, 696, J_FEU, 712, 0, 720, J_FEU, 736, 0, 744, J_FEU, 760, 0, 768, J_FEU, 784, 0, 792, J_FEU, 808, 0, 816, J_FEU, 832, 0, 840, J_FEU, 856, 0, 864, J_FEU, 880, 0, 888, J_FEU, 904, 0, 912, J_FEU, 928, 0, 936, J_FEU, 952, 0, 960, J_FEU, 976, 0, 984, J_FEU, 1000, 0, 1008, J_FEU, 1024, 0, 1032, J_FEU, 1048, 0, 1056, J_FEU, 1072, 0, 1080, J_FEU, 1096, 0, 1104, J_FEU, 1120, 0, 0 };
+#endif
+#if ARBRE_SCRIPT == 15
+// teleporteur (depart -DARBRE_X=1188 -DARBRE_RANG=38, BEASTJ de beast-falcon) : a droite, puis a droite a l'arrivee
+static const u16 arbre_script[] = { 30, 0, 60, J_DROITE, 200, 0, 300, J_DROITE, 0 };
+#endif
+#if ARBRE_SCRIPT == 16
+// a gauche depuis la droite du griffon (depart -DARBRE_X=552 -DARBRE_RANG=38), jusqu'au mur de lave
+static const u16 arbre_script[] = { 30, 0, 400, J_GAUCHE, 0 };
 #endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
@@ -1556,6 +1916,7 @@ static void arbre_tick(u8 j)
 		invuln--;
 	if (flash)
 		flash--;
+	arme_logique();
 #if AUTOTEST == 7
 	j = script_joystick();
 #elif AUTOTEST == 8
@@ -1583,10 +1944,24 @@ static void arbre_tick(u8 j)
 		m[5] = direction;
 	}
 #endif
+	if (t_phase)								// teleporteur en cours : le jeu est arrete
+	{
+		arbre_tele();
+		return;
+	}
 	if (energie < ENERGIE_MORT)					// mort ($31a9c) : plus de commandes
 	{
 		mourir();
 		goto fin;
+	}
+	if (arbre_base() == TELE_BASE && s_rang == TELE_RANG && !a_echelle)	// teleporteur (sub_31500)
+	{
+		bruit(0x30b);
+		t_phase = 1;
+		t_cpt = 0;
+		heros_img = 0;							// ($37b2a = 0)
+		anim_cpt = 1;
+		return;
 	}
 	if (a_chute)
 	{
@@ -1742,7 +2117,10 @@ fin:
 	guerriers_logique(ens_a, ens_b, guerrier_table, 3, false);
 	guerriers_logique(ensg_a, ensg_b, guerg_table, 4, true);
 	ennemis_logique();							// systeme B (sub_29544)
-	tuiles_anim();								// (tuiles animees : seulement le tirage au hasard de la griffe, pour l'instant)
+	tuiles_anim();
+	arbre_boule();
+	arbre_proj();
+	arbre_gouttes();
 	creatures_logique();
 	evt_63a();
 	{											// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)

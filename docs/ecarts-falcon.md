@@ -16,6 +16,7 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 | Ecran de titre : contenu | plaine sans premier plan, grand arbre, lune et gros dirigeable fixes, ciel fige | attract mode complet (ciel qui defile, dirigeables mobiles) | propre (budget du STE) |
 | Entree du puits | provisoire : ecrans de chargement de l'entree et de la sortie, retour devant le puits | le puits (descente, souterrain, porte du bas) | Falcon -> STE quand les souterrains seront portes |
 | Entrees de l'arbre-maison et du chateau | on y saute | on y entre | Falcon -> STE (niveaux a porter) |
+| Griffon de l'arbre (rangee `$26`, base `$6a4`) | bloque la marche a gauche, comme l'original (`$2ee64` : sous terre, base `$6a4` rangee `$26`) | absent : le heros traverse le griffon jusqu'au mur de lave (`arbre_marche`, `src/arbre.i`) | **STE -> Falcon** (bug du Falcon, signale par le proprietaire le 2026-10-14). Meme routine : base `$1c2f` rangee 0 (zone 2) bloquee aussi, a verifier dans les deux |
 | Numero de version | sur l'ecran de titre (V0.1) | sur l'ecran de titre (V0.3.1) | numerotations separees, a garder ainsi ? |
 
 Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre

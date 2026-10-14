@@ -285,6 +285,20 @@ def images_bloc():
         exts.append(coul(e, vers))
     cst["SO_EXT"] = len(imgs)
     imgs += exts + [np.fliplr(e) for e in exts]
+    # objet 1 en main (boule du griffon brisee, table $33f6c : 4 images de 6 ticks) : l'extension devient une animation
+    # de 15 lignes, 8 lignes sous le haut du heros (+ 12 accroupi) ; 4 debout, 4 accroupi, puis retournees
+    arm = []
+    for y0 in (ma.ARME_Y, ma.ARME_Y_BAS):
+        for adr in ma.ARME1_IMAGES:
+            e = np.zeros((h.H, 16), np.uint8)
+            for k in range(2):
+                raw = np.frombuffer(hmem[adr + 4 + k * 0x1B0:adr + 4 + k * 0x1B0 + ma.ARME_H * 4], ">u2")
+                raw = raw.reshape(ma.ARME_H, 2).astype(np.int64)
+                bits = (raw[:, :, None] >> np.arange(15, -1, -1)) & 1
+                e[y0:y0 + ma.ARME_H] |= ((bits[:, 0] | (bits[:, 1] << 1)) << (2 * k)).astype(np.uint8)
+            arm.append(coul(e, vers))
+    cst["SO_ARME1"] = len(imgs)
+    imgs += arm + [np.fliplr(e) for e in arm]
     # compteur (bandeau, lignes 0-15) : coeur dans les places 1-7 du bandeau (BANDEAU_PAL de make_objets.py, sans
     # le fond), chiffres en degrade dans les places fixes (bruns du fonce au clair, puis 767, ddd)
     e5 = open(os.path.join(mp.ETAT, "etat5.bin"), "rb").read()
@@ -352,6 +366,36 @@ def images_bloc():
             x0 = 64 - larg if droite else 0
             boite[:, x0:x0 + larg] = img
             imgs.append(boite)
+    # objets de l'arbre en sprites (beast-falcon make_assets.py creatures, souterrain ; etat "boule") : boule du
+    # griffon (9 images 16x16 attachees : normale, choc 1-4, bris 5-8 dans les couleurs du feu), projectile de l'objet 1
+    # (4 images 32x45 : gauche 0-1, droite 2-3), goutte (16x31, un sprite) ; chaque jeu de couleurs a ses 2 couleurs
+    # dynamiques (places 8 et 14 : SO_DYN, dans l'ordre goutte, boule, boule en feu, projectile)
+    mb = open(os.path.join(mp.ETAT, ma.BOULE_ETAT + ".bin"), "rb").read()
+    def att(adr, hh, coul):
+        ind = mo.sprite2(mb, adr, hh) | (mo.sprite2(mb, adr + 4 * hh + 8, hh) << 2)
+        pal = list(ma.HEROS_PAL)
+        pal[13:16], pal[9:12] = coul[:3], coul[3:6]
+        return ind, pal
+    jeux = [("SO_GOUTTE", [(mo.sprite2(mb, ma.GOUTTE_IMAGE, ma.GOUTTE_H), [0] + ma.GOUTTE_COUL)]),
+            ("SO_BOULE", [att(a, 16, ma.BOULE_COUL[0]) for a in ma.BOULE_IMAGES[:5]]),
+            ("SO_BOULE_FEU", [att(a, 16, ma.BOULE_COUL[1]) for a in ma.BOULE_IMAGES[5:]]),
+            ("SO_PROJ", [tuple(np.hstack(x) if k == 0 else x[0] for k, x in enumerate(zip(att(a, ma.PROJ_H, ma.PROJ_COUL),
+                         att(a + 0x178, ma.PROJ_H, ma.PROJ_COUL)))) for a in ma.PROJ_IMAGES])]
+    dyn_t = []
+    for nom, liste in jeux:
+        cc = {}
+        for ind, pal in liste:
+            for v, n in zip(*np.unique(ind[ind > 0], return_counts=True)):
+                cc[pal[v]] = cc.get(pal[v], 0) + int(n)
+        dy2 = ([c for c, _ in sorted(cc.items(), key=lambda kv: -kv[1])] + [0x544, 0x767])[:2]
+        dyn_t.append(dy2)
+        dispo = [(8 + k, v) for k, v in enumerate(PLACES_FIXES) if 8 + k not in PLACES_DYN] + list(zip(PLACES_DYN, dy2))
+        cst[nom] = len(imgs)
+        for ind, pal in liste:
+            tab_c = {v: min(dispo, key=lambda kv: int(((rgb(kv[1]) - rgb(pal[v])) ** 2).sum()))[0]
+                     for v in set(ind[ind > 0].tolist())}
+            imgs.append(np.vectorize(lambda v: tab_c[v] if v else 0)(ind).astype(np.uint8))
+    cst["SO_DYN"] = "{ " + ", ".join("{ 0x%03x, 0x%03x }" % (mp.ste(a), mp.ste(b)) for a, b in dyn_t) + " }"
     # repertoire et donnees
     rep, data = bytearray(), bytearray()
     base = 12 * len(imgs)

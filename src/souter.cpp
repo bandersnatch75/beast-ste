@@ -66,6 +66,13 @@ AGT_MAIN;
 #ifndef TOUR										// mesure de la composition seule sur TOUR_N fenetres (souter_tour.h)
 #define TOUR 0
 #endif
+#ifndef DIFFICULTE								// difficulte (comme l'ecran de titre : 0 Normal, 1 Easy, 2 Story = energie
+#if AUTOTEST || BENCH || FIGE || defined(TRACE)	//  + 0, 10, 30) ; Story pour les essais au joystick, Normal pour les
+#define DIFFICULTE 0							//  variantes de test (comparees a beast-falcon)
+#else
+#define DIFFICULTE 2
+#endif
+#endif
 #ifndef LOGIQUE									// 1 : logique de l'arbre (src/arbre.inl) ; 0 : camera libre (mesures, verifications)
 #if (AUTOTEST && AUTOTEST < 7) || BENCH || (FIGE && AUTOTEST < 7) || TOUR
 #define LOGIQUE 0
@@ -134,6 +141,10 @@ static u8 sauve[NB_TAMPONS][SAUVE_TAILLE];
 static u16 masque_tampon[3 * SO_HEROS_H];
 static s16 heros_img;							// image du heros (rang dans SO_HEROS)
 static const u8 *carte;
+// tuiles animees : exemplaires de la carte (indice, tuile d'origine ; plus loin : tuiles_animees)
+static const int ANIM_MAX = 8;
+static s16 anim_n, anim_i[ANIM_MAX];
+static u8 anim_t[ANIM_MAX], anim_sale[ANIM_MAX];	// (sale : bit b = a redessiner dans le tampon b)
 
 #include "arbre.inl"
 
@@ -235,6 +246,14 @@ static bool charger(const char *nom)
 	}
 	for (s16 i = 0; i < 3 * SO_NTUILES * 26; i++)
 		cdeb[i] += code;
+#if LOGIQUE
+	for (s16 i = 0; i < SO_COLS * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
+		if (carte[i] == 0x58 || carte[i] == 0x4f)
+		{
+			anim_i[anim_n] = i;
+			anim_t[anim_n++] = carte[i];
+		}
+#endif
 	fond += (u32)SO_PAD * FOND_LIGNE;			// (marges avant et apres : lignes hors de la fenetre)
 	return true;
 }
@@ -246,6 +265,49 @@ static bool charger(const char *nom)
 // par appel de souter_pleins, src/compo_sout.s)
 static const u8 *fond_fen;						// fond de l'image : ligne 0 de la fenetre, groupe w0 (fige)
 static s16 fen_w0, fen_y0;
+
+// tuiles animees (pleines dans l'arbre) : exemplaires de la carte (indice, tuile d'origine) ; a chaque changement
+// d'image, la carte (pour les groupes qui entreront dans la fenetre) et les cellules visibles de chaque tampon
+
+static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz);
+#if LOGIQUE
+static void tuiles_animees()					// (apres la logique : images du moment dans la carte)
+{
+	for (s16 k = 0; k < anim_n; k++)
+	{
+		s16 i = anim_i[k];
+		u8 t = tuile_animee(anim_t[k]);
+		if (carte[i] == t)
+			continue;
+		((u8 *)carte)[i] = t;
+		cases[3 * i] = 25 * t;
+		cases[3 * i + 1] = 26 * t;
+		cases[3 * i + 2] = 4 * t;
+		anim_sale[k] = (1 << NB_TAMPONS) - 1;
+	}
+}
+
+static void tuiles_animees_dessiner(s16 b, s16 w0, s16 y0)	// cellules visibles a redessiner dans le tampon b
+{
+	for (s16 k = 0; k < anim_n; k++)
+	{
+		if (!(anim_sale[k] & (1 << b)))
+			continue;
+		anim_sale[k] &= ~(1 << b);
+		s16 c = anim_i[k] / SO_RANGEES, r = anim_i[k] % SO_RANGEES;
+		s16 wa = 2 * c, wz = wa + 2, ya = 25 * r, yz = ya + 25;
+		if (wa < w0)
+			wa = w0;
+		if (wz > w0 + NG)
+			wz = w0 + NG;
+		if (ya < y0)
+			ya = y0;
+		if (yz > y0 + FH)
+			yz = y0 + FH;
+		pleins_rect(b, wa, wz, ya, yz);
+	}
+}
+#endif
 
 static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 {
@@ -440,12 +502,27 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		if (hh > 0)
 			dessiner_image(b, cam, y0, (s16)al(en + 8), e.x - arbre_camera() - 239, e.vy, 0, hh);
 	}
-	if (m_actif && !m_retard && m_y >= 0x3c)	// creature (comme dessiner_monstre de beast-falcon) ; derriere le
+	if (m_actif && !gouttes && !m_retard && m_y >= 0x3c)	// creature (comme dessiner_monstre de beast-falcon) ; derriere le
 	{											//  premier plan (fiches 2-4) : pas encore, dessinee devant
 		s16 d = m_x - arbre_base();
 		if (d >= -0x4e && d < 0x52)
 			dessiner_image(b, cam, y0, cr_image(m_img), SO_HEROS_X + 2 * d, m_y - M_VSTART);
 	}
+	if (b_etat && !m_actif && s_rang == 0x26)	// boule du griffon (apres la creature, qui passe avant)
+	{
+		s16 x = b_wx - arbre_camera() - 128;
+		if (x > -16 && x < 304)
+			dessiner_image(b, cam, y0, b_img < 5 ? SO_BOULE + b_img : SO_BOULE_FEU + b_img - 5, x, b_y - M_VSTART);
+	}
+	if (p_actif)								// projectile de l'objet 1
+		dessiner_image(b, cam, y0, SO_PROJ + pj_img + (p_droite ? 2 : 0), 2 * p_x - 128, p_y - M_VSTART);
+	if (gouttes)								// gouttes (dessinees meme inactives, comme l'original), derriere le
+		for (s16 k = 0; k < 2; k++)				//  premier plan dans l'original (heros_derriere) : ici devant
+		{
+			const goutte_t &g = k ? gt2 : gt1;
+			if (g.y >= M_VSTART)
+				dessiner_image(b, cam, y0, SO_GOUTTE, 2 * g.x - 128, g.y - M_VSTART);
+		}
 	if (!(mort || flash || !invuln || (image_compte & 1)))	// heros cache une image sur deux pendant
 		return;									//  l'invulnerabilite, apres le flash
 	bool g = direction < 0;
@@ -453,9 +530,12 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 	dessiner_image(b, cam, y0, heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0), SO_HEROS_X, heros_y,
 		heros_ligne0, heros_haut, c);
 	s16 ext = heros_img == H_POING ? 0 : heros_img == H_PBAS ? 1 : heros_img == H_PIED ? 2 : -1;
+	if (ext >= 0 && ext < 2 && arme == 1)		// objet 1 en main, bras tendu : poing anime
+		ext = SO_ARME1 + 4 * ext + arme_img + (g ? 8 : 0);
+	else if (ext >= 0)
+		ext = SO_EXT + ext + (g ? 3 : 0);
 	if (ext >= 0 && !mort)
-		dessiner_image(b, cam, y0, SO_EXT + ext + (g ? 3 : 0), g ? SO_HEROS_X - 16 : SO_HEROS_X + 32, heros_y,
-			heros_ligne0, heros_haut, c);
+		dessiner_image(b, cam, y0, ext, g ? SO_HEROS_X - 16 : SO_HEROS_X + 32, heros_y, heros_ligne0, heros_haut, c);
 #else
 	dessiner_image(b, cam, y0, heros_img, SO_HEROS_X, heros_y);
 #endif
@@ -529,6 +609,9 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	fen_q = fcol;
 	PROF(8, heros_effacer(b));
 	PROF(0, pleins(b, w0, y0));
+#if LOGIQUE
+	tuiles_animees_dessiner(b, w0, y0);
+#endif
 	u32 t_dec = prof_temps();
 	// tuiles des rangees de la fenetre : 11 (paires ; demi-tuile au bord), et lignes ou elles ont des pixels
 	s16 r0 = (s16)(y0 / (s16)25), ly0 = (s16)(y0 - 25 * r0);
@@ -635,6 +718,10 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		nb_b = n;
 	}
 #endif
+#if LOGIQUE
+	if (t_bord)									// teleporteur : image decalee, toutes les lignes en mode A
+		nb_b = 0;
+#endif
 	u32 t_2 = prof_temps();
 	prof[6] += t_2 - t_1;
 	// segments de composition : lignes de chaque rangee hors du mode B (et dans la fenetre)
@@ -682,8 +769,18 @@ static u16 listes[NB_TAMPONS][LISTE_MOTS];
 // 0 a 2 lignes apres la fin de l'anneau, pas a une ligne d'une autre entree).
 enum { E_VIDEO = 1, E_BANDE1 = 2, E_BANDE2 = 4, E_BANDE0 = 8 };
 
+// teleporteur : lignes noires (index 0) en haut et en bas de la fenetre (t_bord <= 92)
+static u16 noir_lignes[92 * RUBAN_LIGNE / 2 + 8];
+
 static void preparer_liste(s16 b, s16 cam, s16 y0)
 {
+#if LOGIQUE
+	s16 tb = t_bord;							// teleporteur : t_bord lignes noires en haut, image decalee d'autant,
+#else											//  t_bord lignes noires en bas
+	s16 tb = 0;
+#endif
+	s16 Hf = H - tb;							// fin de l'image
+	s16 by[2] = { (s16)(BANDES_Y[0] + tb), (s16)(BANDES_Y[1] + tb) };
 	u16 *l = listes[b];
 	while (liste_armee == (u8 *)l) { }
 	s16 w0 = cam >> 4;
@@ -696,7 +793,18 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 	// sources des segments : A depuis la ligne 16 (ou la fin d'un segment B), B ; plus les bandes
 	s16 ib = 0;
 	s16 L = Y_DECOR;
-	while (L < H)
+	if (tb)
+	{
+		ev_t &e = ev[n++];
+		e.y = L;
+		e.f = E_VIDEO;
+		e.adr = (u32)noir_lignes;
+		e.pas = RUBAN_LIGNE;
+		e.hs = 0;
+		e.lw = 4;
+		L += tb;
+	}
+	while (L < Hf)
 	{
 		bool mode_b = ib < nb_b && b_s[ib] == L;
 		ev_t &e = ev[n++];
@@ -711,12 +819,12 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 			L = b_e[ib++];
 			continue;
 		}
-		s16 p = (s16)((y0 + L - Y_DECOR) % R);
+		s16 p = (s16)((y0 + L - Y_DECOR - tb) % R);
 		e.adr = (u32)ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0;
 		e.pas = RUBAN_LIGNE;
 		e.hs = hs_a;
 		e.lw = lw_a;
-		s16 fin = ib < nb_b ? b_s[ib] : H;		// fin du segment A
+		s16 fin = ib < nb_b ? b_s[ib] : Hf;		// fin du segment A
 		s16 wl = L + (R - p);					// ligne qui lirait la position R de l'anneau
 		if (wl + 2 < fin)						// changement d'adresse necessaire (sinon : positions R, R + 1)
 		{
@@ -724,7 +832,7 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 			for (s16 d = 0; d < 3; d++)
 			{
 				j = wl + d;
-				if (!proche(j, L) && !proche(j, BANDES_Y[0]) && !proche(j, BANDES_Y[1]) && !proche(j, fin))
+				if (!proche(j, L) && !proche(j, by[0]) && !proche(j, by[1]) && !proche(j, fin))
 					break;
 			}
 			ev_t &w = ev[n++];
@@ -737,10 +845,22 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 		}
 		L = fin;
 	}
+	if (tb)
+	{
+		ev_t &e = ev[n++];
+		e.y = Hf;
+		e.f = E_VIDEO;
+		e.adr = (u32)noir_lignes;
+		e.pas = RUBAN_LIGNE;
+		e.hs = 0;
+		e.lw = 4;
+	}
 	// bandes de couleurs : fusionnees avec une entree de la meme ligne, sinon inserees (ordre des lignes)
 	for (s16 k = 0; k < 2; k++)
 	{
-		s16 yb = BANDES_Y[k];
+		s16 yb = by[k];
+		if (yb >= Hf)							// (teleporteur : dans les lignes noires du bas)
+			continue;
 		s16 i = 0;
 		while (i < n && ev[i].y < yb)
 			i++;
@@ -797,14 +917,26 @@ static void composer(s16 b, s16 cam, s16 y0, s16 fcol)
 #endif
 	}
 #if LOGIQUE
-	if (m_actif)								// places 8 et 14 : couleurs de la creature active (lignes 0-199)
+	static const u16 so_dyn[][2] = SO_DYN;		// (objets en sprites : goutte, boule, boule en feu, projectile)
+	const u16 *c = 0;							// places 8 et 14 (lignes 0-199) : couleurs des gouttes, sinon de la
+	if (gouttes)								//  creature active, sinon de la boule, sinon du projectile
+		c = so_dyn[0];
+	else if (m_actif)
+		c = cr_coul(m_rang);
+	else if (b_etat && s_rang == 0x26)
+		c = so_dyn[b_img < 5 ? 1 : 2];
+	else if (p_actif)
+		c = so_dyn[3];
+	if (c)
 	{
-		const u16 *c = cr_coul(m_rang);
 		pal_bandeau[b][8] = c[0];
 		pal_bandeau[b][14] = c[1];
 	}
 	if (flash && !mort)							// heros touche : silhouette blanche (place 14, comme le pagne de la
 		pal_bandeau[b][FLASH_COUL] = 0xfff;		//  plaine) ; la 2e couleur de la creature l'est aussi, 5 ticks
+#endif
+#if LOGIQUE
+	tuiles_animees();
 #endif
 	composer_fenetre(b, cam, y0, fcol);
 	PROF(2, preparer_liste(b, cam, y0));
@@ -1029,6 +1161,18 @@ int AGT_EntryPoint()
 					tr[6] = m_x;
 					tr[7] = m_y;
 					tr[8] = energie;
+#ifdef TRACE_BOULE								// (boule : etat, y, image ; x du projectile)
+					tr[9] = b_etat;
+					tr[10] = b_y;
+					tr[11] = b_img;
+					tr[12] = p_x;
+#else
+#ifdef TRACE_GOUT								// (gouttes : mots actif, x/y de chacune)
+					tr[9] = gt1.w;
+					tr[10] = (gt1.x << 8) | gt1.y;
+					tr[11] = gt2.w;
+					tr[12] = (gt2.x << 8) | gt2.y;
+#else
 #ifdef TRACE_GUER								// (guerrier : 1 = A, 2 = B, 3 = A de gauche, 4 = B de gauche)
 					{
 						const guer_t &g = TRACE_GUER == 1 ? ens_a : TRACE_GUER == 2 ? ens_b : TRACE_GUER == 3 ? ensg_a : ensg_b;
@@ -1048,6 +1192,8 @@ int AGT_EntryPoint()
 					tr[10] = enb[0].x;
 					tr[11] = enb[0].y;
 					tr[12] = enb[0].pas;
+#endif
+#endif
 #endif
 #endif
 				}
