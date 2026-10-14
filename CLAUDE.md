@@ -119,7 +119,7 @@ ce qui etait impossible avec le Videl du Falcon.
   `SOUTERK2`-`KB` (couleurs des bandes comparees a beast-falcon, `-DTRACE_BANDES`), `SOUTERKC` (point avance de la
   zone 3), `SOUTERJZ`/`JR`/`JU`/`JV` (joystick : avant le monstre avec l'objet 1, devant le gardien avec
   l'objet de la zone 3, pres de la porte du bas avec la 2e cle, a droite du levier) ; `-DSANS_MONSTRE`, `-DARBRE_LEVIER`, `-DTRACE_MON`, `-DTRACE_EB1` ; son :
-  `SONPUITS.BIN`/`.COR` (banque de beast-falcon), `-DSON=0`, `-DSON_FREQ=1` (12517 Hz), `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
+  `SONPUITS.BIN`/`.COR` (banque de beast-falcon), `-DSON=0`, `-DCOMPTEUR_ANIME=1` (coeur anime ; defaut : fixe), `-DSON_FREQ=1` (12517 Hz), `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
   (0 Normal, 1 Easy, 2 Story : energie + 0, 10, 30) : Story par defaut dans `SOUTER.PRG`, Normal dans les variantes de
   test (comparees a beast-falcon), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).

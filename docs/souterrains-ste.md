@@ -408,6 +408,12 @@ il reste 187 Ko libres sur 4 Mo au lancement de SOUTER.PRG (dans le jeu complet,
 - Son : le cout reste le principal (couloir des guerriers : 198 / 226 images a 2 / 3 VBL avec le son, 490 / 37 sans ;
   gouttes : 228 / 86 / 93 a 4 VBL, 314 / 154 sans). `SOUTERQ1` / `Q2` : ces mesures sans le son.
 
+### Compteur fixe (2026-10-14, choix du proprietaire)
+Comme la plaine : coeur fixe (image 4, `COMPTEUR_IMAGE` ; `-DCOMPTEUR_ANIME=1` : anime) ; le bandeau n'est plus
+redessine qu'au changement d'energie ou des cles (avant : a chaque image du coeur, dans chacun des 3 tampons). Gain
+(images a 2 / 3 / 4 VBL, avec le son) : script 1 de l'arbre 275 / 93 -> 344 / 51 ; couloir des guerriers 198 / 226 ->
+347 / 131 ; gouttes 228 / 86 / 93 -> 246 / 125 / 56.
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe

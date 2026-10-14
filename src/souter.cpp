@@ -48,6 +48,12 @@ AGT_MAIN;
 #ifndef SON_FREQ
 #define SON_FREQ 0								// 0 = 6258 Hz (choix du proprietaire pour la plaine), 1 = 12517 Hz
 #endif
+#ifndef COMPTEUR_ANIME
+#define COMPTEUR_ANIME 0						// bandeau : 1 = coeur anime (redessine a chaque image du coeur) ; 0 = fixe,
+#endif											//  comme la plaine (le bandeau n'est redessine qu'au changement d'energie)
+#ifndef COMPTEUR_IMAGE
+#define COMPTEUR_IMAGE 4						// image du coeur fixe (celle de la plaine : choix du proprietaire)
+#endif
 #ifndef ZONE_DEPART								// (camera libre : jeu de tuiles du depart, 2 = souterrain du puits)
 #define ZONE_DEPART 1
 #endif
@@ -749,14 +755,15 @@ static void bandeau_dessiner(s16 b)
 		e = 99;
 	s16 dz = e / 10, u = e % 10;
 	bool c2 = cle2 && !porte_basse;				// (2e cle : effacee a l'ouverture de la porte du bas, $31d7e)
-	s16 g = (s16)((c2 << 13) | (cle << 12) | (coeur_img << 8) | (dz << 4) | u);
+	s16 ci = COMPTEUR_ANIME ? coeur_img : COMPTEUR_IMAGE;
+	s16 g = (s16)((c2 << 13) | (cle << 12) | (ci << 8) | (dz << 4) | u);
 	if (sig[b] == g)
 		return;
 	sig[b] = g;
 	u8 *t = bandeau[b];
 	for (s16 y = 0; y < Y_DECOR; y++)			// groupes 1-4 (x 16-79) remis au noir
 		memset(t + BANDEAU_LIGNE * y + 8, 0, 32);
-	image_fixe(t, SO_COEUR + coeur_img, SO_HUD_COEUR_X, 0);
+	image_fixe(t, SO_COEUR + ci, SO_HUD_COEUR_X, 0);
 	image_fixe(t, SO_CHIFFRES + dz, SO_HUD_DIZ_X, 1);
 	image_fixe(t, SO_CHIFFRES + u, SO_HUD_UNI_X, 1);
 	for (s16 y = 0; y < Y_DECOR; y++)			// icones des cles (groupes 16-18)
