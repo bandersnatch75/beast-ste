@@ -429,6 +429,16 @@ le son ~+15 % partout.
   294 / 162 -> 463 / 55, sans 527 / 12 -> 545 / 0 ; gouttes avec le son 237 / 108 / 70 -> 292 / 150 / 14, sans 314 / 154
   -> 488 / 38 ; monstre : peu de gain (une image de 160x150 pleine).
 
+### Logique (2026-10-14)
+Profil detaille (`-DPROFIL` : postes de `arbre_tick`) : le heros ne coute que 2 (centiemes de VBL par image) ; le
+systeme B (6-7) et les creatures (5) parcouraient a chaque tick toutes leurs tables (22 groupes, 48 fiches, 28 bases
+d'arret). **Index par zone et rangee** (`index_construire`, au depart ; ordre des tables garde) : systeme B 6 -> 2,
+creatures 5 -> 0-1, logique 26 -> 17 (guerriers), 28 -> 19 (gouttes), 23 -> 14 (monstre). Le reste : guerriers 4-5,
+fonctions de fin de tick negligeables (le chronometre lui-meme coute ~0.3 par point de mesure et par image).
+Aussi : `script_joystick` (tests) lit le script de proche en proche (il le reparcourait depuis le debut a chaque tick,
+ce qui gonflait la logique mesuree). Traces toutes identiques a beast-falcon. Affichage avec le son (images a 2 / 3 /
+4 VBL) : guerriers 463 / 55 -> 518 / 18 ; gouttes 292 / 150 / 14 -> 340 / 134 / 2 ; script 1 344 / 51 -> 355 / 44.
+
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
 creatures tient sur un octet dans l'original (`$37c2b`, `sub_2e58c` : `sub.b` du defilement vertical) ; la guepe

@@ -222,8 +222,10 @@ static s16 b_etat, p_actif, arme, boule_brisee, arme_img, arme_cpt;
 static s16 t_phase, t_cpt, t_bord;				// teleporteur : phase (0, 1 fermeture, 2 ouverture) ; lignes cachees
 static s16 p_droite, p_x, p_y, pj_cpt, pj_img;	// projectile de l'objet 1 (plus loin)
 
+static void index_construire();
 static void arbre_depart()
 {
+	index_construire();
 #ifdef ARBRE_X										// (test : -DARBRE_X=n -DARBRE_RANG=r : depart ailleurs, comme beast-falcon)
 	a_x = ARBRE_X;
 #else
@@ -506,15 +508,37 @@ static void monstre_logique()					// loc_35412
 		frapper_heros();
 }
 
+// index des tables par zone (1-3) et rangee, dans l'ordre des tables (le premier qui correspond reste le meme) : fiches
+// des creatures, bases d'arret, groupes du systeme B ; fait une fois (index_construire, au depart)
+struct index_t { u8 deb[4][SO_RANGEES], n[4][SO_RANGEES]; u8 liste[64]; };
+static index_t ix_cr, ix_ar, ix_eb;
+static const u8 *eb_groupes[32];				// (adresse de chaque groupe du systeme B)
+
+static void index_ajouter(index_t &ix, s16 nb, s16 (*zone)(s16), s16 (*rang)(s16))
+{
+	s16 k = 0;
+	for (s16 z = 1; z < 4; z++)
+		for (s16 r = 0; r < SO_RANGEES; r++)
+		{
+			ix.deb[z][r] = (u8)k;
+			for (s16 i = 0; i < nb; i++)
+				if (zone(i) == z && rang(i) == r)
+					ix.liste[k++] = (u8)i;
+			ix.n[z][r] = (u8)(k - ix.deb[z][r]);
+		}
+}
+
 static void creatures_logique()					// sub_29c68 ; sous-zone = rangee $382e2
 {
 	s16 base = arbre_base();
-	const u8 *f = cr_fiches();
 	static const struct { s16 base, sz; const s16 *pris; } objets_pris[] = {	// objets pris : plus d'apparition
 		{ 0x669, 0x2e, &cle }, { 0x6ea, 0x33, &potion }, { 0x652, 0x33, &potion }, { 0x1fdc, 0x1c, &potion3 },	//  (sub_29e22)
 		{ 0x2046, 0x21, &potion3 }, { 0x1c86, 0, &cle2 }, { 0x1c4f, 0x24, &objet3 } };
-	for (s16 i = 0; i < aw(ob_crea + 16); i++, f += CF_TAILLE)
-		if (aw(f) == base && aw(f + 8) == s_rang && aw(f + 16) == a_zone)
+	const u8 *li = ix_cr.liste + ix_cr.deb[a_zone][s_rang];
+	for (s16 k = ix_cr.n[a_zone][s_rang]; k > 0; k--)
+	{
+		const u8 *f = cr_fiches() + CF_TAILLE * *li++;
+		if (aw(f) == base)
 		{
 			bool pris = false;
 			for (const auto &o : objets_pris)
@@ -529,15 +553,19 @@ static void creatures_logique()					// sub_29c68 ; sous-zone = rangee $382e2
 			monstre_logique();
 			return;
 		}
-	const u8 *a = ob_crea + al(ob_crea + 12);	// bases d'arret (base, sous-zone, zone)
-	for (s16 i = 0; i < aw(ob_crea + 18); i++, a += 6)
-		if (aw(a) == base && aw(a + 2) == s_rang && aw(a + 4) == a_zone && m_actif && !s_sous)
+	}
+	li = ix_ar.liste + ix_ar.deb[a_zone][s_rang];	// bases d'arret (base, sous-zone, zone)
+	for (s16 k = ix_ar.n[a_zone][s_rang]; k > 0; k--)
+	{
+		const u8 *a = ob_crea + al(ob_crea + 12) + 6 * *li++;
+		if (aw(a) == base && m_actif && !s_sous)
 		{
 			if (m_fiche[13] || m_fiche[12])
 				m_actif = 0;
 			else
 				m_arret = 1;
 		}
+	}
 	monstre_logique();
 }
 
@@ -620,6 +648,25 @@ static void eb_visible(eb_t &e)
 	e.vt = (s16)a_ticks;
 }
 
+static void index_construire()
+{
+	static bool fait = false;
+	if (fait)
+		return;
+	fait = true;
+	index_ajouter(ix_cr, aw(ob_crea + 16), [](s16 i) { return aw(cr_fiches() + CF_TAILLE * i + 16); },
+		[](s16 i) { return aw(cr_fiches() + CF_TAILLE * i + 8); });
+	index_ajouter(ix_ar, aw(ob_crea + 18), [](s16 i) { return aw(ob_crea + al(ob_crea + 12) + 6 * i + 4); },
+		[](s16 i) { return aw(ob_crea + al(ob_crea + 12) + 6 * i + 2); });
+	const u8 *g = ob_enb + 20;
+	for (s16 n = 0; n < aw(ob_enb + 12); n++)
+	{
+		eb_groupes[n] = g;
+		g += 8 + EB_OBJ * aw(g + 6);
+	}
+	index_ajouter(ix_eb, aw(ob_enb + 12), [](s16 i) { return aw(eb_groupes[i]); }, [](s16 i) { return aw(eb_groupes[i] + 4); });
+}
+
 static void ennemis_logique()
 {
 	s16 base = arbre_base();
@@ -628,12 +675,13 @@ static void ennemis_logique()
 		vivant |= enb[i].actif != 0;
 	if (!vivant)								// aucun objet : un groupe a faire apparaitre ?
 	{
-		const u8 *g = ob_enb + 20;
-		for (s16 n = aw(ob_enb + 12); n > 0; n--)
+		const u8 *li = ix_eb.liste + ix_eb.deb[a_zone][s_rang];
+		for (s16 n = ix_eb.n[a_zone][s_rang]; n > 0; n--)
 		{
-			s16 zz = aw(g), b = aw(g + 2), r = aw(g + 4), nb = aw(g + 6);
+			const u8 *g = eb_groupes[*li++];
+			s16 b = aw(g + 2), nb = aw(g + 6);
 			g += 8;
-			if (zz == a_zone && b == base && r == s_rang)
+			if (b == base)
 			{
 				s16 camera = arbre_camera();
 				for (s16 k = 0; k < nb; k++, g += EB_OBJ)
@@ -2583,12 +2631,14 @@ static const u16 arbre_script[] = { 30, 0, 230, J_DROITE, 238, J_FEU, 254, 0, 26
 static const u16 arbre_script[] = { 30, 0, 174, J_DROITE, 190, 0, 400, J_BAS, 410, 0, 412, J_GAUCHE, 417, 0, 545, J_GAUCHE,
 	560, 0, 800, J_BAS, 900, 0, 960, J_DROITE, 0 };
 #endif
-static u8 script_joystick()
+static u8 script_joystick()					// (de proche en proche : les ticks augmentent, sauf au depart d'une partie)
 {
-	for (const u16 *p = arbre_script; *p; p += 2)
-		if (a_ticks < (s32)p[0])
-			return (u8)p[1];
-	return 0;
+	static const u16 *p = arbre_script;
+	if (a_ticks <= 1)
+		p = arbre_script;
+	while (*p && a_ticks >= (s32)p[0])
+		p += 2;
+	return *p ? (u8)p[1] : 0;
 }
 #endif
 
@@ -2616,6 +2666,9 @@ static u8 hasard_joystick()
 
 static void arbre_tick(u8 j)
 {
+#ifdef PROFIL
+	u32 t_debut = prof_temps();
+#endif
 	a_ticks++;
 	if (!--coeur_cpt)							// coeur : une image tous les energie / 4 ticks ($3473e)
 	{
@@ -2843,6 +2896,10 @@ static void arbre_tick(u8 j)
 			saut_avant = 0;
 	}
 fin:
+#ifdef PROFIL
+	u32 t_fin = prof_temps();
+	prof_l[6] += t_fin - t_debut;				// (du debut du tick a fin : le heros)
+#endif
 	PROF_L(1, arbre_points());
 	arbre_monstre();
 	PROF_L(2, arbre_chenilles());
@@ -2869,6 +2926,9 @@ fin:
 			m_y0 = (m_y0 + d) & 0xff;
 		}
 	}
+#ifdef PROFIL
+	prof_l[7] += prof_temps() - t_fin;			// (de fin a la fin du tick)
+#endif
 	if (a_sortie || fin_partie)					// (sortie vers la plaine, fin de partie : ici, retour au depart)
 	{
 		arbre_depart();

@@ -1584,8 +1584,8 @@ int AGT_EntryPoint()
 				printf("BENCH   %-12s %ld\r\n", nom[k], c);
 			}
 		printf("BENCH   %-12s %ld\r\n", "total", (long)((u32)(tout / prof_images) * 651 * 100 / 160256));
-		static const char *nl[8] = { "", "points", "chenilles", "guerriers", "systeme B", "creatures", "", "" };
-		for (s16 k = 1; k < 6; k++)
+		static const char *nl[8] = { "", "points", "chenilles", "guerriers", "systeme B", "creatures", "heros", "fin" };
+		for (s16 k = 1; k < 8; k++)
 			printf("BENCH    logique %-10s %ld\r\n", nl[k], (long)((u32)(prof_l[k] / prof_images) * 651 * 100 / 160256));
 	}
 #endif
