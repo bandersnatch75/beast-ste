@@ -110,7 +110,16 @@ ce qui etait impossible avec le Videl du Falcon.
   (boule du griffon jusqu'au bris puis projectiles, script 14, `-DTRACE_BOULE`), `SOUTERJ1` (teleporteur, script 15) ;
   `-DARBRE_ARME1` : objet 1 en main, `SOUTERZ1`-`Z3` (rendu exact de la zone 2, `-DZONE_DEPART=2` ; reference :
   `make_souter.py --ref CAM Y0 png 0 0 2`), `SOUTERZ4`/`Z5`/`Z6` (zone 2 : scripts 17, 18, comparees a beast-falcon
-  `-DSANS_MONSTRE`), `SOUTERH6` (au hasard depuis la zone 2) ; `-DARBRE_ZONE=2|3` : depart en zone 2 ou 3, `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
+  `-DSANS_MONSTRE`), `SOUTERH6` (au hasard depuis la zone 2) ; `-DARBRE_ZONE=2|3` : depart en zone 2 ou 3,
+  `SOUTERM1`-`M3` (monstre de la zone 2 : scripts 19, 20 ; explosion avec `-DMON_COUPS=18`), `SOUTERW1`/`W2` (zone 2
+  rangee 0, 2e cle ; W2 : ecart attendu a la base `$1c2f`), `SOUTERV1`/`V2` (levier, script 24), `SOUTERX1`/`I1`
+  (bulle et objet de la zone 3), `SOUTERY1`/`Y2` (zone 2 rangee `$14`), `SOUTERR1` (gardien, script 26,
+  `-DARBRE_ARME`), `SOUTERU1` (porte du bas et puits, script 25, `-DARBRE_CLE2`), `SOUTERH7`/`H8` (au hasard : porte du
+  bas, monstre), `SOUTERS0` (sans le son), `SOUTERQ1`/`Q2` (mesures sans le son), `SOUTERPR` (creature derriere le premier plan),
+  `SOUTERK2`-`KB` (couleurs des bandes comparees a beast-falcon, `-DTRACE_BANDES`), `SOUTERKC` (point avance de la
+  zone 3), `SOUTERJZ`/`JR`/`JU`/`JV` (joystick : avant le monstre avec l'objet 1, devant le gardien avec
+  l'objet de la zone 3, pres de la porte du bas avec la 2e cle, a droite du levier) ; `-DSANS_MONSTRE`, `-DARBRE_LEVIER`, `-DTRACE_MON`, `-DTRACE_EB1` ; son :
+  `SONPUITS.BIN`/`.COR` (banque de beast-falcon), `-DSON=0`, `-DSON_FREQ=1` (12517 Hz), `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
   (0 Normal, 1 Easy, 2 Story : energie + 0, 10, 30) : Story par defaut dans `SOUTER.PRG`, Normal dans les variantes de
   test (comparees a beast-falcon), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).

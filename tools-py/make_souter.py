@@ -336,20 +336,23 @@ def images_bloc():
         exts.append(coul(e, vers))
     cst["SO_EXT"] = len(imgs)
     imgs += exts + [np.fliplr(e) for e in exts]
-    # objet 1 en main (boule du griffon brisee, table $33f6c : 4 images de 6 ticks) : l'extension devient une animation
-    # de 15 lignes, 8 lignes sous le haut du heros (+ 12 accroupi) ; 4 debout, 4 accroupi, puis retournees
-    arm = []
-    for y0 in (ma.ARME_Y, ma.ARME_Y_BAS):
-        for adr in ma.ARME1_IMAGES:
-            e = np.zeros((h.H, 16), np.uint8)
-            for k in range(2):
-                raw = np.frombuffer(hmem[adr + 4 + k * 0x1B0:adr + 4 + k * 0x1B0 + ma.ARME_H * 4], ">u2")
-                raw = raw.reshape(ma.ARME_H, 2).astype(np.int64)
-                bits = (raw[:, :, None] >> np.arange(15, -1, -1)) & 1
-                e[y0:y0 + ma.ARME_H] |= ((bits[:, 0] | (bits[:, 1] << 1)) << (2 * k)).astype(np.uint8)
-            arm.append(coul(e, vers))
-    cst["SO_ARME1"] = len(imgs)
-    imgs += arm + [np.fliplr(e) for e in arm]
+    # objet en main (beast-falcon make_assets.py ARME1_IMAGES, ARME2_IMAGES) : l'extension devient une animation de 15
+    # lignes, 8 lignes sous le haut du heros (+ 12 accroupi) ; objet 1 (boule du griffon brisee, table $33f6c : 4 images
+    # de 6 ticks, SO_ARME1), objet 2 (de la zone 3, "power punch", table $33f74 : 5 images de 3 ticks, SO_ARME2) ;
+    # debout, puis accroupi, puis retournees
+    for nom, liste in (("SO_ARME1", ma.ARME1_IMAGES), ("SO_ARME2", ma.ARME2_IMAGES)):
+        arm = []
+        for y0 in (ma.ARME_Y, ma.ARME_Y_BAS):
+            for adr in liste:
+                e = np.zeros((h.H, 16), np.uint8)
+                for k in range(2):
+                    raw = np.frombuffer(hmem[adr + 4 + k * 0x1B0:adr + 4 + k * 0x1B0 + ma.ARME_H * 4], ">u2")
+                    raw = raw.reshape(ma.ARME_H, 2).astype(np.int64)
+                    bits = (raw[:, :, None] >> np.arange(15, -1, -1)) & 1
+                    e[y0:y0 + ma.ARME_H] |= ((bits[:, 0] | (bits[:, 1] << 1)) << (2 * k)).astype(np.uint8)
+                arm.append(coul(e, vers))
+        cst[nom] = len(imgs)
+        imgs += arm + [np.fliplr(e) for e in arm]
     # compteur (bandeau, lignes 0-15) : coeur dans les places 1-7 du bandeau (BANDEAU_PAL de make_objets.py, sans
     # le fond), chiffres en degrade dans les places fixes (bruns du fonce au clair, puis 767, ddd)
     e5 = open(os.path.join(mp.ETAT, "etat5.bin"), "rb").read()
@@ -380,18 +383,20 @@ def images_bloc():
                                           for k, c in enumerate(mo.BANDEAU_PAL)) + " }"
     # icone de la cle (prise : bandeau, x 260 ; $3b790 de maison3 : 2 paires de sprites attaches 16x14, couleurs
     # 16-31 du haut de l'ecran) : couleur la plus proche parmi celles du bandeau
-    m3 = open(os.path.join(mp.ETAT, ma.HUD_CLE_ETAT + ".bin"), "rb").read()
-    w_ = np.frombuffer(m3[ma.HUD_CLE:ma.HUD_CLE + 112], ">u2").reshape(2, 14, 2).astype(int)
-    b_ = (w_[..., None] >> np.arange(15, -1, -1)) & 1
-    ind = (b_[0, :, 0] | (b_[0, :, 1] << 1)) | ((b_[1, :, 0] | (b_[1, :, 1] << 1)) << 2)
+    # (2e cle : $3f870 de passage1, x 280, meme format)
     dispo_b = places_b + [(8 + k, v) for k, v in enumerate(PLACES_FIXES) if 8 + k not in PLACES_DYN]
-    img = np.zeros(ind.shape, np.uint8)
-    for y, x in zip(*np.nonzero(ind)):
-        c = pal5[1 + y][16 + ind[y, x]]
-        img[y, x] = min(dispo_b, key=lambda kc: int(((rgb(kc[1]) - rgb(c)) ** 2).sum()))[0]
-    cst["SO_ICONE_CLE"] = len(imgs)
-    imgs.append(img)
-    cst["SO_HUD_CLE_X"] = ma.HUD_CLE_X
+    for nom, etat, adr in (("SO_ICONE_CLE", ma.HUD_CLE_ETAT, ma.HUD_CLE), ("SO_ICONE_CLE2", ma.HUD_CLE2_ETAT, ma.HUD_CLE2)):
+        m3 = open(os.path.join(mp.ETAT, etat + ".bin"), "rb").read()
+        w_ = np.frombuffer(m3[adr:adr + 112], ">u2").reshape(2, 14, 2).astype(int)
+        b_ = (w_[..., None] >> np.arange(15, -1, -1)) & 1
+        ind = (b_[0, :, 0] | (b_[0, :, 1] << 1)) | ((b_[1, :, 0] | (b_[1, :, 1] << 1)) << 2)
+        img = np.zeros(ind.shape, np.uint8)
+        for y, x in zip(*np.nonzero(ind)):
+            c = pal5[1 + y][16 + ind[y, x]]
+            img[y, x] = min(dispo_b, key=lambda kc: int(((rgb(kc[1]) - rgb(c)) ** 2).sum()))[0]
+        cst[nom] = len(imgs)
+        imgs.append(img)
+    cst["SO_HUD_CLE_X"], cst["SO_HUD_CLE2_X"] = ma.HUD_CLE_X, ma.HUD_TORCHE_X
     # creatures de l'arbre (zone 1)
     crea, ccst = creatures_bloc(imgs)
     cst.update(ccst)
@@ -417,6 +422,17 @@ def images_bloc():
             x0 = 64 - larg if droite else 0
             boite[:, x0:x0 + larg] = img
             imgs.append(boite)
+    # marges du puits (x 0-15 et 304-319 : hors de la fenetre de 288 px de l'original) : rectangle plein, dessine en
+    # silhouette noire
+    cst["SO_MARGE"] = len(imgs)
+    imgs.append(np.ones((FH, 16), np.uint8))
+    # monstre de la zone 2 (sub_3095c, etat passage1 : image $41386, 160x150 en 3 plans), couleurs du premier plan ;
+    # l'original le colle en bloc (zeros compris) dans le premier plan, lignes 0-149 : ici une image masquee
+    m2 = open(os.path.join(mp.ETAT, ETAT_Z2 + ".bin"), "rb").read()
+    t_m = ma.MONSTRE2_H * ma.MONSTRE2_L // 8
+    cst["SO_MONSTRE"] = len(imgs)
+    imgs.append(planar.planar_to_indices(m2[ma.MONSTRE2_ADR:ma.MONSTRE2_ADR + 3 * t_m], ma.MONSTRE2_L,
+                                         ma.MONSTRE2_H, 3).astype(np.uint8))
     # objets de l'arbre en sprites (beast-falcon make_assets.py creatures, souterrain ; etat "boule") : boule du
     # griffon (9 images 16x16 attachees : normale, choc 1-4, bris 5-8 dans les couleurs du feu), projectile de l'objet 1
     # (4 images 32x45 : gauche 0-1, droite 2-3), goutte (16x31, un sprite) ; chaque jeu de couleurs a ses 2 couleurs
@@ -485,40 +501,51 @@ def creatures_bloc(imgs):
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import make_assets as ma
     import make_objets as mo
-    m = open(os.path.join(mp.ETAT, ma.CREATURES_Z1_ETAT + ".bin"), "rb").read()
-    liste = [ma.CREATURES_Z1 + 0x28 * i for i in ma.CREATURES_Z1_FICHES] + [ma.CLE_MSG_FICHE, ma.POTION_MSG_FICHE]
-    fiches = [m[a:a + 0x28] for a in liste]
+    mems = {1: open(os.path.join(mp.ETAT, ma.CREATURES_Z1_ETAT + ".bin"), "rb").read(),
+            2: open(os.path.join(mp.ETAT, ma.CREATURES_Z2_ETAT + ".bin"), "rb").read(),
+            3: open(os.path.join(mp.ETAT, ma.CREATURES_Z3_ETAT + ".bin"), "rb").read()}
+    table_zones = ([(1, ma.CREATURES_Z1 + 0x28 * i) for i in ma.CREATURES_Z1_FICHES]
+                   + [(2, ma.CREATURES_Z2 + 0x28 * i) for i in range(ma.CREATURES_Z2_NB)]
+                   + [(3, ma.CREATURES_Z3 + 0x28 * i) for i in range(ma.CREATURES_Z3_NB)])
+    speciales = ([(1, ma.CLE_MSG_FICHE), (1, ma.POTION_MSG_FICHE), (3, ma.POTION3_MSG_FICHE)]
+                 + [(3, a_) for a_ in ma.OBJ3_MSG_FICHES])
+    noms = ["SO_CR_CLE_MSG", "SO_CR_POTION_MSG", "SO_CR_POTION3_MSG", "SO_CR_OBJ3_MSG", "SO_CR_OBJ3_MSG2"]
+    les_arrets = ((1, ma.CREATURES_Z1_ARRETS, ma.CREATURES_Z1_NB_ARRETS),
+                  (2, ma.CREATURES_Z2_ARRETS, ma.CREATURES_Z2_NB_ARRETS),
+                  (3, ma.CREATURES_Z3_ARRETS, ma.CREATURES_Z3_NB_ARRETS))
+    fiches = [(z, mems[z][a_:a_ + 0x28]) for z, a_ in table_zones + speciales]
     tables, images = {}, []
-    for f in fiches:
-        table, n = ma.simuler_creature(m, f)
-        e0 = m[table:table + 14]
-        if e0[9] and e0[8] == 1:            # attend l'evenement de la base $63a (evt_63a)
-            n = max(n, ma.simuler_creature(m, f, debut=1)[1])
+    for k_f, (z, f) in enumerate(fiches):
+        table, n = ma.simuler_creature(mems[z], f)
+        e0 = mems[z][table:table + 14]
+        if z == 1 and k_f < len(table_zones) and e0[9] and e0[8] == 1:   # attend l'evenement de la base $63a
+            n = max(n, ma.simuler_creature(mems[z], f, debut=1)[1])
         coul = struct.unpack(">6H", f[0xE:0x1A])
-        n = max(n, tables.get(table, (0,))[0])
-        tables[table] = (n, coul, f[0x24])
+        n = max(n, tables.get((z, table), (0,))[0])
+        tables[(z, table)] = (n, coul, f[0x24])
     d_tab, off_tab = bytearray(), {}
-    for table, (n, coul, att) in tables.items():
-        off_tab[table] = len(d_tab)
+    for (z, table), (n, coul, att) in tables.items():
+        off_tab[(z, table)] = len(d_tab)
         for i in range(n):
-            e = m[table + 14 * i:table + 14 * (i + 1)]
+            e = mems[z][table + 14 * i:table + 14 * (i + 1)]
             img, dy, dx, dyt, hh, dur, boucle, ret, cn, c = struct.unpack(">LbbbBBBhBB", e)
-            cle = (img, hh, coul, att)
-            if cle not in images:
-                images.append(cle)
-            d_tab += struct.pack(">hhhhhhhhhh", images.index(cle), dy, dx, dyt, hh, dur, 1 if boucle else 0,
+            cle_ = (z, img, hh, coul, att)
+            if cle_ not in images:
+                images.append(cle_)
+            d_tab += struct.pack(">hhhhhhhhhh", images.index(cle_), dy, dx, dyt, hh, dur, 1 if boucle else 0,
                                  ret // 14, cn, c)
     d_fiches = bytearray()
-    for f in fiches:
+    for z, f in fiches:
         base, sz, x, xlim = struct.unpack(">HHhh", f[:8])
         derriere = ((1 if struct.unpack(">H", f[0x1E:0x20])[0] == 0x23 else 0)
                     | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0))
-        d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[struct.unpack(">L", f[8:12])[0]], sz,
-                                f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], 1, derriere)
-    arrets = b"".join(m[ma.CREATURES_Z1_ARRETS + 4 * i:ma.CREATURES_Z1_ARRETS + 4 * i + 4] + struct.pack(">H", 1)
-                      for i in range(ma.CREATURES_Z1_NB_ARRETS))
+        d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[(z, struct.unpack(">L", f[8:12])[0])], sz,
+                                f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], z, derriere)
+    arrets = b"".join(mems[z][a_ + 4 * i:a_ + 4 * i + 4] + struct.pack(">H", z)
+                      for z, a_, n in les_arrets for i in range(n))
     # couleurs des images (avant la conversion) ; par jeu de couleurs (fiches) : ses 2 plus frequentes -> places 8, 14
-    def indices(adr, hh, coul, att):
+    def indices(z, adr, hh, coul, att):
+        m = mems[z]
         c29 = list(coul[:3])
         c25 = [c or ma.HEROS_PAL[9 + k] for k, c in enumerate(coul[3:])]
         if att == 1:
@@ -530,23 +557,15 @@ def creatures_bloc(imgs):
             pal = [0] + c29
         return ind, pal
     compte = {}
-    for adr, hh, coul, att in images:
-        ind, pal = indices(adr, hh, coul, att)
+    for z, adr, hh, coul, att in images:
+        ind, pal = indices(z, adr, hh, coul, att)
         cc = compte.setdefault((coul, att), {})
         for v, n in zip(*np.unique(ind[ind > 0], return_counts=True)):
             cc[pal[v]] = cc.get(pal[v], 0) + int(n)
     dyn = {k: ([c for c, _ in sorted(cc.items(), key=lambda kv: -kv[1])] + [0x544, 0x767])[:2] for k, cc in compte.items()}
     rangs = []
-    for adr, hh, coul, att in images:
-        c29 = list(coul[:3])
-        c25 = [c or ma.HEROS_PAL[9 + k] for k, c in enumerate(coul[3:])]
-        if att == 1:                        # attaches : 16 couleurs (celles du heros ; 25-27 et 29-31 de la fiche)
-            ind = mo.sprite2(m, adr, hh) | (mo.sprite2(m, adr + 4 * hh + 8, hh) << 2)
-            pal = list(ma.HEROS_PAL)
-            pal[13:16], pal[9:12] = c29, c25
-        else:                               # 2 sprites cote a cote : couleurs 29-31
-            ind = np.hstack([mo.sprite2(m, adr, hh), mo.sprite2(m, adr + 4 * hh + 8, hh)])
-            pal = [0] + c29
+    for z, adr, hh, coul, att in images:     # attaches : 16 couleurs (celles du heros ; 25-27 et 29-31 de la fiche) ;
+        ind, pal = indices(z, adr, hh, coul, att)  # sinon 2 sprites cote a cote : couleurs 29-31
         dy2 = dyn[(coul, att)]
         dispo = ([(8 + k, v) for k, v in enumerate(PLACES_FIXES) if 8 + k not in PLACES_DYN]
                  + list(zip(PLACES_DYN, dy2)))
@@ -559,52 +578,62 @@ def creatures_bloc(imgs):
     o_arr = CR_ENTETE + len(d_fiches)
     o_tab = o_arr + len(arrets)
     o_offs = o_tab + len(d_tab)
-    tete = struct.pack(">LLLLHH", o_tab, o_offs, 0, o_arr, len(ma.CREATURES_Z1_FICHES), len(arrets) // 6)
-    cst = {"SO_CR_CLE_MSG": len(ma.CREATURES_Z1_FICHES), "SO_CR_POTION_MSG": len(ma.CREATURES_Z1_FICHES) + 1,
-           "SO_CR_ENTETE": CR_ENTETE}
+    tete = struct.pack(">LLLLHH", o_tab, o_offs, 0, o_arr, len(table_zones), len(arrets) // 6)
+    cst = {nom: len(table_zones) + k for k, nom in enumerate(noms)}
+    cst["SO_CR_ENTETE"] = CR_ENTETE
+    cst["SO_CR_Z3"] = len(ma.CREATURES_Z1_FICHES) + ma.CREATURES_Z2_NB   # premiere fiche de la zone 3
     # couleurs dynamiques de chaque fiche (places 8 et 14), apres les rangs des images : o_coul = o_offs + len(offs)
     coul_f = b"".join(struct.pack(">2H", *[mp.ste(c) for c in dyn[(struct.unpack(">6H", f[0xE:0x1A]), f[0x24])]])
-                      for f in fiches)
+                      for _, f in fiches)
     cst["SO_CR_COUL"] = o_offs + len(offs)
     return tete + bytes(d_fiches) + arrets + bytes(d_tab) + offs + coul_f, cst
 
 
 def enb_bloc(imgs):
-    """ENB : systeme B de l'arbre-maison (zone 1, table $43176 de maison3, 3 groupes ; beast-falcon make_assets.py
-    ennemis_b_souterrain) : en-tete (longs : decalages des scripts, des entetes d'images ; mot : nombre de groupes ;
-    20 octets en tout), groupes (mots zone, base, rangee, nombre d'objets, puis les objets de 18 o : mots x, y, base
-    min, base max, y limite, x limite, premiere etape, rang du script ; octets frappable, projete), scripts (mot
-    nombre d'etapes, puis etapes de 16 o : mots image, dx, dy, duree, boucle, retour, octets N, compteur, puis 2 mots),
-    entetes d'images (mots largeur en groupes, hauteur, longs 0 et rang dans IMG). Couleurs du premier plan (1-7) :
-    les places 1-7 (celles des bandes)."""
+    """ENB : systeme B des souterrains (zones 1-3 : maison3, passage1, puits3 ; beast-falcon make_assets.py
+    ennemis_b_souterrain) : en-tete (longs : decalages des scripts, des entetes d'images, 0 ; mots : nombre de groupes,
+    rang de la 1re image de l'explosion (7 images), rangs des scripts du levier leve et baisse ; 20 octets en tout),
+    groupes (mots zone, base, rangee, nombre d'objets, puis les objets de 18 o : mots x, y, base min, base max, y limite,
+    x limite, premiere etape, rang du script ; octets frappable, projete), scripts (mot nombre d'etapes, puis etapes de
+    16 o : mots image, dx, dy, duree, boucle, retour, octets N, compteur, puis 2 mots), entetes d'images (mots largeur
+    en groupes, hauteur, longs 0 et rang dans IMG). Couleurs du premier plan (1-7) : les places 1-7 (celles des
+    bandes)."""
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import make_assets as ma
-    z, etat, table, nb = ma.ENNEMIS_B_SOUT[0]
-    m = open(os.path.join(mp.ETAT, etat + ".bin"), "rb").read()
-    zones = [(z, ma.eb_groupes(m, table, nb))]
-    scripts, images = ma.eb_scripts_images(zones, {z: m})
+    mems, zones = {}, []
+    for z, etat, table, nb in ma.ENNEMIS_B_SOUT:
+        mems[z] = open(os.path.join(mp.ETAT, etat + ".bin"), "rb").read()
+        zones.append((z, ma.eb_groupes(mems[z], table, nb)))
+    scripts, images = ma.eb_scripts_images(zones, mems)
+    scripts[(2, ma.LEVIER_BAISSE)] = 1  # (etape 1 du levier, qui boucle sur elle-meme)
+    st = mems[2][ma.LEVIER_BAISSE:ma.LEVIER_BAISSE + 0x14]
+    images[(2, struct.unpack(">L", st[:4])[0])] = (st[12], st[13], struct.unpack(">H", st[14:16])[0])
+    for k in range(ma.EXPLOSION_NB):
+        images[(3, ma.EXPLOSION + k * 0x168)] = (2, 30, 120)
     img_rang = {a: i for i, a in enumerate(sorted(images))}
+    expl = img_rang[(3, ma.EXPLOSION)]
     scr_rang = {a: i for i, a in enumerate(sorted(scripts))}
     d_grp, n = bytearray(), 0
     for zz, groupes in zones:
         for base, rang, fiches in groupes:
             d_grp += struct.pack(">HHHH", zz, base, rang, len(fiches)) + ma.eb_objets(fiches, zz, scr_rang)
             n += 1
-    d_scr = ma.eb_scripts_bin(scripts, {z: m}, img_rang, images)
+    d_scr = ma.eb_scripts_bin(scripts, mems, img_rang, images)
     entetes = bytearray()
     for zz, cle in sorted(images):
         adr = cle & 0xFFFFFF
         w, hh, plan = images[(zz, cle)]
         ind = np.zeros((hh, 16 * w), np.uint8)
         for p_ in range(3):
-            b_ = np.frombuffer(m[adr + p_ * plan:adr + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
+            b_ = np.frombuffer(mems[zz][adr + p_ * plan:adr + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
             ind |= np.unpackbits(b_, axis=1) << p_
         entetes += struct.pack(">HHLL", w, hh, 0, len(imgs))
         imgs.append(ind.astype(np.uint8))
     o_scr = 20 + len(d_grp)
     o_ent = o_scr + len(d_scr)
-    print(f"systeme B de l'arbre : {n} groupes, {len(scripts)} scripts, {len(images)} images")
-    return struct.pack(">LLLHHHH", o_scr, o_ent, 0, n, 0, 0, 0) + bytes(d_grp) + bytes(d_scr) + bytes(entetes)
+    print(f"systeme B des souterrains : {n} groupes, {len(scripts)} scripts, {len(images)} images")
+    return struct.pack(">LLLHHHH", o_scr, o_ent, 0, n, expl, scr_rang[(2, ma.LEVIER_LEVE)],
+                       scr_rang[(2, ma.LEVIER_BAISSE)]) + bytes(d_grp) + bytes(d_scr) + bytes(entetes)
 
 
 def mort_table():

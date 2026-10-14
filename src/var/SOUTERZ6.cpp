@@ -4,5 +4,6 @@
 #define ARBRE_X 1400
 #define ARBRE_RANG 12
 #define TRACE 600
+#define SANS_MONSTRE
 #define TRACE_GUER 1
 #include "../souter.cpp"

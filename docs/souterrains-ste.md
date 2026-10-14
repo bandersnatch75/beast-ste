@@ -313,8 +313,8 @@ Portes de beast-falcon (`arbre_gouttes`, `arbre_boule`, `boule_coup`, `arme_logi
 - **Griffon** : il bloque la marche a gauche (original `$2ee64` : sous terre, base `$6a4` rangee `$26`), test absent de
   beast-falcon (le heros y traversait le griffon jusqu'au mur de lave) : corrige ici, a porter sur le Falcon
   (`docs/ecarts-falcon.md`). `SOUTERK1` : a gauche depuis la droite du griffon (arret a a_x 332).
-- Ecart : les gouttes (et le heros, `heros_derriere`) sont derriere le premier plan dans l'original ; ici devant (la
-  priorite du heros derriere le premier plan n'est pas encore faite).
+- Les gouttes (et le heros, `heros_derriere`) sont derriere le premier plan, comme l'original (priorite faite ensuite :
+  voir la revue du proprietaire).
 Verifie tick par tick contre beast-falcon (copie de travail, scripts 34, 15 (le sien), 35) : `SOUTERD1` (gouttes,
 depart de BEASTS, 549 ticks dont 117 avec des gouttes, `-DTRACE_GOUT`), `SOUTERE1` (boule : chocs, bris, projectiles,
 547 ticks, `-DTRACE_BOULE`), `SOUTERJ1` (teleporteur, 224 ticks) ; les traces precedentes restent identiques (le
@@ -343,6 +343,70 @@ Verifie : rendu exact de la zone 2 (`SOUTERZ1`-`Z3` : 2 vues figees, 150 images 
 `-DSANS_MONSTRE`) : `SOUTERZ4` (script 7 : passage en zone 2 et retour) et `SOUTERZ5` (a droite en zone 2 : guerriers
 de la rangee `$c`, coups recus), 299 ticks chacune ; traces de l'arbre inchangees ; tests au hasard H1-H6 sans
 plantage (`SOUTERH6` : depart en zone 2, `-DARBRE_ZONE=2`).
+
+### Zones 2-3 completes, le puits, le son (2026-10-14)
+Porte de beast-falcon (`arbre.i`, `puits.i`), meme ordre dans le tick ; verifie tick par tick (copie de travail de
+beast-falcon, `-DDEBUG_MEM` etendu).
+- **Monstre de la zone 2** (`arbre_monstre`) : pose a la premiere entree (x `$2f54`), vitesse par phases, rattrape :
+  energie 0 ; couleurs des bandes 0-1 a l'entree (`$3beba`) : les siennes (d'ou le couloir rouge et gris sans lui) ;
+  image 160x150 dans les couleurs du premier plan, **dessinee masquee** (l'original la colle en bloc, zeros compris :
+  les tuiles du rectangle disparaissent ; ecart, comme les chenilles). Coups (`monstre2_coup`) : poing debout a `$26`,
+  accroupi a `$1c`, pied a `$2a` : eclair (bandes 0-1 blanches 2 ticks) ; seuls les projectiles de l'objet 1 comptent
+  (`$46`-`$50`, hors eclair) ; au 19e : **explosion** (jeu arrete 30 ticks ; lignes 0-149 en mode B = le fond seul,
+  eclats du systeme B : 20 sur le monstre, 6 sur la statue), puis monstre, statue et objet en main disparaissent,
+  couleurs `$5af9e` / `$3bf0e`. Pas de chenilles ni de guerriers tant qu'il existe. Cout : ~15 % d'images a 3 VBL
+  pendant qu'il est a l'ecran (image de 11 groupes x 150 lignes : sauvee, dessinee, effacee a chaque image).
+  Test : `-DMON_COUPS=n` (projectiles deja recus).
+- **Creatures** des zones 1-3 (48 fiches + 5 messages : cle, potion, potion de la zone 3, objet de la zone 3), choisies
+  par la zone ; objets deja pris par base et sous-zone (table `objets_pris` de beast-falcon) ; prises : 2e cle (icone
+  dans le bandeau, x 280, effacee a l'ouverture de la porte), potion de la zone 3, objet de la zone 3 (en main :
+  "power punch", 5 images de 3 ticks, `SO_ARME2`) ; retraits de la zone 3.
+- **Systeme B** des zones 1-3 (22 groupes, 23 scripts, 60 images dont les 7 de l'explosion), groupes choisis par la
+  zone ; pas de contact en rangee 6 jusqu'a la base `$1dbc` (levier).
+- **Levier** (zone 2, rangee 6) : coup de poing debout vers la gauche (base <= `$1dbc`) ; baisse : la bulle de l'objet
+  de la zone 3 disparait (base `$1c50` rangee `$24`), l'objet descend.
+- **Gardien** (zone 3, rangee `$33`, dragon rouge) : seul le dragon est touche ; 20 coups avec l'objet de la zone 3 :
+  explosion (15 eclats), barriere ouverte (colonne 81, rangees 53-56 effacees ; remise a la partie suivante).
+- **Porte du bas** (rangee `$33`, base `$2107`) : avec la 2e cle, ouverte, elle mene en bas du **puits** : mode a part
+  (`puits_tick` : l'echelle seule, x fixe sur la colonne 81, fond noir, couleurs `$5afac`, pas de mode B) ; en bas,
+  gauche : retour en zone 3 ; en haut : sortie (vers la plaine ; ici, retour au depart). Marche a droite arretee a la
+  porte et a la barriere (tant que le gardien vit). Sol `$aa` et trous `$32`-`$35` : zone 1 seulement (beast-falcon).
+- **Son** : banque des souterrains de beast-falcon (`son_puits.bin` -> `SONPUITS.BIN` / `.COR`), lecteur original et
+  mixeur de la plaine (6258 Hz) ; morceaux : 1 au depart, 3 rangee `$26` (base `$712`) et a l'entree de la zone 2, 2
+  (base `$7b4`, boule brisee, monstre et gardien abattus, retour du puits), 4 le puits ; bruitages (`bruit`). Cout :
+  sur le script 1 de l'arbre, 277 images a 2 VBL / 93 a 3 (sans le son : 398 / 15) ; `SOUTERS0` : sans le son.
+Verifie (traces identiques a beast-falcon) : `SOUTERM1`/`M2` (monstre : scripts 13 et 16, coups, eclair, projectiles,
+mort du heros ; 290 ticks), `SOUTERM3` (explosion, `-DMON_COUPS=18`), `SOUTERW1` (zone 2 rangee 0, 2e cle),
+`SOUTERV1` (levier), `SOUTERX1`/`I1` (zone 3 rangee `$24`, bulle et objet, levier leve / baisse), `SOUTERY1`/`Y2`
+(zone 2 rangee `$14`), `SOUTERR1` (gardien), `SOUTERU1` (porte du bas, puits ; trace ajoutee a `puits_tick` de la copie
+de travail). Ecart attendu : `SOUTERW2` (a gauche en rangee 0 : arret a la base `$1c2f`, absent de beast-falcon).
+Toutes les traces precedentes restent identiques ; rendu exact inchange (`SOUTERF1/F2/F8/FR/FA`, `SOUTERZ1-Z3`) ; tests
+au hasard H1-H8 sans plantage (H7 : jusque dans le puits ; H8 : le monstre). Memoire : SOUTERR6.BIN fait 2,83 Mo ;
+il reste 187 Ko libres sur 4 Mo au lancement de SOUTER.PRG (dans le jeu complet, la plaine est dechargee sous terre).
+
+### Revue du proprietaire (2026-10-14) : corrections
+- **Priorite derriere le premier plan** (faite) : `image_derriere` / `pp_par_dessus` : apres le dessin de l'objet, les
+  pixels opaques des tuiles (masque et plans de TDATA) sont recopies par-dessus dans son rectangle, lignes 0-149 de la
+  fenetre (et au-dessous pour les creatures dont le bit 1 est mis), hors des lignes en mode B. Pour le heros, son
+  extension, les gouttes, la boule et le projectile quand `heros_derriere` (points `A_DERRIERE` de l'arbre), et les
+  creatures derriere le premier plan (fiches 2-4 de l'arbre : les serpents verts de la rangee `$33`, ou le heros
+  derriere). Ces serpents ne blessent pas le heros dans l'original non plus (`$3568a` : ni coup ni prise derriere le
+  premier plan) ; dessines devant, ils semblaient le traverser. Cout faible (sans le son, couloir des guerriers : 490 /
+  37 images a 2 / 3 VBL, contre 545 / 0 avant).
+- **Le heros disparaissait pendant l'explosion du monstre** : 26 eclats + le heros depassaient les 24 traces par image
+  (le heros, dessine en dernier, n'avait plus de place) : `TRACES` = 64.
+- **Puits** : marges x 0-15 et 304-319 en noir (`SO_MARGE`, silhouette noire) : le STE montre 320 px, l'original 288 ;
+  avec la camera fixe du puits, la marge de gauche montrait la colonne 80 de la carte (un mur absent de l'original,
+  etat `puits4`).
+- **Couleurs des echelles** (signalees a deux endroits) : les jeux de couleurs des bandes sont identiques a beast-falcon
+  (`-DTRACE_BANDES`, `SOUTERK2`-`KB`) ; la cause est la largeur : le STE montre 16 px de plus de chaque cote que
+  l'original, qui change les couleurs avant que ses bords ne montrent les tuiles concernees. Six points de passage ont
+  une echelle dans cette marge du cote ou l'on arrive (zone 2 : `$1f26`, `$1ee6`, `$1fe6`, `$1f9d` vers la droite ;
+  zone 3 : `$1d96` vers la droite, `$1c46` vers la gauche) : leur changement est avance de 32 px (16 unites de base)
+  dans le sens de la marche (`point_t.av`, choix du proprietaire). Verifie : `SOUTERKC` (zone 3, base `$1d96` :
+  changement a `$1d86`, l'echelle entre a droite dans ses couleurs).
+- Son : le cout reste le principal (couloir des guerriers : 198 / 226 images a 2 / 3 VBL avec le son, 490 / 37 sans ;
+  gouttes : 228 / 86 / 93 a 4 VBL, 314 / 154 sans). `SOUTERQ1` / `Q2` : ces mesures sans le son.
 
 ### A verifier plus tard : la guepe qui reapparait dans le sol
 Signale par le proprietaire : en descendant l'echelle, la guepe se retrouve en bas, dans le sol. Cause : le y des
