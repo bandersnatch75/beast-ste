@@ -331,48 +331,73 @@ static bool meme_bande(s16 a, s16 b)
 		&& phases[a * 3 + 2] == phases[b * 3 + 2];
 }
 
+// genres des lignes de tuiles (paire de groupes) : [tuile][0 : X, 1 : S], bit ly (E : ni l'un ni l'autre), faits par
+// preparer_lignes (preparer s'en sert avant comme brouillon)
+static u32 masques[PL_NTUILES][2];
+
+static inline s16 nb_bits(u32 m)
+{
+	s16 n = 0;
+	for (; m; m &= m - 1)
+		n++;
+	return n;
+}
+
 // enregistrements des lignes de tuiles (composer_bord), carte de rendu, lignes d'arbre, bandes, fond0
+// (preparations au chargement : boucles par pointeurs, sans multiplication ni indice 32 bits par element ; 68000)
 static bool preparer()
 {
 	recs = (u8 *)alloc((s32)PL_NTUILES * 25 * REC);
 	fond0 = (u8 *)alloc((s32)H * FOND0_LIGNE);
 	if (!recs || !fond0)
 		return false;
+	const u8 *ty = ttypes;
+	const u32 *td = tdata;
+	u8 *r = recs;
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{
-		tuile_recs[t] = (u32)(recs + (s32)t * 25 * REC);
-		lignes_arbre[t][0] = lignes_arbre[t][1] = 0;
-		for (s16 ly = 0; ly < 25; ly++)
+		tuile_recs[t] = (u32)r;
+		u32 a0 = 0, a1 = 0, m = 1;
+		for (s16 ly = 0; ly < 25; ly++, m += m)
 		{
-			s32 i = ((s32)t * 25 + ly) * 2;
-			u8 t0 = ttypes[i], t1 = ttypes[i + 1];
+			u8 t0 = *ty++, t1 = *ty++;
 			if (t0)
-				lignes_arbre[t][0] |= 1UL << ly;
+				a0 |= m;
 			if (t1)
-				lignes_arbre[t][1] |= 1UL << ly;
-			u8 *r = recs + ((s32)t * 25 + ly) * REC;
+				a1 |= m;
 			*(u16 *)r = (u16)((t0 * 4 + t1) * 4);
 			r[2] = t0 * 4;
 			r[3] = t1 * 4;
 			u32 *d = (u32 *)(r + 4);
-			for (s16 k = 0; k < 6; k++)
-				d[k] = tdata[i * 3 + k];
+			d[0] = td[0]; d[1] = td[1]; d[2] = td[2]; d[3] = td[3]; d[4] = td[4]; d[5] = td[5];
+			td += 6;
+			r += REC;
 		}
+		lignes_arbre[t][0] = a0;
+		lignes_arbre[t][1] = a1;
 	}
-	// densite d'arbres par groupe du monde (mur cache en foret) : lignes avec un pixel d'arbre, sous le bandeau
-	for (s16 w = 0; w < 2 * PL_CARTE_COLS; w++)
-	{
-		s16 n = 0;
-		for (s16 rg = 0; rg < RANGEES; rg++)
+	// densite d'arbres par groupe du monde (mur cache en foret) : lignes avec un pixel d'arbre, sous le bandeau ;
+	// nombre de lignes de chaque demi-tuile d'abord (brouillon dans masques : [tuile][groupe][toutes, sous le bandeau])
+	u8 *nb = (u8 *)masques;
+	static_assert(sizeof(masques) >= PL_NTUILES * 4, "masques : brouillon de preparer");
+	for (s16 t = 0; t < PL_NTUILES; t++)
+		for (s16 h = 0; h < 2; h++)
 		{
-			u32 m = lignes_arbre[carte_r[(w >> 1) * RANGEES + rg]][w & 1];
-			if (rg == 0 && BANDEAU > 0)
-				m &= ~((1UL << BANDEAU) - 1);
-			for (; m; m >>= 1)
-				n += m & 1;
+			u32 m = lignes_arbre[t][h];
+			*nb++ = (u8)nb_bits(m);
+			*nb++ = (u8)nb_bits(BANDEAU > 0 ? m & ~((1UL << BANDEAU) - 1) : m);
 		}
-		arbre_groupe[w] = (u8)n;
-	}
+	const u16 *ct = carte_r;
+	u8 *ag = arbre_groupe;
+	for (s16 c = 0; c < PL_CARTE_COLS; c++, ct += RANGEES)
+		for (s16 h = 0; h < 2; h++)
+		{
+			const u8 *nh = (const u8 *)masques + h * 2;
+			s16 n = nh[ct[0] * 4 + 1];				// (rangee 0 : sous le bandeau)
+			for (s16 rg = 1; rg < RANGEES; rg++)
+				n += nh[ct[rg] * 4];
+			*ag++ = (u8)n;
+		}
 	nb_bandes = 0;
 	for (s16 y = 0; y < H; y++)
 	{
@@ -486,33 +511,114 @@ static void preparer_suites()
 	}
 }
 
-// genres des lignes de tuiles (paire de groupes)
-static u8 genres[PL_NTUILES * 25];
+static u8 bit_bas[256];						// octet -> rang de son bit le plus bas
+static const u32 LIGNES25 = (1UL << 25) - 1;
 
+// lignes d'une rangee qui commencent une entree dans la colonne de la tuile t (tuile X, ou genre different de celui de
+// la colonne precedente : lignes E, S de la colonne precedente dans le, ls, mis a jour ; 0 avant la 1re colonne)
+static inline u32 nouvelles(u16 t, u32 &le, u32 &ls, u32 &x)
+{
+	x = masques[t][0];
+	u32 s = masques[t][1], e = LIGNES25 & ~(x | s);
+	u32 nv = LIGNES25 & ~((e & le) | (s & ls));
+	le = e;
+	ls = s;
+	return nv;
+}
+
+// entree en cours de chaque ligne de la rangee (2e passe)
+struct curseur_t { u32 *e; info_t *q; const u8 *morceaux; u32 libre; };
+
+// lignes de nv dans la colonne c (t100 = 100 x tuile ; genres x, s) : fin de l'entree en cours (c > 0), nouvelle
+// entree (c < PL_CARTE_COLS) ; une entree garde sa colonne de depart dans n jusqu'a sa fin (n = 2 x colonnes)
+// (fonction a part : gcc 4.6 garde alors ses variables dans les registres)
+static void __attribute__((noinline)) entrees_colonne(curseur_t *cur, u32 nv, u32 x, u32 s, s16 c, u16 t100)
+{
+	for (; nv; nv >>= 8, x >>= 8, s >>= 8, cur += 8)
+	{
+		u8 xb = (u8)x, sb = (u8)s;				// (genres des 8 lignes de cur)
+		for (u8 b = (u8)nv; b; b &= b - 1)
+		{
+			u8 bit = b & -b;
+			curseur_t *k = cur + bit_bas[b];
+			info_t *q = k->q;
+			if (c)								// fin de l'entree en cours
+			{
+				u16 n = (u16)(2 * (c - q->n));
+				q->n = n;
+				if (q->g != G_X)
+					*k->e = suites[n < NG ? n : NG][q->g];	// (> 21 : toujours rognee)
+			}
+			if (c == PL_CARTE_COLS)
+				continue;
+			k->q = ++q;
+			u32 *e = ++k->e;
+			q->n = (u16)c;
+			q->t100 = t100;
+			if (xb & bit)
+			{
+				q->g = G_X;
+				*e = *(const u32 *)(k->morceaux + t100);
+			}
+			else
+				q->g = sb & bit ? G_S : G_E;
+		}
+	}
+}
+
+// Les 25 lignes d'une rangee de la carte (y = 25 rg + ly) sont traitees ensemble : un mot de 32 bits par colonne (bit
+// ly), seules les lignes qui commencent une entree sont visitees (14 400 entrees pour 134 400 couples ligne, colonne).
 static bool preparer_lignes()
 {
+	const u8 *ty = ttypes;
 	for (s16 t = 0; t < PL_NTUILES; t++)
+	{
+		u32 x = 0, s = 0, m = 1;
+		for (s16 ly = 0; ly < 25; ly++, m += m)
+		{
+			u8 a = *ty++, b = *ty++;
+			if (t && (a || b))
+			{
+				if (a >= 2 && b >= 2)
+					s |= m;
+				else
+					x |= m;
+			}
+		}
+		masques[t][0] = x;
+		masques[t][1] = s;
+	}
+	for (s16 i = 1; i < 256; i++)
+	{
+		s16 k = 0;
+		while (!((i >> k) & 1))
+			k++;
+		bit_bas[i] = (u8)k;
+	}
+	// 1re passe : nombre d'entrees de chaque ligne, par compteurs "verticaux" (bit ly de cpt[i] = bit i du compteur de
+	// la ligne ly : une addition de 32 bits compte pour les 25 lignes ; 768 colonnes au plus : 10 bits)
+	s16 nb_l[AP_H];
+	s32 total = 0;
+	for (s16 rg = 0; rg < RANGEES; rg++)
+	{
+		u32 cpt[10] = { 0 };
+		const u16 *ct = carte_r + rg;
+		u32 le = 0, ls = 0, x;
+		for (s16 c = 0; c < PL_CARTE_COLS; c++, ct += RANGEES)
+			for (u32 *p = cpt, r = nouvelles(*ct, le, ls, x); r; p++)
+			{
+				u32 retenue = *p & r;
+				*p ^= r;
+				r = retenue;
+			}
 		for (s16 ly = 0; ly < 25; ly++)
 		{
-			s32 i = ((s32)t * 25 + ly) * 2;
-			u8 a = ttypes[i], b = ttypes[i + 1];
-			genres[t * 25 + ly] = (!t || (!a && !b)) ? G_E : (a >= 2 && b >= 2) ? G_S : G_X;
+			s16 n = 0;
+			for (s16 i = 9; i >= 0; i--)
+				n = n * 2 + (s16)((cpt[i] >> ly) & 1);
+			nb_l[rg * 25 + ly] = n;
+			total += n + 1;
 		}
-	// 1re passe : nombre d'entrees
-	s32 total = 0;
-	for (s16 y = 0; y < AP_H; y++)
-	{
-		const u16 *ct = carte_r + y / 25;
-		s16 ly = y % 25, n = 0;
-		u8 prec = 255;
-		for (s16 c = 0; c < PL_CARTE_COLS; c++, ct += RANGEES)
-		{
-			u8 g = genres[*ct * 25 + ly];
-			if (g == G_X || g != prec)
-				n++;
-			prec = g == G_X ? 255 : g;
-		}
-		total += n + 1;
 	}
 	u8 *m = (u8 *)alloc(total * (4 + sizeof(info_t)));
 	if (!m)
@@ -520,43 +626,39 @@ static bool preparer_lignes()
 	u32 *pe = (u32 *)m;
 	info_t *pi = (info_t *)(pe + total);
 	// 2e passe : entrees
-	for (s16 y = 0; y < AP_H; y++)
+	curseur_t cur[25];
+	for (s16 rg = 0; rg < RANGEES; rg++)
 	{
-		ligne_t &L = lg[y];
-		L.pse = L.pee = pe;
-		L.psi = L.pei = pi;
-		const u16 *ct = carte_r + y / 25;
-		s16 ly = y % 25, k = -1;
-		u8 prec = 255;
+		for (s16 ly = 0; ly < 25; ly++)
+		{
+			ligne_t &L = lg[rg * 25 + ly];
+			L.pse = L.pee = pe;
+			L.psi = L.pei = pi;
+			L.sg = L.eg = 0;
+			L.retouche = 0;
+			L.ct1 = ctab + PL_NTUILES * 25 + ly;
+			L.ct2 = ctab + 2 * PL_NTUILES * 25 + ly;
+			cur[ly].e = pe - 1;
+			cur[ly].q = pi - 1;
+			cur[ly].morceaux = (const u8 *)(ctab + ly);	// (morceau de la tuile t : + 100 t)
+			s16 n = nb_l[rg * 25 + ly];
+			pe[n] = (u32)code_fin_ligne2;			// fin du monde (jamais atteinte)
+			pi[n].n = 0x4000;						// (premier groupe + n tient sur 16 bits signes)
+			pi[n].g = G_E;
+			pi[n].t100 = 0;
+			pe += n + 1;
+			pi += n + 1;
+		}
+		const u16 *ct = carte_r + rg;
+		u32 le = 0, ls = 0, x;
 		for (s16 c = 0; c < PL_CARTE_COLS; c++, ct += RANGEES)
 		{
 			u16 t = *ct;
-			u8 g = genres[t * 25 + ly];
-			if (g == G_X || g != prec)
-			{
-				k++;
-				pi[k].n = 0;
-				pi[k].g = g;
-				pi[k].t100 = t * 100;
-				pe[k] = g == G_X ? ctab[t * 25 + ly] : 0;
-			}
-			pi[k].n += 2;
-			prec = g == G_X ? 255 : g;
+			u32 nv = nouvelles(t, le, ls, x);
+			if (nv)
+				entrees_colonne(cur, nv, x, ls, c, t * 100);
 		}
-		for (s16 i = 0; i <= k; i++)
-			if (pi[i].g != G_X)
-				pe[i] = adr_suite(pi[i].g, pi[i].n < NG ? pi[i].n : NG);	// (> 21 : toujours rognee)
-		k++;
-		pe[k] = (u32)code_fin_ligne2;			// fin du monde (jamais atteinte)
-		pi[k].n = 0x4000;						// (premier groupe + n tient sur 16 bits signes)
-		pi[k].g = G_E;
-		pi[k].t100 = 0;
-		L.sg = L.eg = 0;
-		L.retouche = 0;
-		L.ct1 = ctab + PL_NTUILES * 25 + ly;
-		L.ct2 = ctab + 2 * PL_NTUILES * 25 + ly;
-		pe += k + 1;
-		pi += k + 1;
+		entrees_colonne(cur, LIGNES25, 0, 0, PL_CARTE_COLS, 0);	// fin des entrees
 	}
 	return true;
 }
@@ -770,11 +872,18 @@ static void preparer_trous_mur()
 	const s16 BASE_MAX = (s16)((2L * PL_CARTE_COLS * 16 - 340) / 2);
 	for (s16 b = 0; b <= BASE_MAX + 1; b++)
 	{
+		if (b == MUR_CHATEAU + 1 && b <= BASE_MAX)
+			b = BASE_MAX + 1;					// (au-dela du chateau, toujours la foret : rien ne change jusqu'au bout)
 		bool f = false;
 		if (b <= BASE_MAX)
 		{
 			s16 w0 = (s16)((2 * b + 3) >> 4);
-			if (w0 != wd)
+			if (w0 == wd + 1 && wd >= 0)		// (la fenetre avance d'un groupe : glissement)
+			{
+				densite += arbre_groupe[w0 + NG - 1] - arbre_groupe[wd];
+				wd = w0;
+			}
+			else if (w0 != wd)
 			{
 				densite = 0;
 				for (s16 w = w0; w < w0 + NG; w++)

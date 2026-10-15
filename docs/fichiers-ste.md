@@ -63,7 +63,7 @@ chaines de `move.w` pour les copies courtes 3,4 s. Le cout restant est surtout p
 SOUTERR6, ~39 octets chacune).
 
 `plaine_charger` complet (relecture de la plaine) : ~12,4 s, dont la preparation des tables (`preparer_*`) ~7,7 s
-(deja la avant la compression), donnees 2,6 s, objets 1,3 s.
+(deja la avant la compression), donnees 2,6 s, objets 1,3 s. Depuis : **6,6 s**, preparation 2,15 s (ci-dessous).
 
 ## Chargement pendant les ecrans de chargement (comme l'original et beast-falcon)
 Avant : l'ecran de chargement, puis la lecture sur ecran noir. Maintenant le texte defile par l'interruption VBL
@@ -82,6 +82,49 @@ de suite (il reste alors sur l'image, texte arrete, jusqu'a la fin de la lecture
 - Sans ecran (comme avant) : le lancement (plaine apres l'intro, ~3 s de plus), chateau -> jetpack (JETPACK.BIN :
   ~7,4 s de noir au lieu de ~4,2 s), fin de la zone 10. Piste pour le jetpack : CHATEAU.BIN et JETPACK.BIN ne
   different que par la carte et le fond ; ne relire que ces deux blocs.
+
+## Preparation des tables de la plaine (2026-10-16)
+`plaine_charger` passait ~8,2 s (STE 8 MHz, Hatari) dans les preparations apres la lecture : plus de la moitie de
+l'ecran noir au lancement et de la relecture de la plaine. Mesure par `PLAINELZ.PRG` (`CHRONO_PAS` entre les fonctions,
+puis entre les parties de chacune).
+
+| | avant | apres |
+|---|---|---|
+| `preparer_tables_code`, `preparer_suites` | 15 ms | 15 ms |
+| `preparer` (enregistrements des tuiles, densite d'arbres, bandes, fond0) | 1 205 ms | 735 ms |
+| `preparer_lignes` (plans des lignes 0-174) | 6 525 ms | 1 435 ms |
+| `preparer_trous_mur` | 505 ms | 215 ms |
+| **total des preparations** | **~8,2 s** | **~2,4 s** |
+| `plaine_charger` complet (`PLAINELZ.PRG` tel quel) | 12,4 s | **6,6 s** |
+
+(Chaque `CHRONO_PAS` coute ~15 ms : affichage sur la console du TOS. Calibrage : une boucle de 1 M x `subq.l`/`bne`
+prend 2,57 s pendant le chargement, ~12 % de plus que le calcul : interruptions et attentes de la memoire du ST.)
+
+Ce qui coutait :
+- `preparer_lignes` : 175 lignes x 768 colonnes, deux passes (compter, puis remplir), et a chaque couple un
+  `genres[t * 25 + ly]` : gcc fait un `mulu.w #25` (~50 cycles sur 68000) par colonne. Or il n'y a que 14 401
+  entrees pour 134 400 couples. Maintenant les 25 lignes d'une rangee de la carte sont traitees ensemble : par tuile,
+  deux masques de 25 bits (`masques[t]` : lignes X, lignes S ; E = ni l'un ni l'autre), et pour une colonne le mot
+  "lignes qui commencent une entree" = `~((E & E_prec) | (S & S_prec))` (une tuile X commence toujours une entree).
+  1re passe : compteurs "verticaux" (bit ly du mot i = bit i du compteur de la ligne ly : une addition sur 32 bits
+  compte les 25 lignes) ; 2e passe : seules les lignes de ce mot sont visitees (`bit_bas` : rang du bit le plus bas
+  d'un octet), une entree garde sa colonne de depart dans `n` jusqu'a la suivante (n = 2 x colonnes), l'adresse de
+  suite est prise dans `suites` (deja preparee). Le reste (~300 cycles par entree : ecritures) ne gagnerait plus
+  que ~0,3 s en assembleur.
+- `preparer` : indices 32 bits et `1UL << ly` (decalage variable sur 32 bits) par ligne de tuile ; densite d'arbres :
+  un comptage de bits par groupe du monde et par rangee (10 752) au lieu d'un par demi-tuile (708).
+- `preparer_trous_mur` : somme de 21 groupes a chaque changement de fenetre (fenetre glissante maintenant), et la
+  boucle continuait jusqu'au bout du monde alors qu'apres `MUR_CHATEAU` rien ne change.
+
+Resultats identiques octet par octet (variante de verification : anciennes fonctions executees apres les nouvelles,
+enregistrements, lignes d'arbre, densites, 14 401 entrees et `lg`, trous du mur compares) ; captures PLAINEW1 et
+PLAINEW2 identiques au pixel pres. Memoire : `genres` (8 850 octets) remplace par `masques` (2 832) et `bit_bas`
+(256) : 5,7 Ko de BSS en moins, donc un tas plus grand d'autant (`BEASTMJ` : marge 70 852 -> 75 956 octets ; memes
+allocations).
+
+Piste : `tdata` n'est lu que pour etre recopie dans `recs` (430 ms) ; si `make_plaine.py` ecrivait directement les
+enregistrements (32 octets par ligne de tuile) dans PLAINM8.BIN, la copie disparaitrait et le tas gagnerait ~210 Ko
+(`recs` serait dans les donnees), pour un fichier un peu plus gros.
 
 ## A mesurer sur vraie machine (`docs/tests-materiel.md`)
 Debit du disque (ACSI / SD, disquette), texte qui defile pendant les lectures GEMDOS, `fond_versions` au Blitter.
