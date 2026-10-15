@@ -12,6 +12,8 @@ struct souter_param_t
 	short sortie;								// au retour : SO_SORTIE_*
 	short lumiere;								// torche prise (chateau : sans, l'obscurite)
 	short direction;							// au retour : sens du regard du heros (sortie du chateau)
+	bool (*attente)();							// 0, ou appelee quand les donnees sont lues, avant l'affichage (fin de
+												//  l'ecran de chargement) ; false : Echap (sortie SO_SORTIE_ECHAP)
 };
 enum { SO_ENTREE_ARBRE, SO_ENTREE_PUITS, SO_ENTREE_CHATEAU, SO_ENTREE_JETPACK };	// (chateau : CHATEAU.BIN, porte
 																		//  du chateau ; jetpack : JETPACK.BIN)

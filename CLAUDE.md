@@ -28,6 +28,15 @@ ce qui etait impossible avec le Videl du Falcon.
   la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue
   (`niveau_souterrain`, `plaine_charger`, `plaine_activer`). C++ compile en `-O2` (`OPT`, Makefile) : le `-Ofast`
   d'AGT triple presque la taille du code et le jeu ne tiendrait plus en 4 Mo.
+- **Fichiers compresses, chargement pendant les ecrans** (`docs/fichiers-ste.md`) : jeu 11,8 -> 3,4 Mo. Les gros
+  `.BIN` et les `.PCS` de `emu/hd` sont compresses (`tools-c/lzm.c` -> `build/lzm`, lzb en mots ; `tools-py/compacte.py
+  plaine|souter|brut` retire d'abord les versions decalees 1-15 du fond) ; `lire_fichier` (`src/fichier.h`) lit les
+  deux formats, `lzm_depack` et `fond_versions` (Blitter) dans `src/lzm.s` ; `build/data` garde les fichiers non
+  compresses. Les donnees du niveau suivant sont lues pendant l'ecran de chargement : texte par l'interruption VBL
+  (`charg_vbl`, `vbl_texte` de liste.s), `charg_debut` / `charg_fin` (ecrans.inl) ; entree d'un souterrain : ecran en
+  haut du tas (`tas_limite`, `CHARG_ZONE`), le module appelle `souter_param_t::attente` quand ses donnees sont lues ;
+  sortie : `plaine_charger(ecran)` (ecran dans `fond0b_bloc`, alloue d'abord). Mesures : `PLAINELZ`, `SOUTERLZ`,
+  `SOUTERLC` (`-DCHRONO_LECTURE`, `scripts/bench.sh`) ; `-DVERIF_LECTURE` : sommes des donnees lues.
 - **Chateau** (`docs/chateau-ste.md`, `src/chateau.inl`, `CHATEAU.BIN` : `make_souter.py --chateau`, rendu de
   reference `--ref-chateau CAMERA Y0 png`) : moteur des souterrains, `-DCHATEAU_DEPART` (commence au chateau ;
   `-DCH_LUMIERE=1` : torche prise), `CHATEAU_X`, `CHATEAU_RANG`, `CHATEAU_ZONE`, `CHATEAU_DIR` comme beast-falcon.

@@ -742,10 +742,10 @@ static void ecran_felicitations()
 //	la derniere ligne du texte s'affichait en basse resolution ; lignes 174 et 191 vides : sans effet dans les deux cas.) Meme memoire : 160
 //	octets par ligne dans les deux resolutions ; en moyenne resolution, 2 plans entrelaces (un mot par plan et par
 //	groupe de 16 px) : le texte dans le plan 0. A la VBL t, les bits 2t + 2 a 2t + 577 de la bande du texte, recopies
-//	par le 68000 aux pixels 32-607 (36 mots, ~80 lignes de temps, finies avant la ligne 175). Ecran dans les copies du
-//	fond (fond0b_bloc, comme le crane), puis recopiees. L'original charge la plaine pendant cet ecran ; ici elle est
-//	deja en memoire (ecran de titre). Fin : bouton ou Espace (relache depuis l'arrivee), ou 360 VBL apres la fin du
-//	texte ; Echap : retour a l'ecran de titre (comme en jeu).
+//	par le 68000 aux pixels 32-607 (36 mots, ~80 lignes de temps, dans l'interruption VBL : finies avant la ligne 175).
+//	Ecran dans les copies du fond (fond0b_bloc, comme le crane), puis recopiees, ou en haut du tas (entree d'un
+//	souterrain). Fin : bouton ou Espace (relache depuis l'arrivee), ou 360 VBL apres la fin du texte ; Echap : retour a
+//	l'ecran de titre (comme en jeu).
 
 static const s16 CHARG_X = 48, CHARG_Y = 20, CHARG_H = 117, CHARG_G = 14;	// image : x, y, lignes, groupes de 16 px
 static const s16 CHARG_TXT_Y = 175, CHARG_TXT_H = 16;	// texte : premiere ligne, lignes
@@ -768,83 +768,129 @@ static inline void liste_ecran(u16 *l, const u8 *ecran, const u16 *palette)
 	*(const u16 **)&l[8] = palette;
 }
 
-// true : la partie ; false : Echap (retour a l'ecran de titre)
-static bool ecran_chargement(const char *nom)
+// Les donnees du niveau suivant sont lues pendant l'ecran (comme l'original et beast-falcon) : charg_debut montre
+// l'image et lance le texte, qui defile par l'interruption VBL (charg_vbl, appelee par liste_vbl : vbl_texte) pendant que
+// le jeu lit et decompresse (src/fichier.h) ; charg_fin attend la fin de l'ecran. L'ecran : 32000 octets + le fichier
+// (CHARG_ZONE), hors de ce qui est lu pendant ce temps (sortie d'un souterrain : fond0b_bloc, alloue en premier par
+// plaine_charger ; entree : en haut du tas, retire du tas le temps du chargement : charg_entree).
+static const s32 CHARG_ZONE = 32000 + 22 * 1024;
+static const s32 CHARG_TETE = 19 * 2, CHARG_IMAGE = (s32)CHARG_H * CHARG_G * 8;	// fichier : palette (16), couleur du
+																			//  texte, octets par ligne de la bande, derniere VBL ;
+																			//  image ; bande du texte
+extern "C" { extern void *vbl_texte; }
+static struct
+{
+	u8 *ecran;
+	const u8 *txt;
+	u16 bande, fin, v;
+	bool partie, relache, echap, copie_fond0b;
+	volatile bool fini;
+} charg;
+
+// a chaque VBL (interruption) : texte de la VBL v (bits 2v + 2 a 2v + 577 de la bande), bouton, Echap
+static void charg_vbl()
+{
+	if (charg.fini)
+		return;
+	u16 v = charg.v;
+	u16 o = (u16)(2 * v + 2);
+	const u16 *s0 = (const u16 *)charg.txt + (o >> 4);
+	u16 dec = (u16)(16 - (o & 15));
+	u16 *dl = (u16 *)(charg.ecran + 160 * CHARG_TXT_Y) + 2 * CHARG_TXT_G0;
+	for (s16 y = 0; y < CHARG_TXT_H; y++, s0 += charg.bande / 2, dl += 80)
+	{
+		const u16 *s = s0;
+		u16 *d = dl;
+		for (s16 k = 0; k < CHARG_TXT_G; k++, s++, d += 2)
+			*d = (u16)(*(const u32 *)s >> dec);
+	}
+#ifdef CHARG_AUTO
+	if (v == CHARG_AUTO)						// (test : fin apres CHARG_AUTO VBL)
+		charg.fini = true;
+#endif
+	if (!key_states[1])
+		charg.echap = true;
+	else if (charg.echap)
+	{
+		charg.partie = false;
+		charg.fini = true;
+	}
+	bool feu = (joy1 & 0x80) || key_states[0x39];
+	if (!feu)
+		charg.relache = true;					// (bouton de l'ecran de titre encore tenu)
+	else if (charg.relache)
+		charg.fini = true;
+	if (++charg.v > charg.fin)
+		charg.fini = true;
+}
+
+// l'ecran nom (CHARG_ZONE octets a ecran) ; false : fichier illisible (ecran noir, charg_fin rend la partie)
+static bool charg_debut(const char *nom, u8 *ecran)
 {
 	static const u16 noir[16] = { 0 };
-	u8 *ecran = fond0b_bloc;
+	charg.ecran = ecran;
+	charg.copie_fond0b = ecran == fond0b_bloc;
+	charg.partie = true;
+	charg.fini = true;
 	liste_noire[0] = 0;							// ecran noir (sans entree) pendant la lecture
 	liste_ecran(liste_noire, ecran, noir);
 	montrer_liste(liste_noire);
 	attendre_vbl(1);
-	u16 *f = (u16 *)(ecran + 32000);			// fichier : palette (16), couleur du texte, octets par ligne de la bande,
-	const s32 TETE = 19 * 2, IMAGE = (s32)CHARG_H * CHARG_G * 8;	//  derniere VBL ; image ; bande du texte
-	long n = lire_dans(nom, (u8 *)f, (s32)NB_TAMPONS * H * FOND0_LIGNE - 32000);
-	bool partie = true;
-	if (n > TETE + IMAGE)
+	u16 *f = (u16 *)(ecran + 32000);
+	long n = lire_dans(nom, (u8 *)f, CHARG_ZONE - 32000);
+	if (n <= CHARG_TETE + CHARG_IMAGE)
+		return false;
+	u16 coul = f[16];
+	const u32 *img = (const u32 *)(f + 19);
+	charg.bande = f[17];
+	charg.fin = f[18];
+	charg.txt = (const u8 *)img + CHARG_IMAGE;
+	u32 *e = (u32 *)ecran;
+	for (s16 k = 0; k < 8000; k++)
+		e[k] = 0;
+	for (s16 y = 0; y < CHARG_H; y++)
 	{
-		u16 coul = f[16], bande = f[17], fin = f[18];
-		const u32 *img = (const u32 *)(f + 19);
-		const u8 *txt = (const u8 *)img + IMAGE;
-		u32 *e = (u32 *)ecran;
-		for (s16 k = 0; k < 8000; k++)
-			e[k] = 0;
-		for (s16 y = 0; y < CHARG_H; y++)
-		{
-			u32 *d = (u32 *)(ecran + (u16)(160 * (CHARG_Y + y)) + CHARG_X / 2);
-			for (s16 k = 0; k < 2 * CHARG_G; k++)
-				*d++ = *img++;
-		}
-		u16 *l = liste_charg;					// changements de resolution (lignes 175 et 192)
-		code_t c = { l + LISTE_ENTETE, 0 };
-		etat_liste es = { 0, 0, 0, 0 };
-		entree(c, l, es, CHARG_TXT_Y, (u16)(u32)(ecran + 160 * CHARG_TXT_Y));
-		c.octet(1, 0x8260);						// moyenne resolution
-		c.mot_(coul, 0x8242);
-		fin_entree(c, es);
-		entree(c, l, es, CHARG_TXT_Y + CHARG_TXT_H + 1, (u16)(u32)(ecran + 160 * (CHARG_TXT_Y + CHARG_TXT_H + 1)));
-		c.octet(0, 0x8260);						// basse resolution
-		fin_entree(c, es);
-		liste_ecran(l, ecran, f);				// palette de l'image d'un coup (comme l'original)
-		montrer_liste(l);
-		bool relache = false, echap = false;	// (bouton de l'ecran de titre encore tenu)
-		for (u16 v = 0; v <= fin; v++)
-		{
-			attendre_vbl(1);
-			u16 o = (u16)(2 * v + 2);			// texte de la VBL v : bits o a o + 575 de la bande
-			const u16 *s0 = (const u16 *)txt + (o >> 4);
-			u16 dec = (u16)(16 - (o & 15));
-			u16 *dl = (u16 *)(ecran + 160 * CHARG_TXT_Y) + 2 * CHARG_TXT_G0;
-			for (s16 y = 0; y < CHARG_TXT_H; y++, s0 += bande / 2, dl += 80)
-			{
-				const u16 *s = s0;
-				u16 *d = dl;
-				for (s16 k = 0; k < CHARG_TXT_G; k++, s++, d += 2)
-					*d = (u16)(*(const u32 *)s >> dec);
-			}
-#ifdef CHARG_AUTO
-			if (v == CHARG_AUTO)				// (test : fin apres CHARG_AUTO VBL)
-				break;
-#endif
-			if (!key_states[1])
-				echap = true;
-			else if (echap)
-			{
-				partie = false;
-				break;
-			}
-			bool feu = (joy1 & 0x80) || key_states[0x39];
-			if (!feu)
-				relache = true;
-			else if (relache)
-				break;
-		}
+		u32 *d = (u32 *)(ecran + (u16)(160 * (CHARG_Y + y)) + CHARG_X / 2);
+		for (s16 k = 0; k < 2 * CHARG_G; k++)
+			*d++ = *img++;
 	}
+	u16 *l = liste_charg;						// changements de resolution (lignes 175 et 192)
+	code_t c = { l + LISTE_ENTETE, 0 };
+	etat_liste es = { 0, 0, 0, 0 };
+	entree(c, l, es, CHARG_TXT_Y, (u16)(u32)(ecran + 160 * CHARG_TXT_Y));
+	c.octet(1, 0x8260);							// moyenne resolution
+	c.mot_(coul, 0x8242);
+	fin_entree(c, es);
+	entree(c, l, es, CHARG_TXT_Y + CHARG_TXT_H + 1, (u16)(u32)(ecran + 160 * (CHARG_TXT_Y + CHARG_TXT_H + 1)));
+	c.octet(0, 0x8260);							// basse resolution
+	fin_entree(c, es);
+	liste_ecran(l, ecran, f);					// palette de l'image d'un coup (comme l'original)
+	charg.v = 0;
+	charg.relache = charg.echap = false;
+	charg.fini = false;
+	montrer_liste(l);
+	vbl_texte = (void *)charg_vbl;
+	return true;
+}
+
+// attend la fin de l'ecran (bouton, Echap, ou la fin du texte) ; true : la partie ; false : Echap (l'ecran de titre)
+static bool charg_fin()
+{
+	while (!charg.fini) { }
+	vbl_texte = 0;
 	montrer_liste(liste_noire);
 	attendre_vbl(1);
 	*(volatile u8 *)0xffff8260 = 0;				// (basse resolution, si la liste a ete quittee entre les lignes 175 et 191)
-	recopier_fond0b();
-	return partie;
+	if (charg.copie_fond0b)
+		recopier_fond0b();
+	return charg.partie;
+}
+
+// ecran de chargement sans lecture (titre -> partie : la plaine est deja en memoire) ; true : la partie ; false : Echap
+static bool ecran_chargement(const char *nom)
+{
+	charg_debut(nom, fond0b_bloc);
+	return charg_fin();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

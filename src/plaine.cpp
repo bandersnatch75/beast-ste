@@ -244,11 +244,13 @@ static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de comp
 // ecran du materiel) : Malloc / Mfree.
 static u8 *tas;
 static s32 tas_taille, tas_pos, tas_marque;
+static s32 tas_limite;							// (tas_taille ; moins l'ecran de chargement pendant la lecture d'un
+												//  souterrain : charg_entree)
 
 void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/souter_mod.h)
 {
 	n = (n + 3) & ~3;
-	if (tas_pos + n > tas_taille)
+	if (tas_pos + n > tas_limite)
 		return 0;
 	void *p = tas + tas_pos;
 	tas_pos += n;
@@ -258,19 +260,7 @@ void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/sou
 static void *alloc(long n) { return tas ? mem_alloc(n) : (void *)Malloc(n); }
 static const long TAS_RESERVE = 4096;
 
-static u8 *lire_fichier(const char *nom, long *taille)
-{
-	long f = Fopen(nom, 0);
-	if (f < 0)
-		return 0;
-	*taille = Fseek(0, (short)f, 2);
-	Fseek(0, (short)f, 0);
-	u8 *d = (u8 *)alloc(*taille);
-	if (d && Fread((short)f, *taille, d) != *taille)
-		d = 0;
-	Fclose((short)f);
-	return d;
-}
+#include "fichier.h"
 
 // son de la plaine : lecteur original (SONPLAIN.BIN) et ses corrections (SONPLAIN.COR), voir src/son.s
 static u8 *son_image, *son_corr, *son_tampons;
@@ -294,18 +284,9 @@ static bool __attribute__((unused)) charger_son()
 
 static bool charger(const char *nom)
 {
-	long f = Fopen(nom, 0);
-	if (f < 0)
-		return false;
-	// taille du fichier (variable : le code des tuiles compilees depend du seuil des trous figes)
-	long taille = Fseek(0, (short)f, 2);
-	Fseek(0, (short)f, 0);
-	dat = (u8 *)alloc(taille);
+	long taille;								// (taille variable : le code des tuiles compilees depend du seuil des
+	dat = lire_fichier(nom, &taille);			//  trous figes)
 	if (!dat)
-		return false;
-	long lu = Fread((short)f, taille, dat);
-	Fclose((short)f);
-	if (lu != taille)
 		return false;
 	const u32 *offs = (const u32 *)dat;
 	fond = dat + offs[PL_FOND];
@@ -313,6 +294,8 @@ static bool charger(const char *nom)
 	carte = dat + offs[PL_CARTE];
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
+	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
+	CHRONO_ECRIRE(nom);
 	pal = (const u16 *)(dat + offs[finale ? PL_PALPF : PL_PAL]);	// (zone 10 : sa palette)
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
@@ -1975,13 +1958,30 @@ static int echec(const char *m, const char *nom = "")
 	return -1;
 }
 
+#ifdef CHRONO_LECTURE
+#define CHRONO_PAS(t) printf("BENCH plaine_charger %s : %ld ms\r\n", t, 5L * (long)*(volatile u32 *)0x4ba)
+#else
+#define CHRONO_PAS(t)
+#endif
 // donnees et tampons de la plaine (au lancement, puis au retour des souterrains : tas revenu a la marque) ; 0, ou le
-// message d'erreur
-static const char *plaine_charger()
+// message d'erreur. ecran : ecran de chargement montre pendant la lecture (dans fond0b_bloc, alloue d'abord ; recopie
+// par charg_fin), 0 : ecran noir.
+static const char *plaine_charger(const char *ecran = 0)
 {
+	fond0b_bloc = (u8 *)alloc((s32)NB_TAMPONS * H * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin et les ecrans
+	if (!fond0b_bloc)												//  de chargement s'en servent)
+		return "memoire insuffisante";
+#if ECRANS
+	if (ecran)
+		charg_debut(ecran, fond0b_bloc);
+#else
+	(void)ecran;
+#endif
+	CHRONO_PAS("debut");
 	if (!charger(FICHIER))
 		return FICHIER " : lecture impossible";
 	MEM_TRACE("plaine chargee");
+	CHRONO_PAS("plaine chargee");
 #if SON
 	if (!charger_son())
 		return "SONPLAIN.BIN / .COR : lecture impossible";
@@ -1989,18 +1989,20 @@ static const char *plaine_charger()
 	if (!charger_objets())
 		return "OBJETS.BIN : lecture impossible";
 	MEM_TRACE("objets charges");
+	CHRONO_PAS("objets charges");
 #if ECRANS
 	if (!charger_titre())
 		return "TITREL.BIN : lecture impossible";
 #endif
 	MEM_TRACE("titre charge");
+	CHRONO_PAS("titre charge");
 	preparer_tables_code();
 	preparer_suites();
 	if (!preparer() || !preparer_lignes())
 		return "memoire insuffisante";
 	MEM_TRACE("prepare");
+	CHRONO_PAS("prepare");
 	preparer_trous_mur();
-	fond0b_bloc = (u8 *)alloc((s32)NB_TAMPONS * H * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin s'en sert)
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
 		ruban[b] = (u8 *)alloc(RUBAN_TAILLE);
@@ -2011,7 +2013,7 @@ static const char *plaine_charger()
 		if (!mur_ruban[b])
 			return "memoire insuffisante";
 		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
-		fond0b[b] = fond0b_bloc ? fond0b_bloc + (s32)b * H * FOND0_LIGNE : 0;
+		fond0b[b] = fond0b_bloc + (s32)b * H * FOND0_LIGNE;
 		bandeau[b] = (u8 *)alloc(BANDEAU * BANDEAU_LIGNE + 2);
 		if (!bandeau[b])
 			return "memoire insuffisante";
@@ -2020,13 +2022,15 @@ static const char *plaine_charger()
 #endif
 		remplir_bandeau(bandeau[b], BANDEAU * BANDEAU_LIGNE / 8);
 		sauve_pool[b] = (u8 *)alloc(SAUVE_TAILLE);
-		if (!fond0b[b] || !sauve_pool[b])
+		if (!sauve_pool[b])
 			return "memoire insuffisante";
 	}
-	recopier_fond0b();
+	if (!ecran)
+		recopier_fond0b();
 #ifdef MEM_TAS
 	printf("BENCH tas : plaine jusqu'a %ld\r\n", tas_pos);
 #endif
+	CHRONO_PAS("fin");
 	return 0;
 }
 
@@ -2118,33 +2122,49 @@ static void finale_entree()						// la zone 10 (src/finale.inl ; plaine relue av
 	plans_deja = false;
 	structure_ver++;
 }
+// ecran de chargement de l'entree d'un souterrain : en haut du tas (retire du tas pendant la lecture) ; souter_attente :
+// appelee par le module quand ses donnees sont lues (src/souter_mod.h) : fin de l'ecran, le tas rendu
+static bool souter_attente()
+{
+	bool partie = charg_fin();
+	tas_limite = tas_taille;
+	return partie;
+}
+
 static bool niveau_souterrain(s16 niveau)
 {
 	son_fondu();
 	for (s16 v = 0; v < INTRO_FONDU_MAXI && !son_fini; v++)
 		attendre_vbl(1);
-	if (!ecran_chargement(niveau == NIVEAU_PUITS ? "CHPUITE.BIN" : niveau == NIVEAU_CHATEAU ? "CHCHATE.BIN" :
-		"CHARBRE.BIN"))
-		return false;
-	vbl_suite = 0;								// (le lecteur de la plaine est dans le tas : arrete avant de le reutiliser ;
-	son_fin();									//  l'ecran noir de ecran_chargement reste montre)
+	vbl_suite = 0;								// (le lecteur de la plaine est dans le tas : arrete avant de le reutiliser)
+	son_fin();
 	tas_pos = tas_marque;
+	tas_limite = (tas_taille - CHARG_ZONE) & ~3;	// l'ecran de l'entree en haut du tas, la plaine liberee : le souterrain
+	charg_debut(niveau == NIVEAU_PUITS ? "CHPUITE.BIN" : niveau == NIVEAU_CHATEAU ? "CHCHATE.BIN" : "CHARBRE.BIN",
+		tas + tas_limite);						//  est lu pendant l'ecran (souter_attente)
 	souter_param_t p;
 	p.entree = niveau == NIVEAU_PUITS ? SO_ENTREE_PUITS : niveau == NIVEAU_CHATEAU ? SO_ENTREE_CHATEAU : SO_ENTREE_ARBRE;
 	p.energie = energie;
 	p.lumiere = lumiere;
 	p.direction = 1;
 	p.bonus = energie_bonus;
+	p.attente = souter_attente;
 	for (;;)
 	{
 		p.sortie = SO_SORTIE_ECHAP;
 		if (!souterrain(p))						// (donnees illisibles : retour devant l'entree)
 			p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : niveau == NIVEAU_CHATEAU ? SO_SORTIE_CHATEAU :
 				SO_SORTIE_ARBRE;
+		if (tas_limite != tas_taille)			// (echec avant la fin de la lecture : l'ecran arrete)
+		{
+			charg.fini = true;
+			souter_attente();
+		}
 		if (p.sortie != SO_SORTIE_JETPACK)
 			break;
 		tas_pos = tas_marque;					// le jetpack touche (fondu au noir fait) : JETPACK.BIN a la place de
 		p.entree = SO_ENTREE_JETPACK;			//  CHATEAU.BIN, sans ecran de chargement (comme l'original)
+		p.attente = 0;
 	}
 #ifdef MEM_TAS
 	printf("BENCH tas : %ld octets, souterrains jusqu'a %ld, sortie %d\r\n", tas_taille, tas_pos, p.sortie);
@@ -2152,14 +2172,22 @@ static bool niveau_souterrain(s16 niveau)
 	((volatile long *)0x210)[1] = tas_pos;			//  debogueur de Hatari, m $210-$21c)
 	((volatile long *)0x210)[2] = p.sortie;
 #endif
+	// la plaine relue pendant l'ecran de la sortie ("The castle door slams shut behind you..." : la zone 10 ; "You step
+	// outside again..." : avec la torche, ou sans, loc_28d60 ; "Perhaps a key would have helped ?" sans la 2e cle ;
+	// "That wasn't a very valiant effort !") ; mort, Echap : ecran noir
+	const char *ecran = p.sortie == SO_SORTIE_MORT || p.sortie == SO_SORTIE_ECHAP ? 0 : p.sortie == SO_SORTIE_FIN ?
+		"CHJETS.BIN" : p.sortie == SO_SORTIE_CHATEAU ? (lumiere ? "CHCHATT.BIN" : "CHCHATS.BIN") :
+		p.sortie == SO_SORTIE_PUITS ? (souterrain_cle2() ? "CHPUITS.BIN" : "CHPUITC.BIN") : "CHARBRS.BIN";
 	tas_pos = tas_marque;
 	finale = p.sortie == SO_SORTIE_FIN;			// (zone 10 : OBJFIN.BIN, palette PALPF)
-	const char *err = plaine_charger();
+	const char *err = plaine_charger(ecran);
 	if (err)
 	{
+		vbl_texte = 0;
 		echec(err);
 		Pterm0();
 	}
+	bool partie = ecran ? charg_fin() : true;
 	plaine_activer();
 	energie = p.energie;
 	switch (p.sortie)
@@ -2169,27 +2197,27 @@ static bool niveau_souterrain(s16 niveau)
 		return false;
 	case SO_SORTIE_ECHAP:
 		return false;
-	case SO_SORTIE_FIN:							// porte de la zone 9 : "The castle door slams shut behind you...", puis la
-		if (!ecran_chargement("CHJETS.BIN"))	//  zone 10 (src/finale.inl)
-			return false;
-		finale_entree();
-		return true;
-	case SO_SORTIE_CHATEAU:						// ("You step outside again..." : avec la torche, ou sans ; loc_28d60)
-		if (!ecran_chargement(lumiere ? "CHCHATT.BIN" : "CHCHATS.BIN"))
-			return false;
-		retour_plaine(CH_SORTIE_BASE, p.direction);
-		return true;
-	case SO_SORTIE_PUITS:						// ("Perhaps a key would have helped ?" sans la 2e cle)
-		if (!ecran_chargement(souterrain_cle2() ? "CHPUITS.BIN" : "CHPUITC.BIN"))
-			return false;
-		retour_plaine(PUITS_SORTIE_BASE, 1);
-		return true;
-	default:									// ("That wasn't a very valiant effort !")
-		if (!ecran_chargement("CHARBRS.BIN"))
-			return false;
-		retour_plaine(ARBRE_SORTIE_BASE, -1);
-		return true;
+	default:
+		break;
 	}
+	if (!partie)								// (Echap pendant l'ecran : l'ecran de titre)
+		return false;
+	switch (p.sortie)
+	{
+	case SO_SORTIE_FIN:							// (src/finale.inl)
+		finale_entree();
+		break;
+	case SO_SORTIE_CHATEAU:
+		retour_plaine(CH_SORTIE_BASE, p.direction);
+		break;
+	case SO_SORTIE_PUITS:
+		retour_plaine(PUITS_SORTIE_BASE, 1);
+		break;
+	default:
+		retour_plaine(ARBRE_SORTIE_BASE, -1);
+		break;
+	}
+	return true;
 }
 #endif
 
@@ -2219,6 +2247,7 @@ int AGT_EntryPoint()
 	if (!tas)
 		return echec("memoire insuffisante");
 	tas_marque = tas_pos = 0;
+	tas_limite = tas_taille;
 #endif
 #ifdef MEM_TAS
 	printf("BENCH tas : %ld octets\r\n", tas_taille);

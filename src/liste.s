@@ -35,6 +35,7 @@
 	.globl	_liste_hist
 	.globl	_liste_pal0
 	.globl	_vbl_suite
+	.globl	_vbl_texte
 
 tbcr	=	$fffffa1b
 tbdr	=	$fffffa21
@@ -88,7 +89,12 @@ _liste_vbl:
 	move.b	3(a0),tbdr.w			; ecart vers la deuxieme entree (recharge a la premiere)
 	bset	#0,iera.w
 	bset	#0,imra.w
-.rien:	move.l	_vbl_suite,d0			; puis le reste du VBL (son), apres le Timer B
+.rien:	move.l	_vbl_texte,d0			; texte de l'ecran de chargement (ecrans.inl, charg_vbl)
+	beq.s	.sans_texte
+	move.l	d0,a0
+	jsr	(a0)
+.sans_texte:
+	move.l	_vbl_suite,d0			; puis le reste du VBL (son), apres le Timer B
 	beq.s	.sans_suite
 	move.l	d0,a0
 	jmp	(a0)
@@ -116,6 +122,7 @@ _liste_armee:	ds.l	1			; liste en cours d'affichage (armee a la derniere VBL)
 _liste_attente:	ds.l	1			; image terminee, a montrer (ecrit par plaine.cpp)
 _liste_pal0:	ds.l	1			; palette de la ligne 0 (16 mots)
 _vbl_suite:	ds.l	1			; appelee apres liste_vbl (son_vbl)
+_vbl_texte:	ds.l	1			; appelee avant (fonction C : registres sauves par AGT)
 depuis:		ds.w	1
 _liste_hist:	ds.l	8			; mesure : images par duree d'affichage (VBL, 7 = 7 ou plus)
 

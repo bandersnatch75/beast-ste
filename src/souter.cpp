@@ -207,6 +207,7 @@ static void *alloc(s32 n) { return mem_alloc(n); }
 #else
 static void *alloc(s32 n) { return (void *)Malloc(n); }
 #endif
+#include "fichier.h"
 static void zone_tuiles(s16 k);
 static void carte_ecrire(s32 i, u8 t);
 #ifdef PROFIL									// (profil de la logique : postes de arbre_tick)
@@ -274,22 +275,16 @@ static u32 plans[SEGS_MAX][12];					// plan de chaque segment (11 tuiles + fin d
 
 static bool charger(const char *nom)
 {
-	long f = Fopen(nom, 0);
-	if (f < 0)
-		return false;
-	long taille = Fseek(0, (short)f, 2);
-	Fseek(0, (short)f, 0);
-	dat = (u8 *)alloc(taille);
+	long taille;
+	dat = lire_fichier(nom, &taille);
 	if (!dat)
-		return false;
-	long lu = Fread((short)f, taille, dat);
-	Fclose((short)f);
-	if (lu != taille)
 		return false;
 	const u32 *offs = (const u32 *)dat;
 	so_cols = (s16)((offs[SO_CARTE + 1] - offs[SO_CARTE]) / SO_RANGEES - SO_COLS_G - SO_COLS_D);	// (bloc CARTE
 																			//  borde, multiple de 4 octets)
 	fond = dat + offs[SO_FOND];
+	fond_regenerer((u8 *)fond + (u32)SO_PAD * FOND_LIGNE, FH, FOND_LIGNE, (u32)FOND_LIGNE * FH);	// (1-15)
+	CHRONO_ECRIRE(nom);
 	pal = (const u16 *)(dat + offs[SO_PAL]);
 	img_dat = dat + offs[SO_IMG];
 	mort_table = dat + offs[SO_MORT];
@@ -1449,20 +1444,6 @@ static void son_vbl_mesure()
 static u8 *son_image, *son_corr, *son_tampons;
 static long son_t_corr;
 
-static u8 *lire_fichier(const char *nom, long *taille)
-{
-	long f = Fopen(nom, 0);
-	if (f < 0)
-		return 0;
-	*taille = Fseek(0, (short)f, 2);
-	Fseek(0, (short)f, 0);
-	u8 *d = (u8 *)alloc(*taille);
-	if (d && Fread((short)f, *taille, d) != *taille)
-		d = 0;
-	Fclose((short)f);
-	return d;
-}
-
 static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banque SONCHAT ; J jetpack, SONJET)
 {
 	long t;
@@ -1605,6 +1586,13 @@ static int souter_principal()
 		for (s16 bb = 0; bb < 2; bb++)
 			for (s16 k = 0; k < 16; k++)
 				shift.setcolour(bb, 0, k, pal[k]);
+#endif
+#ifdef SOUTER_MODULE
+		if (so_param->attente && !so_param->attente())	// (jeu complet : fin de l'ecran de chargement ; Echap)
+		{
+			so_param->sortie = SO_SORTIE_ECHAP;
+			return 0;
+		}
 #endif
 		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;
