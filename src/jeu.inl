@@ -383,6 +383,8 @@ static const s16 ZONE4_DEBUT = 0x13de, ZONE0_RETOUR = 0x13a6;
 static const s16 ZONE4_FIN = 0x1c86;			// zone 4 : plus de pas a droite ($2f602 : le heros contre la tour)
 static s16 musique = -1;						// morceau a lancer (pris par la boucle de plaine.cpp) ; -1 : rien
 
+static s16 morceau = 2;							// morceau en cours de la plaine ($382ae)
+
 static void zones_logique()
 {
 	if (zone == 10)								// zone 10 : sa musique (src/finale.inl)
@@ -391,10 +393,17 @@ static void zones_logique()
 		return;
 	}
 	s16 base = base_monde();
+	if (!zone)									// zone 0 (loc_36e0e, $36e9a) : morceau 4 (l'air rapide) a l'apparition du
+	{											//  gobelin (base $727) ou a la base $1342 ; s'il joue, morceau 3 en
+		if (morceau != 4 && (base == 0x727 || base == 0x1342))	//  repassant la base $6af vers la gauche
+			morceau = musique = 4;
+		else if (morceau == 4 && base == 0x6af)
+			morceau = musique = 3;
+	}
 	if (!zone && base == ZONE4_DEBUT)
-		zone = 4, musique = 3;
+		zone = 4, morceau = musique = 3;
 	else if (zone && base == ZONE0_RETOUR)
-		zone = 0, musique = 2;
+		zone = 0, morceau = musique = 2;
 }
 
 // la marche (sens d) est-elle bloquee par un obstacle ? ($2f7ae, $2ef4c) ; ou par le chateau
@@ -1217,7 +1226,7 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	pp_depart();
 	zone = base_monde() >= ZONE4_DEBUT ? 4 : 0;	// (variantes de test placees en zone 4)
 	lumiere = 0;
-	musique = zone ? 3 : 2;
+	morceau = musique = zone ? 3 : 2;
 }
 
 #if ECRANS
@@ -1230,7 +1239,7 @@ static void retour_plaine(s16 base, s16 dir)
 	energie = e;
 	lumiere = l;
 	direction = dir;
-	musique = 2;
+	morceau = musique = 2;
 }
 #endif
 

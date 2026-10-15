@@ -2165,7 +2165,7 @@ static bool niveau_souterrain(s16 niveau)
 	switch (p.sortie)
 	{
 	case SO_SORTIE_MORT:
-		ecran_fin();
+		ecran_fin(false);						// (jingle joue par le module des souterrains)
 		return false;
 	case SO_SORTIE_ECHAP:
 		return false;

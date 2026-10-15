@@ -210,7 +210,7 @@ static const s16 boss_eclats[] = { 32,0,0, 64,8,1, 96,0,0, 128,17,1, 160,3,0, 19
 	160,44,0, 192,52,0, 240,50,1, 128,74,0, 160,81,1, 192,95,0, 224,89,1, 256,80,0,
 	160,111,0, 192,124,1, 224,120,0, 256,112,1, 0,154,1, 32,147,0, 64,154,1,
 	96,146,0, 128,124,1, 128,154,0, 160,134,1, 192,154,0, 240,153,1 };
-static void jet_boss_fin() { }
+static void jet_boss_fin() { musique(2); }		// fin de l'explosion en zone 9 : morceau 2 ($28728)
 
 // boss mort (loc_3524c) : explosion depuis l'objet 11, objets effaces, tete effacee de la carte ($45596 : 68 cases,
 // colonne 242 rangee 6 a colonne 251 rangee 1) ; l'original n'efface le premier plan que dans un rectangle autour

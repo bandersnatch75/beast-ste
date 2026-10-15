@@ -604,7 +604,7 @@ static void intro()
 //	par la liste d'affichage : une liste sans entree (ligne 0 : adresse ; palette : liste_pal0). Fichiers lus a la
 //	mort (memoire : ~110 Ko de moins en permanence).
 
-static const s16 FIN_ATTENTE = 60 * 50, FIN_PALIER = 4;
+static const s16 FIN_ATTENTE = 60 * 50, FIN_PALIER = 4, FIN_JINGLE = 175;	// (jingle : 3,5 s)
 static u16 crane_pal[16][16];					// paliers 0 (l'image) a 15 (noir)
 static volatile u16 liste_crane[LISTE_ENTETE + 2];
 
@@ -629,9 +629,14 @@ static void attendre_vbl(s16 n)
 	}
 }
 
-static void ecran_fin()
+static void ecran_fin(bool jingle = true)
 {
 	static const u16 noir[16] = { 0 };
+	if (jingle)									// jingle de mort : morceau 0 de la banque en cours, dans l'ecran de
+	{											//  jeu ($2a1a4 ; l'original le coupe une fois le crane charge, ici
+		son_musique(0);							//  une duree fixe : sa 1re phrase ; souterrains : souter.cpp)
+		attendre_vbl(FIN_JINGLE);
+	}
 	son_fin();
 	volatile u16 *l = liste_crane;				// liste sans entree : ecran noir d'abord (les copies du fond
 	l[0] = 0;									//  vont etre ecrasees)

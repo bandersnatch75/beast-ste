@@ -1821,6 +1821,17 @@ static int souter_principal()
 			prof_images++;
 		}
 #ifdef SOUTER_MODULE
+#if SON
+		if (souter_sortie == SORTIE_MORT)		// jingle de mort ($2a1a4), dans l'ecran de jeu (comme ecran_fin de la
+		{										//  plaine : morceau 0 de la banque, 175 VBL)
+			son_musique(0);
+			for (s16 n = 0; n < 175; n++)
+			{
+				s16 v = g_vbl;
+				while (g_vbl == v) { }
+			}
+		}
+#endif
 		memset(so_liste_noire, 0, sizeof(so_liste_noire));	// (en-tete de liste : aucune entree ; +8 adresse video, +16
 		*(u32 *)&so_liste_noire[4] = (u32)so_noir;			//  palette : noire)
 		*(const u16 **)&so_liste_noire[8] = so_noir;

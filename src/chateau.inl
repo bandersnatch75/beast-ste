@@ -435,7 +435,7 @@ static void hydre_effacer()
 // eclats de l'explosion ($3660a : decalages de 84 octets par ligne -> x, y, sens)
 static const s16 hydre_eclats[] = { 0,24,0, 48,49,1, 96,70,1, 48,115,1, 112,109,0, 144,115,1, 64,16,0, 128,10,1,
 	176,16,0, 128,55,0, 176,49,0, 176,115,0, 160,85,1, 80,103,0, 32,10,1, 96,41,1 };
-static void hydre_fin() { }
+static void hydre_fin() { musique(2); }			// fin de l'explosion en zone 7 : morceau 2 ($28728)
 
 // mort de l'hydre au 16e coup ($35066) : emplacements 0-5 du systeme B vides, ses tuiles effacees de la carte, explosion
 // (comme celle du gardien : coin = l'emplacement 0), puis le passage de la base $226e s'ouvre ($382f6)
