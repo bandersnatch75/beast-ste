@@ -146,6 +146,7 @@ struct zone_t { const u8 *carte, *ttypes; const u32 *tdata; u32 *ctab; const u32
 static zone_t zones[2];
 static s16 zone_k;								// jeu en cours
 static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
+static u16 decor_ver;							// change avec la carte (composer_fenetre : rubans plus a jour)
 
 static const int NB_TAMPONS = 3;
 static u8 *ruban[NB_TAMPONS];
@@ -371,12 +372,14 @@ static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (gro
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 		prec_w[b] = prec_y[b] = -1000;
 	cles_invalides = true;
+	decor_ver++;
 }
 
 // case i de la carte en cours (statue de la zone 2...) : carte et carte de travail ; le rendu suit quand la case entre
 // dans la fenetre (sinon : zone_tuiles)
 static void carte_ecrire(s32 i, u8 t)
 {
+	decor_ver++;
 	((u8 *)carte)[i] = t;
 	cases[3 * i] = 25 * t;
 	cases[3 * i + 1] = 26 * t;
@@ -733,9 +736,8 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 			if (hh > 0)
 				dessiner_image(b, cam, y0, (s16)al(en + 8), e.x - arbre_camera() - 239, yy, l0, hh);
 		}
-		if (a_chateau)								// systeme A du chateau (obstacles, debris, bonus) : dans le premier plan
-			for (s16 i = 0; i < EA_NB; i++)			//  de l'original, comme le systeme B
-			{
+		for (s16 i = 0; i < EA_NB; i++)				// systeme A (obstacles, debris, bonus : chateau, tonneau de la zone 2) : dans
+		{											//  le premier plan de l'original, comme le systeme B
 				const ea_t &o = ena[i];
 				if (!o.etat)
 					continue;
@@ -745,7 +747,7 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 					hh = EB_SOL - o.y;
 				if (hh > 0)
 					dessiner_image(b, cam, y0, (s16)al(en + 8), o.x - arbre_camera() - 239, o.y, 0, hh);
-			}
+		}
 		if (mon_vis)								// monstre de la zone 2 (colle en bloc dans le premier plan de l'original,
 			dessiner_image(b, cam, y0, SO_MONSTRE, MON2_X + mon_d, 0);	//  zeros compris ; ici masque), lignes 0-149
 	}
@@ -755,7 +757,7 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		s16 d = m_x - arbre_base();
 		if (d >= -0x4e && d < 0x52)
 		{
-			s16 dr = aw(m_fiche + 18);			// derriere le premier plan : lignes 0-149 (bit 0, ou le heros derriere), au
+			s16 dr = m_prio;			// derriere le premier plan : lignes 0-149 (bit 0, ou le heros derriere), au
 			image_derriere(b, cam, y0, cr_image(m_img), SO_HEROS_X + 2 * d, m_y - M_VSTART,	//  dessous (bit 1)
 				(dr & 1) || heros_derriere, (dr & 2) != 0);
 		}
@@ -897,23 +899,69 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 												//  torche (obscurite)
 		fv = fond_noir + (u32)FOND_LIGNE * SO_PAD;
 #endif
-	// le puits (fond noir et fixe, pas de tuiles animees) : un simple defilement vertical ; une ligne de l'anneau garde
-	// le decor de sa ligne du monde tant qu'elle reste visible (le heros y est efface par sa sauvegarde) : seules les
-	// lignes absentes de la fenetre precedente de ce tampon sont composees (ailleurs : toutes, le fond defile)
-	s16 deja_s = 0, deja_e = 0;					// lignes d'ecran [deja_s, deja_e) deja justes
+	// Lignes deja justes dans le ruban de ce tampon (sautees a la composition, comme un segment B) : une ligne de l'anneau
+	// garde le decor de sa ligne du monde tant qu'elle reste visible (les objets y sont effaces par leur sauvegarde) ;
+	// il suffit que le fond derriere elle n'ait pas change : camera, colonne du fond et ligne du haut identiques a la
+	// derniere image du tampon (heros immobile : combats), ou le puits (fond noir et fixe : un simple defilement
+	// vertical, seules les lignes nouvelles sont composees). Sauf : carte changee (decor_ver), teleporteur, explosion
+	// (lignes en mode B), et les rangees des tuiles animees changees (composees).
+	s16 deja_n = 0, deja_s[B_MAX], deja_e[B_MAX];	// lignes d'ecran [deja_s, deja_e) deja justes
 #if LOGIQUE
 	{
-		static s16 pu_y[NB_TAMPONS], pu_w[NB_TAMPONS];
+		static s16 pu_y[NB_TAMPONS], pu_cam[NB_TAMPONS], pu_f[NB_TAMPONS];
+		static const u8 *pu_fv[NB_TAMPONS];
+		static u16 pu_v[NB_TAMPONS];
 		static bool pu_ok[NB_TAMPONS];
-		if (a_puits && pu_ok[b] && pu_w[b] == w0 && y0 - pu_y[b] < FH && pu_y[b] - y0 < FH)
+		#ifdef SANS_SAUT
+		bool ok = false;						// (verification : tout recomposer a chaque image)
+#else
+		bool ok = pu_ok[b] && pu_v[b] == decor_ver && pu_fv[b] == fv && !t_bord && !g_expl && !cles_invalides;
+#endif
+		s16 ca = 0, cz = 0;						// lignes du monde communes
+		if (ok && a_puits && pu_cam[b] == cam && y0 - pu_y[b] < FH && pu_y[b] - y0 < FH)
 		{
-			s16 ca = y0 > pu_y[b] ? y0 : pu_y[b], cz = y0 < pu_y[b] ? y0 + FH : pu_y[b] + FH;	// lignes communes
-			deja_s = Y_DECOR + ca - y0;
-			deja_e = Y_DECOR + cz - y0;
+			ca = y0 > pu_y[b] ? y0 : pu_y[b];
+			cz = y0 < pu_y[b] ? y0 + FH : pu_y[b] + FH;
 		}
-		pu_ok[b] = a_puits && !cles_invalides;
+		else if (ok && pu_cam[b] == cam && pu_y[b] == y0 && pu_f[b] == fcol)
+		{
+			ca = y0;
+			cz = y0 + FH;
+		}
+		pu_ok[b] = !t_bord && !g_expl;
+		pu_v[b] = decor_ver;
+		pu_fv[b] = fv;
 		pu_y[b] = y0;
-		pu_w[b] = w0;
+		pu_cam[b] = cam;
+		pu_f[b] = fcol;
+		// moins les rangees des tuiles animees a redessiner dans ce tampon (visibles)
+		u16 a_composer = 0;						// bit k : rangee y0 / 25 + k
+		s16 r0 = y0 / 25;
+		for (s16 k = 0; k < anim_n; k++)
+		{
+			if (anim_z[k] != zone_k || !(anim_sale[k] & (1 << b)))
+				continue;
+			s16 c = anim_i[k] / SO_RANGEES, r = anim_i[k] % SO_RANGEES - r0;
+			if (2 * c + 2 > w0 && 2 * c < w0 + NG && r >= 0 && r < 16)
+				a_composer |= 1 << r;
+		}
+		for (s16 y = ca; y < cz && deja_n < B_MAX; )
+		{
+			s16 r = y / 25 - r0, fin = 25 * (y / 25) + 25;
+			if (fin > cz)
+				fin = cz;
+			if (!(a_composer & (1 << r)))
+			{
+				if (deja_n && deja_e[deja_n - 1] == Y_DECOR + y - y0)
+					deja_e[deja_n - 1] = Y_DECOR + fin - y0;
+				else
+				{
+					deja_s[deja_n] = Y_DECOR + y - y0;
+					deja_e[deja_n++] = Y_DECOR + fin - y0;
+				}
+			}
+			y = fin;
+		}
 	}
 #endif
 	fond_fen = fv;
@@ -1059,11 +1107,31 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	ss.ra = r0 % 9;
 	ss.bs = b_s;
 	ss.be = b_e;
-	if (deja_e > deja_s)						// (puits : nb_b = 0 ; les lignes deja justes, sautees comme un segment B)
+	static s16 u_s[2 * B_MAX], u_e[2 * B_MAX];
+	if (deja_n)									// lignes sautees : segments B et lignes deja justes (reunion, dans l'ordre)
 	{
-		ss.nb = 1;
-		ss.bs = &deja_s;
-		ss.be = &deja_e;
+		s16 i = 0, j = 0, n = 0;
+		while (i < nb_b || j < deja_n)
+		{
+			s16 a, z;
+			if (j >= deja_n || (i < nb_b && b_s[i] < deja_s[j]))
+				a = b_s[i], z = b_e[i++];
+			else
+				a = deja_s[j], z = deja_e[j++];
+			if (n && a <= u_e[n - 1])
+			{
+				if (z > u_e[n - 1])
+					u_e[n - 1] = z;
+			}
+			else
+			{
+				u_s[n] = a;
+				u_e[n++] = z;
+			}
+		}
+		ss.nb = n;
+		ss.bs = u_s;
+		ss.be = u_e;
 	}
 	ss.fv = fv;
 	ss.ruban = ruban[b] + 8 * w0;
@@ -1683,6 +1751,12 @@ static int souter_principal()
 						tr[12] = g.h;
 					}
 #else
+#ifdef TRACE_EA								// (systeme A, emplacement 0, a la place du systeme B)
+					tr[9] = ena[0].etat;
+					tr[10] = ena[0].x;
+					tr[11] = ena[0].y;
+					tr[12] = arbre_base();
+#else
 #ifdef TRACE_CHEN								// (chenille A a la place du systeme B)
 					tr[9] = chen_a.actif;
 					tr[10] = chen_a.x;
@@ -1698,6 +1772,7 @@ static int souter_principal()
 					tr[10] = enb[ie].x;
 					tr[11] = enb[ie].y;
 					tr[12] = enb[ie].pas;
+#endif
 #endif
 #endif
 #endif

@@ -34,10 +34,16 @@ struct ea_t
 };
 static const int EA_NB = 9, ENA_REC = 40, EA_BONUS_TICKS = 200, CHUTE_NB = 42;
 static ea_t ena[EA_NB];
-static u8 ea_detruits[CH_EA_FICHES];
+static u8 ea_detruits[CH_EA_FICHES + SO_EA_FICHES];	// (chateau, puis souterrains : le tonneau de la zone 2)
 static const s8 ch_chute[CHUTE_NB] = CH_CHUTE;	// debris : dy par tick ($2bebc)
 static const s16 ea_debris_dx[] = { -2, -4, 0, 1, 2, 4 };	// $2c110
 static const s16 ea_debris_chute[] = { 3, 6, 0, 2, 6, 3 };	// $2d222
+
+static void ea_detruits_raz()
+{
+	for (u16 k = 0; k < sizeof(ea_detruits); k++)
+		ea_detruits[k] = 0;
+}
 
 static void ea_vider()
 {
@@ -63,7 +69,8 @@ static void ea_etat(ea_t &a, s16 base)			// debris et bonus (loc_2c0be)
 	}
 	if (a.etat != 8)
 		return;
-	s16 d1 = a.x - 2 * base;					// ramasse ? ($2c1e0)
+	(void)base;
+	s16 d1 = a.x - arbre_camera();				// ramasse ? ($2c1e0 : x - camera $382d4)
 	if (d1 >= 0x196 || d1 + 32 < 0x188)
 		return;
 	s16 d2 = heros_y + 2;
@@ -106,8 +113,9 @@ static void obstacles_logique()
 	}
 	if (actifs)
 		return;
-	const u8 *g = ob_enb + al(ob_enb + 8);
-	for (s16 n = CH_EA_NB; n > 0; n--)
+	const u8 *g = ob_enb + al(ob_enb + 8);		// (chateau : CHATEAU.BIN ; arbre et souterrain du puits : le tonneau de
+	s16 nf = a_chateau ? 0 : CH_EA_FICHES;		//  la zone 2, SOUTER.BIN ; fiches apres celles du chateau)
+	for (s16 n = a_chateau ? CH_EA_NB : SO_EA_NB; n > 0; n--)
 	{
 		s16 z = aw(g), b = aw(g + 2), r = aw(g + 4), nb = aw(g + 6);
 		g += 8;
@@ -115,12 +123,12 @@ static void obstacles_logique()
 		{
 			for (s16 k = 0; k < nb; k++, g += ENA_REC)
 			{
-				s16 fiche = aw(g + 14);
+				s16 fiche = aw(g + 14) + nf;
 				if (ea_detruits[fiche])			// deja detruit : ne reapparait plus ($2bfba)
 					continue;
 				ea_t &a = ena[k];
 				a.etat = 1;
-				a.x = aw(g) + 2 * base;
+				a.x = aw(g) + arbre_camera();		// (camera $382d4 : 2 x base au chateau, arbre_camera sous terre)
 				a.y = aw(g + 2);
 				a.bmin = aw(g + 4);
 				a.bmax = aw(g + 6);
@@ -140,7 +148,7 @@ static void obstacles_logique()
 // droite), bord droit a $182 (vers la gauche)
 static bool obstacle_bloque(s16 d)
 {
-	s16 camera = 2 * arbre_base();
+	s16 camera = arbre_camera();
 	for (s16 i = 0; i < EA_NB; i++)
 	{
 		const ea_t &a = ena[i];
@@ -169,7 +177,7 @@ static void detruire_obstacle(ea_t &a)			// loc_2d1a0 : 6 debris (emplacements 3
 		d.chute = ea_debris_chute[k];
 		d.rec = r;
 	}
-	if (aw(r + 22) == 1)						// l'obstacle de l'arme : elle apparait ($39c80)
+	if (a_chateau && aw(r + 22) == 1)			// l'obstacle de l'arme : elle apparait ($39c80)
 		monstre_apparait(cr_fiches() + CF_TAILLE * CH_CR_ARME);
 	if (aw(r + 22) > 2)							// bonus
 	{

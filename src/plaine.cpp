@@ -1654,6 +1654,16 @@ static void composer(s16 b, s32 camera_jeu)
 	s16 w0 = (s16)((camera + 3) >> 4);
 	s16 pw0 = fenetre_prec[b];
 	u8 *r = ruban[b];
+	// camera identique a la derniere image de ce tampon (heros immobile : combats) : le ruban et celui du mur sont
+	// encore justes (le fond, le mur et leurs decalages ne dependent que de la camera ; les objets y sont effaces par
+	// leur sauvegarde) : ni lignes en mode A, ni bord, ni mur a recomposer (comme les souterrains, souter.cpp) ;
+	// sauf ruban neuf (fenetre_prec), modes des lignes a refaire, ecran de titre. -DSANS_SAUT : tout recomposer.
+	static s32 cam_prec[NB_TAMPONS] = { -1, -1, -1 };
+#ifdef SANS_SAUT
+	bool meme = false;
+#else
+	bool meme = cam_prec[b] == camera && pw0 == w0 && plans_deja && !mur_bascule && !en_titre;
+#endif
 
 #if PROFIL
 	prof_lire();
@@ -1725,7 +1735,7 @@ static void composer(s16 b, s32 camera_jeu)
 	}
 	PROF(1);
 #if BENCH_PARTIE != 9
-	if (!en_titre)								// (ecran de titre : aucune ligne du ruban affichee ; il est recompose
+	if (!en_titre && !meme)						// (ecran de titre : aucune ligne du ruban affichee ; il est recompose
 	{											//  en entier au debut de la partie : fenetre_prec)
 	composer_lignes(&cfg);
 	PROF(2);
@@ -1759,9 +1769,14 @@ static void composer(s16 b, s32 camera_jeu)
 	PROF(3);
 #endif
 	fenetre_prec[b] = en_titre ? -1000 : w0;
+	cam_prec[b] = en_titre ? -1 : camera;
 
 	// mur (lignes 179-199) : ruban qui defile avec le mur, entierement recompose a chaque image (herbe dans ses trous,
 	// groupes pleins ecrits par le code de ses tuiles : pas de passe du bord)
+	static s16 mur_prec[NB_TAMPONS] = { -1000, -1000, -1000 };	// (fenetre du mur composee dans chaque ruban du mur)
+	if (!mur_visible)
+		for (s16 k = 0; k < NB_TAMPONS; k++)
+			mur_prec[k] = -1000;
 	if (mur_visible)
 	{
 		u32 mu = (u32)base * PL_MUR_NUM + PL_MUR_P + 304;	// monde du mur au pixel 0 de l'ecran (+ 320 : positif)
@@ -1800,7 +1815,9 @@ static void composer(s16 b, s32 camera_jeu)
 		}
 #if BENCH_PARTIE != 9
 		PROF(4);
-		composer_code(&cm);
+		if (!meme || mur_w0 != mur_prec[b])		// (camera identique : le mur aussi, sauf s'il vient de reapparaitre)
+			composer_code(&cm);
+		mur_prec[b] = mur_w0;
 		PROF(9);
 #endif
 	}

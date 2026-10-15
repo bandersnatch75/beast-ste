@@ -256,8 +256,8 @@ static void ennemis_logique()
 			e.actif = 0;
 			continue;
 		}
-		if (e.mort || base <= 0x620)			// touche, ou zone du depart : pas de contact
-			continue;
+		if (e.mort)								// touche : plus de contact (plaine, $382e4 = 0 : pas de regle de la base
+			continue;							//  $620, qui est celle de la rangee 0 sous terre, $29924)
 		// contact avec le heros ($298cc, $2996a)
 		s16 d1 = e.x - 2 * base;
 		if (d1 >= 0x220)

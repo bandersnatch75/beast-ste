@@ -555,7 +555,7 @@ def images_bloc():
     crea, ccst = creatures_bloc(imgs, PROFIL_CH)
     cst.update(ccst)
     # systeme B de l'arbre (zone 1)
-    cst["_ENB"] = enb_bloc_chateau(imgs, cst) if PROFIL_CH else enb_bloc(imgs)
+    cst["_ENB"] = enb_bloc_chateau(imgs, cst) if PROFIL_CH else enb_bloc(imgs, cst)
     # chenilles (sub_2ae5a, etat maison7 : 7 images de 80x45 en 3 plans, 6 de marche et l'attaque), dans les couleurs
     # du premier plan (places 1-7 : lignes 105-149, la bande 1)
     m7 = open(os.path.join(mp.ETAT, ma.CHENILLE_ETAT + ".bin"), "rb").read()
@@ -677,8 +677,9 @@ CR_ENTETE = 20
 def creatures_bloc(imgs, chateau=False):
     """CREA : creatures de l'arbre-maison (zone 1 ; beast-falcon make_assets.py creatures, souterrain) au format de la
     plaine STE (make_objets.py creatures, lu par la logique de jeu.inl) : en-tete (longs : tables, rangs des images,
-    (libre), bases d'arret ; mots : fiches de zone, bases d'arret), fiches de 20 o (mots base, x, x limite, table,
-    sous-zone ; octets y, retard, attache, fin, y de fin, frappable ; mots zone, derriere le premier plan), bases d'arret
+    (libre), bases d'arret ; mots : fiches de zone, bases d'arret), fiches de 24 o (mots base, x, x limite, table,
+    sous-zone ; octets y, retard, attache, fin, y de fin, frappable ; mots zone, derriere le premier plan, x min et x max
+    devant le premier plan), bases d'arret
     (mots base, sous-zone, zone), etapes de 20 o (mots image, dy au changement d'etape, dx, dy par tick, hauteur,
     duree, boucle, retour, N, rang du compteur), un long par image : rang dans IMG, puis (SO_CR_COUL) par fiche 2 mots :
     ses couleurs dynamiques (places 8 et 14 : les 2 plus frequentes de ses images). Fiches : les 8 de la zone 1, puis
@@ -731,10 +732,16 @@ def creatures_bloc(imgs, chateau=False):
     d_fiches = bytearray()
     for z, f in fiches:
         base, sz, x, xlim = struct.unpack(">HHhh", f[:8])
+        # derriere le premier plan ($37b46 = $23) a l'apparition : bit 0 lignes 0-149 ($1e), bit 1 en bas ($20) ; ensuite
+        # a chaque tick ($35522) : devant tant que x est entre $1a et $1c, sinon $1e en haut et en bas ; bit 3 : jamais
+        # de bascule (table $3a7c8, $37c48) ; mots x min, x max (beast-falcon monstre_prio)
+        tab = struct.unpack(">L", f[8:12])[0]
         derriere = ((1 if struct.unpack(">H", f[0x1E:0x20])[0] == 0x23 else 0)
-                    | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0))
-        d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[(z, struct.unpack(">L", f[8:12])[0])], sz,
-                                f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], z, derriere)
+                    | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0)
+                    | (8 if tab == 0x3A7C8 else 0))
+        xa, xz = struct.unpack(">hh", f[0x1A:0x1E])
+        d_fiches += struct.pack(">HhhHHBBBBBBHHhh", base, x, xlim, off_tab[(z, tab)], sz,
+                                f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], z, derriere, xa, xz)
     arrets = b"".join(mems[z][a_ + 4 * i:a_ + 4 * i + 4] + struct.pack(">H", z)
                       for z, a_, n in les_arrets for i in range(n))
     # couleurs des images (avant la conversion) ; par jeu de couleurs (fiches) : ses 2 plus frequentes -> places 8, 14
@@ -789,15 +796,16 @@ def creatures_bloc(imgs, chateau=False):
     return tete + bytes(d_fiches) + arrets + bytes(d_tab) + offs + coul_f, cst
 
 
-def enb_bloc(imgs):
-    """ENB : systeme B des souterrains (zones 1-3 : maison3, passage1, puits3 ; beast-falcon make_assets.py
+def enb_bloc(imgs, cst):
+    """ENB : systemes B et A des souterrains (zones 1-3 : maison3, passage1, puits3 ; beast-falcon make_assets.py
     ennemis_b_souterrain) : en-tete (longs : decalages des scripts, des entetes d'images, 0 ; mots : nombre de groupes,
     rang de la 1re image de l'explosion (7 images), rangs des scripts du levier leve et baisse ; 20 octets en tout),
     groupes (mots zone, base, rangee, nombre d'objets, puis les objets de 18 o : mots x, y, base min, base max, y limite,
     x limite, premiere etape, rang du script ; octets frappable, projete), scripts (mot nombre d'etapes, puis etapes de
     16 o : mots image, dx, dy, duree, boucle, retour, octets N, compteur, puis 2 mots), entetes d'images (mots largeur
     en groupes, hauteur, longs 0 et rang dans IMG). Couleurs du premier plan (1-7) : les places 1-7 (celles des
-    bandes)."""
+    bandes). Systeme A (3e long de l'en-tete : son decalage ; comme enb_bloc_chateau) : le tonneau de la zone 2
+    (beast-falcon make_assets.py ENNEMIS_A_SOUT) ; constantes SO_EA_NB, SO_EA_FICHES."""
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import make_assets as ma
     mems, zones = {}, []
@@ -805,6 +813,7 @@ def enb_bloc(imgs):
         mems[z] = open(os.path.join(mp.ETAT, etat + ".bin"), "rb").read()
         zones.append((z, ma.eb_groupes(mems[z], table, nb)))
     scripts, images = ma.eb_scripts_images(zones, mems)
+    groupes_a = ma.systeme_a_groupes(ma.ENNEMIS_A_SOUT, mems, images)
     scripts[(2, ma.LEVIER_BAISSE)] = 1  # (etape 1 du levier, qui boucle sur elle-meme)
     st = mems[2][ma.LEVIER_BAISSE:ma.LEVIER_BAISSE + 0x14]
     images[(2, struct.unpack(">L", st[:4])[0])] = (st[12], st[13], struct.unpack(">H", st[14:16])[0])
@@ -818,6 +827,8 @@ def enb_bloc(imgs):
         for base, rang, fiches in groupes:
             d_grp += struct.pack(">HHHH", zz, base, rang, len(fiches)) + ma.eb_objets(fiches, zz, scr_rang)
             n += 1
+    d_a, n_fiches = ma.systeme_a_bin(groupes_a, img_rang, lambda z: 0)
+    cst["SO_EA_NB"], cst["SO_EA_FICHES"] = len(groupes_a), n_fiches
     d_scr = ma.eb_scripts_bin(scripts, mems, img_rang, images)
     entetes = bytearray()
     for zz, cle in sorted(images):
@@ -829,11 +840,13 @@ def enb_bloc(imgs):
             ind |= np.unpackbits(b_, axis=1) << p_
         entetes += struct.pack(">HHLL", w, hh, 0, len(imgs))
         imgs.append(ind.astype(np.uint8))
-    o_scr = 20 + len(d_grp)
+    o_a = 20 + len(d_grp)
+    o_scr = o_a + len(d_a)
     o_ent = o_scr + len(d_scr)
-    print(f"systeme B des souterrains : {n} groupes, {len(scripts)} scripts, {len(images)} images")
-    return struct.pack(">LLLHHHH", o_scr, o_ent, 0, n, expl, scr_rang[(2, ma.LEVIER_LEVE)],
-                       scr_rang[(2, ma.LEVIER_BAISSE)]) + bytes(d_grp) + bytes(d_scr) + bytes(entetes)
+    print(f"systemes B et A des souterrains : {n} groupes B, {len(groupes_a)} groupes A, {len(scripts)} scripts, "
+          f"{len(images)} images")
+    return struct.pack(">LLLHHHH", o_scr, o_ent, o_a, n, expl, scr_rang[(2, ma.LEVIER_LEVE)],
+                       scr_rang[(2, ma.LEVIER_BAISSE)]) + bytes(d_grp) + bytes(d_a) + bytes(d_scr) + bytes(entetes)
 
 
 def enb_bloc_chateau(imgs, cst):

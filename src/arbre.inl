@@ -22,7 +22,9 @@ static const s16 ARBRE_X0 = 0x1f4 - 468;		// a_x au depart (etat maison3) : x ca
 static const s16 ARBRE_BASE0 = 0x60e - ARBRE_X0 / 2;
 static const s16 ANIM_TICKS = 5, ECHELLE_TICKS = 4;
 static const s16 ENERGIE_MAX = 20, ENERGIE_MORT = 8, MORT_TICKS = 5, INVULN_TICKS = 80, FLASH_TICKS = 5;
-static const s16 FLASH_COUL = 14;				// silhouette du heros touche : place 14, blanche pendant le flash
+static const s16 FLASH_COUL = 14;				// silhouette du heros touche : place 14, blanche pendant le flash (la 2e
+												//  couleur de la creature l'est aussi : accepte par le proprietaire, essai
+												//  d'un flash 767 sans changer la palette le 2026-10-16)
 // tuiles relatives au pointeur de carte (colonne (a_x + 15) / 32, rangee s_rang)
 static const s16 T_DROITE = 5 * SO_RANGEES + 5, T_GAUCHE = 4 * SO_RANGEES + 5, T_HAUT = 4 * SO_RANGEES + 5,
 	T_BAS = 4 * SO_RANGEES + 6, T_BAS2 = 4 * SO_RANGEES + 7;
@@ -41,6 +43,7 @@ static bool fin_partie;
 static const u8 *mort_table;
 // creatures (voir plus bas)
 static s16 m_actif, m_retard, m_idx, m_cpt, m_x, m_y, m_y0, m_img, m_h, m_mort, m_chute, m_arret;
+static s16 m_prio;								// derriere le premier plan ($37b46/$37b48 = $23) : bit 0 lignes 0-149, bit 1 en bas
 static u8 m_cpts[8];
 static const u8 *m_fiche, *m_table;
 static s16 cle, potion;							// objets pris ($382d8, $382dc)
@@ -248,6 +251,7 @@ static bool chateau_mur();
 static bool obstacle_bloque(s16 d);
 static bool obstacle_poing(s16 camera, s16 d3, s16 d4, s16 d5);
 static void ea_vider();
+static void ea_detruits_raz();
 static bool chateau_feu(u8 j);
 static void chateau_usage();
 static void chateau_tirs();
@@ -270,6 +274,7 @@ static void arbre_partie()
 #endif
 	gardien_coups = barriere_ouverte = 0;
 	hydre_morte = ch_objet_servi = ch_obj6 = hydre_coups = 0;	// (chateau)
+	ea_detruits_raz();							// obstacles intacts (chateau, tonneau de la zone 2)
 #ifdef ARBRE_ARME1								// (test : objet 1 en main, celui de la boule du griffon)
 	arme = boule_brisee = 1;
 #else
@@ -408,7 +413,7 @@ static void frapper_heros()						// coup recu (sub_2ca1e)
 // beast-falcon (src/beast.s) : apparition seulement au bord d'une rangee (s_sous = 0), sous-zone = rangee, cle et
 // potions prises : plus d'apparition ; y qui suit le defilement vertical (arbre_tick, fin)
 static const u8 *ob_crea;						// (SOUTER.BIN, CREA : make_souter.py creatures_bloc)
-static const int CF_TAILLE = 20, CR_ETAPE = 20;
+static const int CF_TAILLE = 24, CR_ETAPE = 20;	// (fiche : make_souter.py creatures_bloc)
 static const s16 M_VSTART = 44;					// y de l'original (VSTART) de la ligne 0 de la fenetre
 static const s8 m_chute8[] = { -5,-4,-3,-3,-2,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,2,3,3,4,5,6 };	// $29c24
 
@@ -441,6 +446,7 @@ static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore vi
 	m_x = aw(f + 2);
 	m_y = m_y0 = f[10];
 	m_retard = f[11];
+	m_prio = aw(f + 18) & 3;					// ($29fb8 : $37b46 = $1e, $37b48 = $20 de la fiche)
 	m_img = aw(m_table);
 	m_h = aw(m_table + 8);
 	m_cpt = aw(m_table + 10);
@@ -542,6 +548,11 @@ static void monstre_logique()					// loc_35412
 		m_img = aw(a1);
 		m_h = aw(a1 + 8);
 		m_x += aw(a1 + 4);
+		if (!(aw(m_fiche + 18) & 8))			// priorite ($35522) : devant tant que x est entre x min et x max de la
+		{										//  fiche, sinon celle de $1e en haut et en bas (beast-falcon monstre_prio)
+			bool devant = m_x >= (s16)aw(m_fiche + 20) && m_x <= (s16)aw(m_fiche + 22);
+			m_prio = !devant && (aw(m_fiche + 18) & 1) ? 3 : 0;
+		}
 		s16 dx = m_x - aw(m_fiche + 4);
 		if ((dx >= -1 && dx <= 2) || m_fiche[14] == m_y)	// x limite ($3556a), y de fin ($35584)
 		{
@@ -574,7 +585,7 @@ static void monstre_logique()					// loc_35412
 		b -= 14;
 	if (b < d2 || d2 + 0x2d < m_y)
 		return;
-	if (aw(m_fiche + 18) & 1)					// derriere le premier plan : ni coup ni prise ($3568a)
+	if (m_prio & 1)								// derriere le premier plan : ni coup ni prise ($3568a : $37b46 = $23)
 		return;
 	if (att == 1)
 		monstre_pris();
@@ -1491,8 +1502,7 @@ static void poing_touche(s16 d4, s16 d5)
 		e.mort = !e.proj ? 1 : direction > 0 ? 2 : 3;
 		break;
 	}
-	if (a_chateau)								// systeme A du chateau (apres le B, comme beast-falcon)
-		obstacle_poing(camera, d3, d4, d5);
+	obstacle_poing(camera, d3, d4, d5);			// systeme A (apres le B, comme beast-falcon ; chateau, tonneau de la zone 2)
 }
 
 static void poing_test_touche()
@@ -1727,7 +1737,8 @@ static void arbre_marche(s16 d)
 		u8 t = arbre_tuile(T_DROITE);
 		if (t == 0xb0 || t == 0xb1)
 			return;
-		if (a_chateau && (chateau_mur() || obstacle_bloque(1)))	// murs du chateau ($2f67e), obstacles ($2f7ae)
+		if ((a_chateau && chateau_mur()) || obstacle_bloque(1))	// murs du chateau ($2f67e), obstacles ($2f7ae ; le
+																//  tonneau de la zone 2)
 			return;
 		if (!a_chateau && s_rang == 0x33)		// rangee $33 : porte du bas ($2107, $2f732) et barriere ($2069 tant que le
 		{										//  gardien vit, $2f746) ; l'original teste la base avant le pas
@@ -1753,7 +1764,7 @@ static void arbre_marche(s16 d)
 		return;
 	if (a_zone == 2 && t == 0x89)				// zone 2 : la statue arrete aussi ($2eeba)
 		return;
-	if (a_chateau && obstacle_bloque(-1))		// obstacle du chateau ($2ef4c)
+	if (obstacle_bloque(-1))					// obstacle ($2ef4c : chateau, tonneau de la zone 2)
 		return;
 	if (!a_chateau && !s_rang && a_x < 17)
 	{
@@ -2705,6 +2716,11 @@ static const u16 arbre_script[] = { 30, 0, 3000, J_GAUCHE, 0 };
 // chateau (script 18 de beast-falcon, BEASTCT) : a droite, a gauche (retour devant la porte), haut : sortie par la porte
 static const u16 arbre_script[] = { 30, 0, 150, J_DROITE, 170, 0, 296, J_GAUCHE, 310, 0, 313, J_HAUT, 0 };
 #endif
+#if ARBRE_SCRIPT == 39
+// tonneau de la zone 2 (script 26 de beast-falcon ; depart -DARBRE_ZONE=2 -DARBRE_X=3080 -DARBRE_RANG=0) : a droite
+// jusqu'a lui, un coup de poing, a droite (la fiole)
+static const u16 arbre_script[] = { 30, 0, 200, J_DROITE, 210, J_FEU, 230, 0, 600, J_DROITE, 0 };
+#endif
 #if ARBRE_SCRIPT == 38
 // puits (depart -DPUITS_DEPART) : descente jusqu'en bas, remontee, sortie (comme BEASTP de beast-falcon ; mesure)
 static const u16 arbre_script[] = { 30, 0, 700, J_BAS, 720, 0, 2000, J_HAUT, 0 };
@@ -3074,6 +3090,7 @@ fin:
 	PROF_L(3, guerriers_logique(ens_a, ens_b, guerrier_table, 3, false));
 	PROF_L(3, guerriers_logique(ensg_a, ensg_b, guerg_table, 4, true));
 	PROF_L(4, ennemis_logique());				// systeme B (sub_29544)
+	obstacles_logique();						// systeme A (sub_2bee6 : le tonneau de la zone 2)
 	arbre_eclair();
 	tuiles_anim();
 	arbre_gardien();

@@ -58,3 +58,44 @@ Ailleurs (arbre, zones 2-3 en marche, chateau zones 5-6, zone 10) : 70 a 98 % de
 
 (Les profils `SOUTERP1` et `SOUTERQY` de cette serie sont incoherents, compteurs debordes ; les histogrammes sont
 justes.)
+
+## Apres l'optimisation "camera immobile" (2026-10-16)
+Le moteur des souterrains ne recompose plus les lignes deja justes dans le ruban d'un tampon : camera, colonne du fond
+et ligne du haut identiques a la derniere image de ce tampon (heros immobile : combats), ou le puits (lignes
+nouvelles seulement). Sauf : carte changee (`decor_ver`), teleporteur, explosion ; les rangees des tuiles animees
+changees sont composees (`composer_fenetre`, souter.cpp ; `-DSANS_SAUT` : tout recomposer, pour verifier). Rendu
+identique au pixel pres (images figees de la boule du griffon, du boss de la zone 9 et du puits, avec et sans).
+
+| Parcours | Avant (a 2 VBL, VBL / image) | Apres |
+|---|---|---|
+| Boule du griffon (`SOUTERE1`) | 18 %, 3.03 | **93 %, 2.10** |
+| Boss de la zone 9 (`SOUTERJF`) | 45 %, 2.86 | **83 %, 2.25** |
+| Gouttes (`SOUTERD1`) | 69 %, 2.32 | 84 %, 2.17 |
+| Zone 2 a droite (`SOUTERZ5`) | 74 %, 2.29 | 94 %, 2.09 |
+| Zone 3 a droite (`SOUTERX1`) | 73 %, 2.29 | 90 %, 2.12 |
+| Hydre (`SOUTERCY`) | 60 %, 2.57 | 71 %, 2.34 |
+| Couloir des guerriers (`SOUTERG1`) | 94 %, 2.06 | 97 %, 2.03 |
+| Gardien de la zone 3 (`SOUTERR1`) | 67 %, 2.72 | 65 %, 2.56 |
+| Jetpack zone 8 (`SOUTERJE`) | 57 %, 2.50 | 56 %, 2.50 (la camera avance toujours) |
+| Puits (`SOUTERMP`) | 0 %, 4.38 (avant le 2026-10-16) | 100 %, 2.00 |
+
+Profils (`SOUTERQE`, `SOUTERQF`, centiemes de VBL par image) : composition 112 -> 4 (griffon), 69 -> 11 (boss) ; il
+reste les objets (~90 : sauvegarde, dessin, effacement) et la logique (~22-34).
+
+## Plaine : meme optimisation (2026-10-16)
+`composer` (plaine.cpp) : camera identique a la derniere image du tampon (et ruban, modes et mur inchanges) : ni
+lignes en mode A, ni bord, ni mur recomposes (`cam_prec`, `mur_prec` ; `-DSANS_SAUT` pour comparer). Rendu identique
+(images figees en combat a 4 endroits, avec et sans ; seul ecart : 1 pixel a la ligne 22, gigue du changement de
+palette du bandeau, deja vue entre deux versions du programme). Profil (`PLAINEMP`) : arbres 0.51 -> 0.31, mur 0.23
+-> 0.14 VBL par image.
+
+| Parcours (combat) | Avant (a 2 VBL, VBL / image) | Apres |
+|---|---|---|
+| Plaine, depart (`PLAINEZ1`) | 53 %, 2.54 | **70 %, 2.37** |
+| Foret dense et lac (`PLAINEZ2`) | 81 %, 2.23 | 88 %, 2.16 |
+| Fin de la zone 0 (`PLAINEZ3`) | 78 %, 2.25 | 85 %, 2.17 |
+| Zone 4 (`PLAINEZ4`) | 86 %, 2.16 | 90 %, 2.12 |
+| Plaine entiere (`PLAINEMS`) | 76 %, 2.28 | **84 %, 2.20** |
+| Zone 10 (`BEASTPX`) | 83 %, 2.19 | 88 %, 2.14 |
+
+(En marche continue, la camera avance a chaque image : pas de gain ; le gain vient des coups et des arrets.)

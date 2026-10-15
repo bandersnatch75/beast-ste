@@ -7,23 +7,40 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 
 | Sujet | STE | Falcon | Decision |
 |---|---|---|---|
-| Ecran du materiel au lancement | machine, TOS, ecran, memoire, Blitter ; machine incompatible : "SORRY, THIS GAME NEEDS:" + ce qui manque, une touche, retour au bureau (`ecran_materiel`, `src/ecrans.inl`) | aucun ecran ; s'adapte sans rien dire (VGA, TT, 4 Mo, memoire rapide) ; pas de refus d'une machine incompatible | **STE -> Falcon** (choix du proprietaire, 2026-10-13) : ecran d'analyse (machine, TOS, moniteur, memoire ST/rapide, DSP, version 4 Mo ou complete) et abandon propre si la machine ne convient pas |
-| Echap sur l'ecran de chargement | retour a l'ecran de titre (comme Echap en jeu) | passe a la partie (comme le bouton, `chargement.i`) | **STE -> Falcon** (choix du proprietaire, 2026-10-13) |
+| Ecran du materiel au lancement | machine, TOS, ecran, memoire, Blitter ; machine incompatible : "SORRY, THIS GAME NEEDS:" + ce qui manque, une touche, retour au bureau (`ecran_materiel`, `src/ecrans.inl`) | **aligne (V0.3.2)** : texte du TOS (machine, CPU, TOS, moniteur, ST-RAM, memoire rapide, DSP, version complete / 4 Mo), refus : ni Falcon ni TT, monochrome, < 4 Mo (`src/materiel.i`) | fait (2026-10-16) |
+| Echap sur l'ecran de chargement | retour a l'ecran de titre (comme Echap en jeu) | **aligne (V0.3.2)** : partie abandonnee, ecran de titre (`chargement.i`, `fin_partie` = 3) | fait (2026-10-16) |
 | Menu de l'ecran de titre | un selecteur : DIFFICULTY (gauche/droite, ou 1-3) | deux : GRAPHIC MODE (1-3) et DIFFICULTY (4-6), haut/bas pour choisir le selecteur | propre (pas de mode graphique sur STE) ; touches de la difficulte differentes (1-3 / 4-6) |
 | Joypad (STE/Jaguar, port A) | non lu : joystick et clavier seulement | A = feu, B = saut, C = saut + coup de pied ; chiffres du joypad au titre | **Falcon -> STE** possible (le STE a les memes ports etendus) |
-| Touche M en jeu | bascule le mur dans les forets (cache par defaut) | sans effet (mur toujours visible) | propre (economie de temps sur STE) |
+| Touche M en jeu | bascule le mur dans les forets (cache par defaut) | sans effet ; mur cache en foret en mode Performance seulement (V0.3.2, memes forets que le STE) | propre (economie de temps sur STE) |
 | Intro : touches | bouton/Espace/Entree : passe au tableau ; Echap : passe l'intro | bouton/Espace : abrege l'ecran en cours ; Echap : passe l'intro | a verifier en detail et aligner (Entree) |
 | Ecran de titre : contenu | plaine sans premier plan, grand arbre, lune et gros dirigeable fixes, ciel fige | attract mode complet (ciel qui defile, dirigeables mobiles) | propre (budget du STE) |
 | Entree du puits | provisoire : ecrans de chargement de l'entree et de la sortie, retour devant le puits | le puits (descente, souterrain, porte du bas) | Falcon -> STE quand les souterrains seront portes |
 | Entrees de l'arbre-maison et du chateau | on y saute | on y entre | Falcon -> STE (niveaux a porter) |
-| Griffon de l'arbre (rangee `$26`, base `$6a4`) | bloque la marche a gauche, comme l'original (`$2ee64` : sous terre, base `$6a4` rangee `$26`) | absent : le heros traverse le griffon jusqu'au mur de lave (`arbre_marche`, `src/arbre.i`) | **STE -> Falcon** (bug du Falcon, signale par le proprietaire le 2026-10-14). Meme routine : base `$1c2f` rangee 0 (zone 2) bloquee aussi (`$2ee78`), fait sur STE, absent du Falcon |
-| Musique de la rangee `$26` de l'arbre (griffon) | apres le bris de la boule, plus de changement de morceau aux bases `$712` / `$7b4` (original `$366a6` : `$382e8`) ; bruitage `$301` seulement si `$37eac` = 0 | la musique repasse au morceau 3 puis 2 en repartant a droite ; `$301` sans condition (`arbre_points`) | **STE -> Falcon** (signale par le proprietaire le 2026-10-14) |
+| Griffon de l'arbre (rangee `$26`, base `$6a4`) | bloque la marche a gauche, comme l'original (`$2ee64`) ; base `$1c2f` rangee 0 aussi (`$2ee78`) | **aligne (V0.3.2)** (`arbre_marche`) | fait (2026-10-16) |
+| Musique de la rangee `$26` de l'arbre (griffon) | apres le bris de la boule, plus de changement de morceau aux bases `$712` / `$7b4` (`$382e8`) ; bruitage `$301` seulement si `$37eac` = 0 | **aligne (V0.3.2)** (`arbre_points`) | fait (2026-10-16) |
 | Couleurs aux points de passage des zones 2-3 | six changements avances de 32 px dans le sens de la marche (`point_t.av`, `arbre.inl`) : l'ecran de 320 px montrait des echelles dans les couleurs d'avant | aux bases de l'original (ecran de 288 px : rien a corriger) | propre (largeur du STE) |
-| Numero de version | sur l'ecran de titre (V0.1) | sur l'ecran de titre (V0.3.1) | numerotations separees, a garder ainsi ? |
+| Numero de version | V0.3.2 sur l'ecran de titre | V0.3.2 (ecran de titre, ecran du materiel, readme) | **meme numero** depuis la 0.3.2 (choix du proprietaire, 2026-10-16) |
 
 Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre
 (relachee depuis l'arrivee) = bureau ; ecran de fin (crane) : bouton/Espace relache d'abord, Echap, ou fin de la
 musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup recu (test).
+
+## Porte sur les deux (2026-10-16)
+- **Tonneau de la zone 2** (signale par le proprietaire sur le Falcon : salle vide a droite du levier) : le systeme A
+  de l'original a une table pour la zone 2 (`sub_2bee6` : `$382e0` = 2 -> `$39282`, base `$1f9b`, rangee 0) : un
+  tonneau gris qui bloque la marche et cache une fiole d'energie (+4). Absent des deux portages ; ajoute (donnees :
+  `ENNEMIS_A_SOUT` de beast-falcon make_assets.py, partage par make_souter.py ; code du systeme A du chateau
+  generalise ; camera de l'original `$382d4` au lieu de 2 x base sous terre). Tests : beast-falcon
+  `-DARBRE_SCRIPT=26` ; STE `SOUTERTO` (script 39), `SOUTERTA` (`-DTRACE_EA` : emplacement 0 du systeme A dans la
+  trace), `SOUTERTJ` (joystick).
+
+- **Creatures qui ne blessaient pas** (signale par le proprietaire sur le Falcon : gargouille, guepe, flamme du
+  souterrain du puits) : dans l'original, la priorite d'une creature (devant / derriere le premier plan, `$37b46`) est
+  recalculee a chaque tick (`$35522`) : devant tant que son x est entre les bornes `$1a`-`$1c` de sa fiche, sinon la
+  valeur `$1e` ; le contact est ignore quand elle est derriere. Les deux portages gardaient la valeur de l'apparition
+  (derriere : jamais de contact, toujours derriere le decor). Concerne l'arbre, les zones 2-3 et le chateau (zones 5,
+  6, 8). Porte (beast-falcon `monstre_prio` ; STE `m_prio`, fiches de 24 octets). Test : `SOUTERPZ` (zone 2, rangee
+  `$14`, a droite).
 
 ## Non porte, ni sur Falcon ni sur STE (releve le 2026-10-15)
 - **Piege de sprites `sub_2c59a`** (bloc par tick, avant les gouttes `sub_2a0c8`) : table `$2c572` (base min, base
@@ -40,8 +57,8 @@ musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup
   sinon le groupe des tetes de l'hydre (systeme B de la zone 7) ne se declenche pas.
 
 ## Jetpack, zone 10, fin du jeu (2026-10-15)
-- Apres "Congratulations" : l'ecran de titre (beast-falcon : une nouvelle partie directement). **STE -> Falcon** (choix du
-  proprietaire, 2026-10-16 : revenir a l'ecran de titre sur Falcon aussi, `ecran_felicitations` de finale.i).
+- Apres "Congratulations" : l'ecran de titre, sur les deux (verifie le 2026-10-16 : beast-falcon y revenait deja dans le
+  jeu complet ; seules ses variantes de test sans intro repartent en partie).
 - Puits : vu 16 px plus a droite (`PUITS_DEC`), la colonne 80 hors de l'ecran, au lieu de marges noires (choix du
   proprietaire, 2026-10-16) ; propre au STE (ecran de 320 px).
 - Heros de la zone 10 : couleurs propres (places 5-6 en 999 et 656, `PF_HEROS_PLACES`) ; le Falcon a ses propres index

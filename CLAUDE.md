@@ -49,7 +49,10 @@ ce qui etait impossible avec le Videl du Falcon.
   images (son, ennemis, logique compris) : `PLAINEMS` / `PLAINEMP` (plaine en combat, profil), `BEASTPX` (zone 10),
   souterrains `SOUTERL1`, `G1`, `D1`, `E1`, `J1`, `Z5`, `M1`, `X1`, `R1`, `U1`, `SOUTERMP` (puits : `-DPUITS_DEPART` ; au joystick : `SOUTERPB`,
   script 38), `SOUTERMC` (chateau zone 5), `CU`, `CY`, `JE`, `JF` ; profils `SOUTERP1`/`P3`/`P5`/`P7`, `SOUTERQC`,
-  `QY`, `QJ`, `QF`, `QP` (`-DPROFIL`).
+  `QY`, `QJ`, `QF`, `QP`, `QE` (`-DPROFIL`). Composition sautee quand la camera ne bouge pas (et dans le puits) :
+  `-DSANS_SAUT` pour tout recomposer (verification au pixel : images figees `-DFIGE=n`, avec et sans).
+- Tonneau de la zone 2 (systeme A des souterrains, `SO_EA_NB`, fiches apres celles du chateau) : `SOUTERTO` (script 39),
+  `SOUTERTA` (`-DTRACE_EA`), `SOUTERTJ` (joystick) ; voir `docs/ecarts-falcon.md`.
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.
