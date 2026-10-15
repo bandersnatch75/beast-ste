@@ -14,7 +14,7 @@ ce qui etait impossible avec le Videl du Falcon.
 - `make` : compile `src/beast.cpp` (+ `PROJECT_SRC_LIST`) avec AGT -> `build/src/beast.prg`,
   copie dans `emu/hd/BEAST.PRG` (`emu/hd` = disque C: de Hatari).
 - **Jeu complet `BEAST.PRG`** (`src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1`, `src/ecrans.inl`,
-  `docs/ecrans-ste.md`) : ecran du materiel (STF, monochrome, < 4 Mo : message et retour au bureau), intro
+  `docs/ecrans-ste.md`) : ecran du materiel (texte du TOS, comme beast-falcon ; STF, monochrome, < 4 Mo : message et retour au bureau), intro
   en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
   mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :

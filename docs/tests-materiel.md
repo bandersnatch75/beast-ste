@@ -11,7 +11,8 @@
 - Clavier et joystick pendant l'intro (scrutation de l'ACIA) : bouton, Espace, Entree, Echap.
 - **Lecture des fichiers a la mort** (CRANE.BIN, SONFIN.BIN/.COR, sous AGT) : sur disquette et disque dur.
 - Ecran du materiel : TOS 1.62 / 2.06 (version, annee), Mega STE, STF (message), moniteur monochrome
-  (message en haute resolution), 1 / 2 Mo (message), retour au bureau dans la bonne resolution.
+  (message en haute resolution, texte du TOS : brouille sous Hatari, a voir sur vraie machine), 1 / 2 Mo (message),
+  retour au bureau dans la bonne resolution ; bureau en basse resolution (40 colonnes : bloc de 38).
 - **Ecran de chargement** (`BEASTL.PRG`, ou BEAST.PRG : bouton sur l'ecran de titre) : passage en moyenne
   resolution a la ligne 175 et retour en basse a la ligne 192 (sous Hatari, effet des la ligne precedente ; sur vrai
   STE, a confirmer : la queue des f, g, y doit etre entiere sur la ligne 190) (ecriture de `$ff8260` par la liste, dans la bordure

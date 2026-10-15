@@ -5,13 +5,15 @@ fin de partie, retour a l'ecran de titre (comme beast-falcon). Code : `src/ecran
 PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`), `tools-py/make_ecrans.py`.
 
 ## Enchainement
-1. **Ecran du materiel** (ajout du portage, avant qu'AGT ne prenne la machine, par le TOS : XBIOS
-   `Setscreen`/`Setpalette`) : machine (cookie `_MCH`), TOS (en-tete `_sysbase` : version, annee ;
-   EmuTOS : `ETOS` + `OSXH`), ecran (moniteur monochrome : `Getrez`, GPIP 7 du MFP ; 50/60 Hz : `$ff820a`),
-   memoire (`phystop`), Blitter (`Blitmode`), dans la police 5 x 7 du menu de beast-falcon (completee :
-   chiffres 5-9, J, W, X, Z, signes). **Incompatible** (pas STE / Mega STE, monochrome, moins de 4 Mo, pas
+1. **Ecran du materiel** (ajout du portage, avant qu'AGT ne prenne la machine) : en **texte du TOS** sur l'ecran
+   du bureau (`Cconws`, sequences VT52, colonnes par la Line-A ; meme disposition que beast-falcon
+   `src/materiel.i`, sans changement video : toutes les resolutions du bureau) : machine (cookie `_MCH`),
+   processeur (`_CPU`), TOS (en-tete `_sysbase` : version, annee ; EmuTOS : `ETOS` + `OSXH`), moniteur
+   (monochrome : `Getrez`, GPIP 7 du MFP ; 50/60 Hz : `$ff820a`), ST-RAM (`phystop`), Blitter (`Blitmode`).
+   (Avant la 0.3.2 : dessine dans un ecran a lui, police 5 x 7 du menu.) Sous Hatari STE en monochrome, tout texte
+   du TOS sort brouille (un simple `printf` aussi) : Hatari, pas le programme (beast-falcon en monochrome : juste). **Incompatible** (pas STE / Mega STE, monochrome, moins de 4 Mo, pas
    de Blitter) : "SORRY, THIS GAME NEEDS:" + ce qui manque, une touche, retour au bureau (ecran du TOS
-   remis). Sinon "LOADING..." : intro chargee et fondus calcules (~5 s sous Hatari), 3 s au moins (une
+   intact). Sinon "LOADING..." : intro chargee et fondus calcules (~5 s sous Hatari), 3 s au moins (une
    touche abrege).
 2. **Intro** (beast-falcon `src/intro.i`, instants de l'original depuis le debut de la musique) :
    Psygnosis, Reflections, noir, titre "Beast", puis le tableau ; fondus de 16 paliers de 5 VBL ;
@@ -175,7 +177,7 @@ ecran noir, lecture (GEMDOS sous AGT), fondu. La banque de fin est neuve a chaqu
 Plaine seule (`PLAINEMJ`) : 165 Ko libres. Jeu complet (`BEASTMJ`, `scripts/bench.sh BEASTMJ.PRG 1500`) :
 **109 Ko libres** (en plus : logo 12 Ko, bandeau du titre 15,5 Ko, palettes 6 Ko, code des ecrans et de
 PhotoChrome). Premier essai (crane, musique de fin et ecran du materiel gardes en memoire) : il ne restait
-rien (`memoire insuffisante` des que le code grossissait). L'ecran du materiel est rendu au TOS et libere
+rien (`memoire insuffisante` des que le code grossissait). L'ecran du bureau est rendu au TOS
 apres l'intro (ecran du bureau, palette noire jusqu'a la sortie). L'intro (1,9 Mo avec les fondus) est
 liberee avant le chargement de la plaine.
 

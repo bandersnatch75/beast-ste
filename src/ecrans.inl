@@ -1,9 +1,9 @@
 //======================================================================================================================
 //	Ecrans du jeu complet (BEAST.PRG, -DECRANS=1 ; inclus par plaine.cpp), d'apres beast-falcon :
-//	- ecran du materiel (ajout du portage, avant l'intro) : machine, TOS, ecran, memoire, Blitter, dans la police du
-//	  menu de l'ecran de titre ; materiel incompatible (STF, TT, Falcon, moniteur monochrome, moins de 4 Mo) : message,
-//	  une touche, retour au bureau. Dessine par le TOS (XBIOS), avant qu'AGT ne prenne la machine ; pendant ce temps,
-//	  chargement de l'intro et calcul de ses fondus ;
+//	- ecran du materiel (ajout du portage, avant l'intro) : machine, processeur, TOS, moniteur, memoire, Blitter, en
+//	  texte du TOS sur l'ecran du bureau (comme beast-falcon src/materiel.i) ; materiel incompatible (STF, TT, Falcon,
+//	  moniteur monochrome, moins de 4 Mo) : message, une touche, retour au bureau. Avant qu'AGT ne prenne la machine ;
+//	  pendant ce temps, chargement de l'intro et calcul de ses fondus ;
 //	- intro (beast-falcon src/intro.i) : "Psygnosis presents", "An Amiga game by Reflections", titre "Beast", puis le
 //	  grand tableau, en images PhotoChrome (src/pcs.s, tools-py/make_pcs.py), sur la musique de l'intro, aux instants
 //	  de l'original ; le bouton (ou Espace) abrege les premiers ecrans, Echap passe l'intro ;
@@ -34,51 +34,7 @@ static const char VERSION_STE[] = "V0.3.2";	// (meme numero que beast-falcon dep
 static inline void Setscreen(void *log, void *phys, s16 rez) { VsetScreen(log, phys, rez, 0); }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//	Texte en police 5 x 7 dans un ecran du ST : basse resolution (4 plans), ou haute (1 plan, police doublee)
-
-struct ecran_st { u8 *adr; bool haute; };
-
-static void ec_point(const ecran_st &e, s16 x, s16 y, u8 c)
-{
-	if (e.haute)
-	{
-		for (s16 dy = 0; dy < 2; dy++)
-			for (s16 dx = 0; dx < 2; dx++)
-			{
-				s16 X = 2 * x + dx, Y = 2 * y + dy;
-				u8 *o = e.adr + 80L * Y + (X >> 3);
-				if (c)
-					*o |= (u8)(0x80 >> (X & 7));
-				else
-					*o &= (u8)~(0x80 >> (X & 7));
-			}
-		return;
-	}
-	u16 *g = (u16 *)(e.adr + 160L * y + ((x >> 4) << 3));
-	u16 m = (u16)(0x8000 >> (x & 15));
-	for (s16 p = 0; p < 4; p++)
-		if ((c >> p) & 1)
-			g[p] |= m;
-		else
-			g[p] &= (u16)~m;
-}
-
-static void ec_texte(const ecran_st &e, s16 x, s16 y, const char *t, u8 c)
-{
-	for (; *t; t++, x += 6)
-	{
-		u8 ch = (u8)*t;
-		if (ch >= 'a' && ch <= 'z')
-			ch -= 32;
-		if (ch < 32 || ch > 95)
-			ch = ' ';
-		const u8 *g = police5x7[ch - 32];
-		for (s16 r = 0; r < 7; r++)
-			for (s16 k = 0; k < 5; k++)
-				if (g[r] & (0x10 >> k))
-					ec_point(e, x + k, y + r, c);
-	}
-}
+//	Petites aides de texte (police 5 x 7 du menu de l'ecran de titre : titre_menu)
 
 static s16 ec_longueur(const char *t)
 {
@@ -86,11 +42,6 @@ static s16 ec_longueur(const char *t)
 	while (t[n])
 		n++;
 	return n;
-}
-
-static void ec_centre(const ecran_st &e, s16 y, const char *t, u8 c)
-{
-	ec_texte(e, (s16)((320 - 6 * ec_longueur(t)) / 2), y, t, c);
 }
 
 // petites aides de mise en forme (pas de sprintf dans l'edition de liens minimale d'AGT)
@@ -139,6 +90,7 @@ struct materiel_t
 	s16 hz;
 	u32 memoire;
 	bool blitter;
+	u16 cpu;									// 0 (68000), 10, 20, 30...
 };
 
 static bool cookie(u32 id, u32 *v)
@@ -177,6 +129,8 @@ static void detecter(materiel_t &m)
 	m.hz = (*(volatile u8 *)0xffff820a & 2) ? 50 : 60;
 	m.memoire = *(const u32 *)0x42e;			// phystop
 	m.blitter = (Blitmode(-1) & 2) != 0;
+	u32 c;
+	m.cpu = cookie(0x5f435055, &c) ? (u16)c : 0;	// '_CPU' (absent : 68000)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -274,7 +228,6 @@ static void pcs_palier(const image_pcs_t &p, s16 k)
 static void *tos_log, *tos_phys;
 static s16 tos_rez;
 static u16 tos_pal[16];
-static u8 *ecran_tos, *ecran_tos_bloc;			// ecran de cet ecran (libere apres l'intro)
 
 static const int INTRO_NB = 4;
 static image_pcs_t intro_img[INTRO_NB];
@@ -294,7 +247,7 @@ static void tos_restaurer()
 }
 
 // apres l'intro : ecran du bureau, palette noire jusqu'a la fin (AGT sauve cet etat ; tos_restaurer remet la
-// palette du bureau), ecran du materiel libere
+// palette du bureau)
 static void tos_rendre()
 {
 	static const u16 noir[16] = { 0 };
@@ -302,8 +255,6 @@ static void tos_rendre()
 	Setpalette((void *)noir);
 	Vsync();
 	Vsync();
-	Mfree(ecran_tos_bloc);
-	ecran_tos = 0;
 }
 
 static bool charger_intro()
@@ -337,11 +288,49 @@ static void liberer_intro()
 		pcs_liberer(intro_img[i]);
 }
 
-// Couleurs de l'ecran du materiel (valeurs du ST : memes sur STF et STE)
-enum { EC_NOIR, EC_BLANC, EC_GRIS, EC_VERT, EC_ROUGE, EC_OR, EC_BLEU };
-static const u16 ec_palette[16] = { 0x000, 0x777, 0x444, 0x272, 0x722, 0x750, 0x467 };
+// Texte du TOS (Cconws, sequences VT52) sur l'ecran du bureau, sans changement video (comme beast-falcon
+// src/materiel.i) : marche dans toutes les resolutions, monochrome compris. Bloc de MT_LARG colonnes centre, noms en
+// colonne 0, valeurs en colonne MT_COL.
+static const s16 MT_COL = 11, MT_LARG = 38;
+static s16 mt_c0;								// colonne du bloc
 
-// false : materiel incompatible (message affiche, touche attendue, ecran du TOS remis)
+static void mt_txt(const char *t) { (void)Cconws(t); }
+
+static void mt_pos(s16 ligne, s16 col)			// ESC Y
+{
+	char t[5] = { 27, 'Y', (char)(32 + ligne), (char)(32 + col), 0 };
+	mt_txt(t);
+}
+
+static void mt_centre(s16 ligne, const char *t)
+{
+	s16 c = (s16)((MT_LARG - ec_longueur(t)) / 2);
+	mt_pos(ligne, (s16)(mt_c0 + (c < 0 ? 0 : c)));
+	mt_txt(t);
+}
+
+static void mt_ligne(s16 ligne, const char *nom, const char *valeur)
+{
+	mt_pos(ligne, mt_c0);
+	mt_txt(nom);
+	mt_pos(ligne, (s16)(mt_c0 + MT_COL));
+	mt_txt(valeur);
+}
+
+static s16 colonnes_tos()						// Line-A : V_CEL_MX (-44) + 1
+{
+	register const u8 *la asm("a0");
+	__asm__ volatile(".dc.w 0xa000" : "=r"(la) : : "d0", "d1", "d2", "a1", "a2", "cc", "memory");
+	return (s16)(*(const s16 *)(la - 44) + 1);
+}
+
+static void mt_vider()
+{
+	while (Bconstat(2))
+		Bconin(2);
+}
+
+// false : materiel incompatible (message affiche, touche attendue)
 static bool ecran_materiel()
 {
 	tos_log = Logbase();
@@ -351,34 +340,30 @@ static bool ecran_materiel()
 		tos_pal[c] = (u16)Setcolor(c, -1);
 	materiel_t m;
 	detecter(m);
-	u8 *e0 = (u8 *)Malloc(32000 + 256);
-	if (!e0)
-		return false;
-	ecran_tos_bloc = e0;
-	ecran_tos = (u8 *)(((u32)e0 + 255) & ~255);
 	son_tampons = son_tampons_allouer();		// (avant les donnees de l'intro, liberees ensuite)
 #ifdef MEM_ATTENTE
 	printf("BENCH debut : plus grand bloc libre %ld\r\n", (long)Malloc(-1));
 #endif
-	for (s16 k = 0; k < 32000 / 4; k++)
-		((u32 *)ecran_tos)[k] = 0;
-	ecran_st e = { ecran_tos, m.mono };
-	Setscreen(ecran_tos, ecran_tos, m.mono ? -1 : 0);
-	if (!m.mono)
-		Setpalette((void *)ec_palette);
-	Vsync();
+	mt_c0 = (s16)((colonnes_tos() - MT_LARG) / 2);
+	if (mt_c0 < 0)
+		mt_c0 = 0;
 
-	ec_centre(e, 16, "SHADOW OF THE BEAST", EC_OR);
-	ec_centre(e, 28, "ATARI STE VERSION", EC_GRIS);
-	static const char *const machines[] = { "ATARI ST", "ATARI STE", "ATARI MEGA STE", "ATARI TT", "ATARI FALCON",
-		"UNKNOWN" };
+	mt_txt("\033E\033f");							// (ecran efface, curseur cache)
+	mt_centre(1, "\033p SHADOW OF THE BEAST \033q");
 	char t[64], *d;
-	s16 y = 56;
-	ec_texte(e, 40, y, "MACHINE", EC_GRIS);
-	ec_texte(e, 112, y, machines[m.machine], EC_BLANC);
-	y += 14;
-	ec_texte(e, 40, y, "TOS", EC_GRIS);
-	if (m.emutos)
+	d = ec_copie(t, "ATARI STE VERSION ");
+	ec_copie(d, VERSION_STE + 1);				// (sans le V)
+	mt_centre(2, t);
+	static const char *const machines[] = { "ATARI ST", "ATARI STE", "ATARI MEGA STE", "ATARI TT030",
+		"ATARI FALCON030", "UNKNOWN" };
+	s16 y = 5;
+	mt_ligne(y++, "MACHINE", machines[m.machine]);
+	d = ec_copie(t, "680");
+	if (m.cpu < 10)								// (68000 : _CPU = 0)
+		*d++ = '0';
+	ec_nombre(d, m.cpu);
+	mt_ligne(y++, "CPU", t);
+	if (m.emutos)								// "1.62 (1992)" ou "EMUTOS 1.4 (2.06, 2025)"
 	{
 		d = ec_copie(t, "EMUTOS ");
 		d = ec_nombre(d, m.etos[0]);
@@ -396,72 +381,56 @@ static bool ecran_materiel()
 	d = ec_hexa(d, m.tos >> 8, 1);
 	*d++ = '.';
 	d = ec_hexa(d, m.tos & 0xff, 2);
-	if (!m.emutos)
-		d = ec_copie(d, " (");
-	else
-		d = ec_copie(d, ", ");
+	d = ec_copie(d, m.emutos ? ", " : " (");
 	d = ec_hexa(d, m.annee, 4);
 	ec_copie(d, ")");
-	ec_texte(e, 112, y, t, EC_BLANC);
-	y += 14;
-	ec_texte(e, 40, y, "SCREEN", EC_GRIS);
+	mt_ligne(y++, "TOS", t);
 	if (m.mono)
-		ec_texte(e, 112, y, "MONOCHROME MONITOR", EC_BLANC);
+		mt_ligne(y++, "MONITOR", "MONOCHROME");
 	else
 	{
 		d = ec_copie(t, "COLOUR (RGB / TV), ");
 		d = ec_nombre(d, (u32)m.hz);
 		ec_copie(d, " HZ");
-		ec_texte(e, 112, y, t, EC_BLANC);
+		mt_ligne(y++, "MONITOR", t);
 	}
-	y += 14;
-	ec_texte(e, 40, y, "MEMORY", EC_GRIS);
 	d = ec_nombre(t, m.memoire >> 10);
 	ec_copie(d, " KB");
-	ec_texte(e, 112, y, t, EC_BLANC);
-	y += 14;
-	ec_texte(e, 40, y, "BLITTER", EC_GRIS);
-	ec_texte(e, 112, y, m.blitter ? "YES" : "NO", EC_BLANC);
-	ec_texte(e, 318 - 6 * ec_longueur(VERSION_STE), 190, VERSION_STE, EC_GRIS);
+	mt_ligne(y++, "ST-RAM", t);
+	mt_ligne(y++, "BLITTER", m.blitter ? "YES" : "NO");
+	y += 2;
 
 	bool ste = m.machine == M_STE || m.machine == M_MEGASTE;
 	bool ok = ste && !m.mono && m.memoire >= 0x400000 && m.blitter && bSTE;
-	y = 132;
 	if (!ok)
 	{
-		ec_centre(e, y, "SORRY, THIS GAME NEEDS:", EC_ROUGE);
-		y += 12;
-		const char *manque[4];
-		s16 n = 0;
+		mt_centre(y++, "SORRY, THIS GAME NEEDS:");
 		if (!ste || !bSTE)
-			manque[n++] = "AN ATARI STE OR MEGA STE";
+			mt_centre(++y, "AN ATARI STE OR MEGA STE");
 		if (m.memoire < 0x400000)
-			manque[n++] = "4 MB OF MEMORY";
+			mt_centre(++y, "4 MB OF ST-RAM");
 		if (m.mono)
-			manque[n++] = "A COLOUR MONITOR OR TV";
+			mt_centre(++y, "A COLOUR MONITOR OR TV");
 		if (!m.blitter && ste)
-			manque[n++] = "A BLITTER";
-		for (s16 i = 0; i < n; i++, y += 10)
-			ec_centre(e, y, manque[i], EC_ROUGE);
-		ec_centre(e, 178, "PRESS A KEY TO RETURN TO THE DESKTOP", EC_GRIS);
-		while (Bconstat(2))
-			Bconin(2);
+			mt_centre(++y, "A BLITTER");
+		y += 3;
+		mt_centre(y, "PRESS A KEY TO RETURN TO THE DESKTOP");
+		mt_vider();
 		Bconin(2);
-		tos_restaurer();
 		return false;
 	}
-	ec_centre(e, 140, "LOADING...", EC_VERT);
+	mt_centre(y, "LOADING...");
 	long v0 = *(volatile long *)0x462;
 	bool charge = charger_intro();
 	if (!charge)
 	{
-		ec_centre(e, 154, "INTRO FILES MISSING", EC_ROUGE);
+		mt_centre((s16)(y + 2), "INTRO FILES MISSING");
 		liberer_intro();
 	}
 	while (*(volatile long *)0x462 - v0 < MATERIEL_VBL && !Bconstat(2))
 		Vsync();
-	while (Bconstat(2))
-		Bconin(2);
+	mt_vider();
+	mt_txt("\033E");							// (curseur cache ; ecran efface)
 	return true;
 }
 
