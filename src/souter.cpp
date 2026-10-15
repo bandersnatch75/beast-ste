@@ -1399,12 +1399,6 @@ static u8 __attribute__((unused)) commandes()
 		j |= J_FEU;
 	if ((j & (J_GAUCHE | J_DROITE)) == (J_GAUCHE | J_DROITE))
 		j &= ~J_GAUCHE;
-#if LOGIQUE
-	static bool d_prec;
-	if (key_states[0x20] && !d_prec)			// D : coup recu (essai)
-		frapper_heros();
-	d_prec = key_states[0x20];
-#endif
 	return j;
 }
 

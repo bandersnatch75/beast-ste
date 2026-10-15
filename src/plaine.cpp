@@ -2419,17 +2419,6 @@ int AGT_EntryPoint()
 #ifdef MARCHE_AUTO
 				j = J_DROITE;					// (test : marche a droite en continu, ennemis compris)
 #endif
-				static bool m_prec, d_prec;
-				if (key_states[0x32] && !m_prec)	// M : mur en foret visible / cache
-				{
-					mur_foret = !mur_foret;
-					mur_bascule = true;
-					plan_mur_w0 = -1000;		// (trous du mur)
-				}
-				m_prec = key_states[0x32];
-				if (key_states[0x20] && !d_prec)	// D : coup recu (test)
-					frapper_heros();
-				d_prec = key_states[0x20];
 #endif
 #ifdef MORT_AUTO
 				if (ticks_jeu == MORT_AUTO)		// (test : coup recu au tick MORT_AUTO de la partie)

@@ -124,7 +124,7 @@ par le Blitter.
 - `PLAINEME` (`-DMEM_ATTENTE`) : memoire libre apres le chargement.
 - `-DENNEMIS=0` (defaut des variantes de verification du decor et de mesure : AUTOTEST 1-2, FIGE,
   BENCH) : ni ennemis ni affichage de l'energie (comparaison au rendu de reference).
-- `-DENERGIE_DEPART=8` : mort au premier coup. Touche D : coup recu (test).
+- `-DENERGIE_DEPART=8` : mort au premier coup. (Touche D, coup recu : retiree en 0.3.3.)
 - Verification : `scripts/serie.sh PROG VBL N PAS [dossier]` puis `tools-py/planche.py`.
 
 ## Non portes / provisoire

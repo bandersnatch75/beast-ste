@@ -410,7 +410,7 @@ cette lenteur) : retouches +0.86 (127 000 cycles, ~700 par ligne), plans (C) +0.
   avance). Exact (F1-F5, marches), retouches sur ces images 0.86 -> 0.65 (les lignes retouchees
   avancent de 2 groupes : entrees changees plus souvent), mais le groupe compose en plus coute a chaque
   image (+0.08 VBL d'arbres) : toute la plaine 70.8 % -> 69.7 % a l'heure, images de 4 VBL 839 -> 1117.
-- **Mur cache en foret par defaut** (`MUR_FORET=0`, choix du proprietaire ; touche M ; visible dans les
+- **Mur cache en foret par defaut** (`MUR_FORET=0`, choix du proprietaire ; touche M retiree en 0.3.3 ; visible dans les
   variantes comparees au rendu de reference).
 
 | boucle Quality, son, ennemis | a l'heure | 3 VBL | 4 | 5+ | moyenne |

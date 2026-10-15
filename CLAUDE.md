@@ -94,7 +94,7 @@ ce qui etait impossible avec le Videl du Falcon.
   prise par les interruptions sans / avec son (`ETALON_PLAINE`) ; `PLAINEN9` : PLAINEN8 sans son ;
   `PLAINEP` : profil par poste (`-DPROFIL=1`, Timer A ; `NOMAKE=1 scripts/bench.sh PLAINEP.PRG 40000`),
   `PLAINEP0` : idem sans son (sans le biais du mixage de la VBL). `PLAINETG` : marche a gauche
-  depuis 4600 (`verif_marche.py`). Mur cache en foret : `-DMUR_FORET=0` (touche M en jeu : bascule),
+  depuis 4600 (`verif_marche.py`). Mur cache en foret : `-DMUR_FORET=0` (touche M retiree en 0.3.3),
   `PLAINENM` (PLAINEN8 ainsi), `PLAINEFM` (F2 ainsi). Les captures F1-F5 : a 900 VBL (chargement
   plus long). `make_plaine.py --ref CAMERA png remplir Y image_heros` : reference avec le heros.
   Options : `FICHIER` (donnees), `MODE_B=0` (toutes les lignes composees), `LISTE_TEST=n`
@@ -107,7 +107,7 @@ ce qui etait impossible avec le Videl du Falcon.
 - **Ennemis et combat** (`docs/ennemis-ste.md`) : logique `src/jeu.inl` (portee de beast-falcon),
   objets dessines par le Blitter (`src/objets.s`, decalage au dessin), donnees `OBJETS.BIN`
   (`tools-py/make_objets.py`). Commandes : fleches ou joystick, Espace/feu = coup, haut = saut, bas =
-  accroupi, D = coup recu (test). Variantes : `PLAINEK` (combat au depart), `PLAINEKC` (cairns),
+  accroupi (touche D de test, coup recu : retiree en 0.3.3 ; `-DMORT_AUTO=n`). Variantes : `PLAINEK` (combat au depart), `PLAINEKC` (cairns),
   `PLAINEKS` (statue), `PLAINEKA` (actions du heros), `PLAINEKF` (fosse), `PLAINEKL` (gauche depuis le depart : transition du mur), `PLAINEKZ` (profil de la zone 0, cameras 640-10100 : la reference), `PLAINEK4` (profil de la zone 4, 10200 au chateau), `PLAINEKH` (devant le chateau : le heros s'arrete contre la tour), `PLAINETZ` (marche de 10000 au chateau et retour, `verif_marche.py`), `PLAINEF7`/`PLAINEF8` (images figees en zone 4 : 12544, 14560), `PLAINEJ4` (jeu depuis 10000, juste avant la zone 4), `PLAINEK5` (combat de la zone 4), `PLAINEKT` (torche : `-DAUTOTEST=6`, droite jusqu'a `AUTOTEST_CIBLE` puis sauts), `PLAINEP4` (profil des piliers et ruines, 13100-14100), `PLAINEMJ` (memoire libre du jeu), `PLAINEW1`/`PLAINEW2` (images figees avec les donnees du jeu : foret de gauche, piliers ; comparer avant/apres une optimisation) ; **variantes avec PLAINE.BIN (rendu exact) : `MEMSIZE=8`** (ne tiennent plus en 4 Mo), `PLAINEPL` (profil de la foret de gauche), `PLAINEKP` (profil avec
   ennemis, `-DINVINCIBLE`), `PLAINEME` (memoire libre) ; `-DENNEMIS=0` (defaut des variantes de
   verification et de mesure du decor), `-DENERGIE_DEPART=n`, `-DBANDEAU=22` (bandeau noir fixe des lignes 0-21 avec le compteur, defaut du jeu ; 0 : ciel), `-DCOMPTEUR_ANIME=1`, `-DMUR_FORET=1` (mur visible en foret). `scripts/serie.sh PROG VBL N PAS
@@ -154,7 +154,7 @@ ce qui etait impossible avec le Videl du Falcon.
   l'objet de la zone 3, pres de la porte du bas avec la 2e cle, a droite du levier) ; `-DSANS_MONSTRE`, `-DARBRE_LEVIER`, `-DTRACE_MON`, `-DTRACE_EB1` ; son :
   `SONPUITS.BIN`/`.COR` (banque de beast-falcon), `-DSON=0`, `-DCOMPTEUR_ANIME=1` (coeur anime ; defaut : fixe), `-DSON_FREQ=1` (12517 Hz), `SOUTERK1` (griffon : la marche a gauche s'arrete devant lui) ; `-DDIFFICULTE=n`
   (0 Normal, 1 Easy, 2 Story : energie + 0, 10, 30) : Story par defaut dans `SOUTER.PRG`, Normal dans les variantes de
-  test (comparees a beast-falcon), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi, D = coup recu. Etude : `tools-py/groupes_souterrains.py`.
+  test (comparees a beast-falcon), `SOUTERB9` (systeme B), `SOUTERLA` (un tick par image : cadence). En jeu : Espace = coup, bas = accroupi. Etude : `tools-py/groupes_souterrains.py`.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 - Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.

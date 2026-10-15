@@ -74,8 +74,6 @@ Joystick (port 1) or keyboard (arrow keys):
   Fire / Space        punch (or shoot, with the weapon / the jetpack)
   Down + fire         crouching punch
   Fire while jumping  flying kick
-  M                   on the plains: show / hide the fence in the forests
-                      (hidden by default: it saves time)
   Esc                 in game or on a loading screen: quit the game (back
                       to the title screen); on the title screen: back to
                       the desktop
@@ -124,7 +122,6 @@ Below the BEAST logo, the DIFFICULTY selector:
     restored).
 
 Notes (development version):
-  - the D key simulates being hit (test leftover);
   - the STE / Jaguar joypad is not read yet (joystick and keyboard only);
   - several configurations have only been tested under emulation (real
     machines: TOS versions, Mega STE, monochrome monitor).

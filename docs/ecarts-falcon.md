@@ -11,7 +11,7 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 | Echap sur l'ecran de chargement | retour a l'ecran de titre (comme Echap en jeu) | **aligne (V0.3.2)** : partie abandonnee, ecran de titre (`chargement.i`, `fin_partie` = 3) | fait (2026-10-16) |
 | Menu de l'ecran de titre | un selecteur : DIFFICULTY (gauche/droite, ou 1-3) | deux : GRAPHIC MODE (1-3) et DIFFICULTY (4-6), haut/bas pour choisir le selecteur | propre (pas de mode graphique sur STE) ; touches de la difficulte differentes (1-3 / 4-6) |
 | Joypad (STE/Jaguar, port A) | non lu : joystick et clavier seulement | A = feu, B = saut, C = saut + coup de pied ; chiffres du joypad au titre | **Falcon -> STE** possible (le STE a les memes ports etendus) |
-| Touche M en jeu | bascule le mur dans les forets (cache par defaut) | sans effet ; mur cache en foret en mode Performance seulement (V0.3.2, memes forets que le STE) | propre (economie de temps sur STE) |
+| Touche M en jeu | retiree (V0.3.3) : mur toujours cache dans les forets | sans effet ; mur cache en foret en mode Performance seulement (V0.3.2, memes forets que le STE) | aligne (V0.3.3, choix du proprietaire) |
 | Intro : touches | bouton/Espace/Entree : passe au tableau ; Echap : passe l'intro | bouton/Espace : abrege l'ecran en cours ; Echap : passe l'intro | a verifier en detail et aligner (Entree) |
 | Ecran de titre : contenu | plaine sans premier plan, grand arbre, lune et gros dirigeable fixes, ciel fige | attract mode complet (ciel qui defile, dirigeables mobiles) | propre (budget du STE) |
 | Entree du puits | provisoire : ecrans de chargement de l'entree et de la sortie, retour devant le puits | le puits (descente, souterrain, porte du bas) | Falcon -> STE quand les souterrains seront portes |
@@ -23,7 +23,7 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 
 Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre
 (relachee depuis l'arrivee) = bureau ; ecran de fin (crane) : bouton/Espace relache d'abord, Echap, ou fin de la
-musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup recu (test).
+musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; touche D de test (coup recu) retiree des deux (V0.3.3).
 
 ## Porte sur les deux (2026-10-16)
 - **Tonneau de la zone 2** (signale par le proprietaire sur le Falcon : salle vide a droite du levier) : le systeme A
