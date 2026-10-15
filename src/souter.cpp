@@ -77,6 +77,9 @@ AGT_MAIN;
 #ifndef FIGE
 #define FIGE 0
 #endif
+#ifdef JET_DEPART								// (test : le jetpack)
+#define FICHIER "JETPACK.BIN"
+#endif
 #ifdef CHATEAU_DEPART							// (test : le chateau ; CH_LUMIERE : torche prise)
 #define FICHIER "CHATEAU.BIN"
 #ifndef CH_LUMIERE
@@ -119,10 +122,11 @@ static const int Y_DECOR = SO_BANDEAU;			// premiere ligne du souterrain a l'ecr
 static const int NG = 21;
 static const int RUBAN_LIGNE = NG * 8;
 static const int R = 9 * 25;					// lignes de l'anneau : 9 rangees (une rangee n'est jamais coupee)
-static const int RUBAN_TAILLE = RUBAN_LIGNE * (R + 2) + 8 * (SO_COLS * 2 + NG) + 256;
+static s16 so_cols = SO_COLS;					// colonnes de la carte du fichier (bloc CARTE : jetpack 672, sinon 91)
+static inline s32 ruban_taille() { return RUBAN_LIGNE * (s32)(R + 2) + 8 * (s32)(so_cols * 2 + NG) + 256; }
 static const int BANDEAU_LIGNE = 160;
 static const int FOND_LIGNE = SO_NG_SRC * 8;	// fond : [version 16][ligne 184][groupe 40]
-static const int CAM_MAX = SO_COLS * 32 - 336;	// fenetre de 21 groupes dans la carte
+#define CAM_MAX (so_cols * 32 - 336)				// fenetre de 21 groupes dans la carte
 static const int Y_MAX = SO_RANGEES * 25 - FH;
 static s16 BANDES_Y[2] = { Y_DECOR + 75, Y_DECOR + 150 };	// couleurs du premier plan (copperlist $27620 ; zone 3 :
 																//  limite des bandes 0-1 a la ligne 30 a un endroit)
@@ -180,7 +184,8 @@ static s16 heros_img;							// image du heros (rang dans SO_HEROS)
 static const u8 *carte;
 // tuiles animees : exemplaires de la carte (indice, tuile d'origine ; plus loin : tuiles_animees)
 static const int ANIM_MAX = 12;
-static s16 anim_n, anim_i[ANIM_MAX], anim_z[ANIM_MAX];
+static s16 anim_n, anim_z[ANIM_MAX];
+static s32 anim_i[ANIM_MAX];
 static u8 anim_t[ANIM_MAX], anim_sale[ANIM_MAX];	// (sale : bit b = a redessiner dans le tampon b)
 
 extern "C"
@@ -191,6 +196,7 @@ extern "C"
 	void son_musique(long n);
 	void son_bruitage(long code);
 	void son_fin();
+	void son_fondu();
 }
 // allocations : dans le jeu complet (SOUTER_MODULE), le tas a marque du jeu (mem_alloc : la plaine y est liberee
 // sous terre) ; seul, Malloc
@@ -201,7 +207,7 @@ static void *alloc(s32 n) { return mem_alloc(n); }
 static void *alloc(s32 n) { return (void *)Malloc(n); }
 #endif
 static void zone_tuiles(s16 k);
-static void carte_ecrire(s16 i, u8 t);
+static void carte_ecrire(s32 i, u8 t);
 #ifdef PROFIL									// (profil de la logique : postes de arbre_tick)
 extern "C" u32 prof_temps();
 static u32 prof_l[8];
@@ -280,6 +286,8 @@ static bool charger(const char *nom)
 	if (lu != taille)
 		return false;
 	const u32 *offs = (const u32 *)dat;
+	so_cols = (s16)((offs[SO_CARTE + 1] - offs[SO_CARTE]) / SO_RANGEES - SO_COLS_G - SO_COLS_D);	// (bloc CARTE
+																			//  borde, multiple de 4 octets)
 	fond = dat + offs[SO_FOND];
 	pal = (const u16 *)(dat + offs[SO_PAL]);
 	img_dat = dat + offs[SO_IMG];
@@ -310,11 +318,11 @@ static bool charger(const char *nom)
 		z.cdeb = (u32 *)(dat + offs[bl[6]]);
 		for (s16 i = 0; i < 3 * SO_NTUILES * 26; i++)
 			z.cdeb[i] += code;
-		z.cases = (u16 *)alloc((s32)(SO_COLS_G + SO_COLS + SO_COLS_D) * SO_RANGEES * 6);
+		z.cases = (u16 *)alloc((s32)(SO_COLS_G + so_cols + SO_COLS_D) * SO_RANGEES * 6);
 		if (!z.cases)
 			return false;
 		z.cases += 3 * SO_COLS_G * SO_RANGEES;
-		for (s16 i = -SO_COLS_G * SO_RANGEES; i < (SO_COLS + SO_COLS_D) * SO_RANGEES; i++)
+		for (s32 i = -SO_COLS_G * SO_RANGEES; i < (s32)(so_cols + SO_COLS_D) * SO_RANGEES; i++)	// (s32 : 672 colonnes)
 		{
 			u16 t = z.carte[i];
 			z.cases[3 * i] = 25 * t;
@@ -322,7 +330,7 @@ static bool charger(const char *nom)
 			z.cases[3 * i + 2] = 4 * t;
 		}
 #if LOGIQUE
-		for (s16 i = 0; i < SO_COLS * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
+		for (s32 i = 0; i < (s32)so_cols * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
 			if (z.carte[i] == 0x58 || (z.carte[i] == 0x4f && !k))	// (la griffe : zone 1 seulement)
 			{
 				anim_z[anim_n] = k;
@@ -367,7 +375,7 @@ static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (gro
 
 // case i de la carte en cours (statue de la zone 2...) : carte et carte de travail ; le rendu suit quand la case entre
 // dans la fenetre (sinon : zone_tuiles)
-static void carte_ecrire(s16 i, u8 t)
+static void carte_ecrire(s32 i, u8 t)
 {
 	((u8 *)carte)[i] = t;
 	cases[3 * i] = 25 * t;
@@ -381,7 +389,7 @@ static void tuiles_animees()					// (apres la logique : images du moment dans la
 	{
 		if (anim_z[k] != zone_k)
 			continue;
-		s16 i = anim_i[k];
+		s32 i = anim_i[k];
 		u8 t = tuile_animee(anim_t[k]);
 		if (carte[i] == t)
 			continue;
@@ -713,11 +721,17 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 			if (!e.actif || (u16)((s16)a_ticks - e.vt) > 1)
 				continue;
 			const u8 *en = enb_entete(e.vimg);
-			s16 hh = aw(en + 2);
-			if (e.vy + hh > EB_SOL)					// (coupe au sol)
-				hh = EB_SOL - e.vy;
+			s16 hh = aw(en + 2), yy = e.vy, l0 = 0;
+			if (yy + hh > EB_SOL)					// (coupe au sol)
+				hh = EB_SOL - yy;
+			if (a_chateau && a_zone == 8 && yy < JET_LIGNES0)	// (zone 8 : coupe en haut, sous le tronc, $299de)
+			{
+				l0 = JET_LIGNES0 - yy;
+				hh -= l0;
+				yy = JET_LIGNES0;
+			}
 			if (hh > 0)
-				dessiner_image(b, cam, y0, (s16)al(en + 8), e.x - arbre_camera() - 239, e.vy, 0, hh);
+				dessiner_image(b, cam, y0, (s16)al(en + 8), e.x - arbre_camera() - 239, yy, l0, hh);
 		}
 		if (a_chateau)								// systeme A du chateau (obstacles, debris, bonus) : dans le premier plan
 			for (s16 i = 0; i < EA_NB; i++)			//  de l'original, comme le systeme B
@@ -768,17 +782,19 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 			if (tirs[k].actif)
 				dessiner_image(b, cam, y0, CH_TIR + (k >= 2), SO_HEROS_X + 2 * (tirs[k].hs - TIR_HS_HEROS),
 					tirs[k].vs - M_VSTART);
-	if (a_puits)								// le puits : marges de 16 px en noir (la fenetre de 288 px de l'original ;
-	{											//  sinon la colonne 80 de la carte se voit a gauche)
-		dessiner_image(b, cam, y0, SO_MARGE, 0, 0, 0, -1, 0);
-		dessiner_image(b, cam, y0, SO_MARGE, 304, 0, 0, -1, 0);
-	}
 	if (!(mort || flash || !invuln || (image_compte & 1)))	// heros cache une image sur deux pendant
 		return;									//  l'invulnerabilite, apres le flash
 	bool g = direction < 0;
 	s16 c = flash && !mort ? FLASH_COUL : -1;
+	bool vol = a_chateau && (a_zone >= 8 || j_phase);	// jetpack (et ses fondus, des le contact) : images du vol, jamais
+	if (vol)												//  retournees, pas d'extension
+	{
+		image_derriere(b, cam, y0, ch_heros_image(heros_img), SO_HEROS_X, heros_y, heros_derriere, false, heros_ligne0,
+			heros_haut, c);
+		return;
+	}
 	image_derriere(b, cam, y0, (arme == 3 ? CH_HEROS_A : 0) + heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0),
-		SO_HEROS_X, heros_y, heros_derriere, false, heros_ligne0, heros_haut, c);	// (arme du chateau : $386d0)	// (derriere le premier plan : lignes 0-149, heros_derriere)
+		SO_HEROS_X - (a_puits ? PUITS_DEC : 0), heros_y, heros_derriere, false, heros_ligne0, heros_haut, c);	// (arme du chateau : $386d0)	// (derriere le premier plan : lignes 0-149, heros_derriere)
 	s16 ext = heros_img == H_POING ? 0 : heros_img == H_PBAS ? 1 : heros_img == H_PIED ? 2 : -1;
 	if (ext >= 0 && ext < 2 && arme == 1)		// objet en main, bras tendu : poing anime (objet 1 : 4 images, 2 : 5)
 		ext = SO_ARME1 + 4 * ext + arme_img + (g ? 8 : 0);
@@ -787,7 +803,7 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 	else if (ext >= 0)
 		ext = SO_EXT + ext + (g ? 3 : 0);
 	if (ext >= 0 && !mort)
-		image_derriere(b, cam, y0, ext, g ? SO_HEROS_X - 16 : SO_HEROS_X + 32, heros_y, heros_derriere, false,
+		image_derriere(b, cam, y0, ext, (g ? SO_HEROS_X - 16 : SO_HEROS_X + 32) - (a_puits ? PUITS_DEC : 0), heros_y, heros_derriere, false,
 			heros_ligne0, heros_haut, c);
 #else
 	dessiner_image(b, cam, y0, heros_img, SO_HEROS_X, heros_y);
@@ -880,6 +896,25 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	if (a_puits || ch_noir)						// le puits : fond noir (couleurs du playfield 2 noires) ; le chateau sans la
 												//  torche (obscurite)
 		fv = fond_noir + (u32)FOND_LIGNE * SO_PAD;
+#endif
+	// le puits (fond noir et fixe, pas de tuiles animees) : un simple defilement vertical ; une ligne de l'anneau garde
+	// le decor de sa ligne du monde tant qu'elle reste visible (le heros y est efface par sa sauvegarde) : seules les
+	// lignes absentes de la fenetre precedente de ce tampon sont composees (ailleurs : toutes, le fond defile)
+	s16 deja_s = 0, deja_e = 0;					// lignes d'ecran [deja_s, deja_e) deja justes
+#if LOGIQUE
+	{
+		static s16 pu_y[NB_TAMPONS], pu_w[NB_TAMPONS];
+		static bool pu_ok[NB_TAMPONS];
+		if (a_puits && pu_ok[b] && pu_w[b] == w0 && y0 - pu_y[b] < FH && pu_y[b] - y0 < FH)
+		{
+			s16 ca = y0 > pu_y[b] ? y0 : pu_y[b], cz = y0 < pu_y[b] ? y0 + FH : pu_y[b] + FH;	// lignes communes
+			deja_s = Y_DECOR + ca - y0;
+			deja_e = Y_DECOR + cz - y0;
+		}
+		pu_ok[b] = a_puits && !cles_invalides;
+		pu_y[b] = y0;
+		pu_w[b] = w0;
+	}
 #endif
 	fond_fen = fv;
 	fen_w0 = w0;
@@ -1024,6 +1059,12 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	ss.ra = r0 % 9;
 	ss.bs = b_s;
 	ss.be = b_e;
+	if (deja_e > deja_s)						// (puits : nb_b = 0 ; les lignes deja justes, sautees comme un segment B)
+	{
+		ss.nb = 1;
+		ss.bs = &deja_s;
+		ss.be = &deja_e;
+	}
 	ss.fv = fv;
 	ss.ruban = ruban[b] + 8 * w0;
 	ss.plan0 = &plan0[0][0];
@@ -1182,7 +1223,8 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 
 // fenetre bornee a la carte et a ses bordures (une position hors de la carte ne doit pas faire lire ailleurs ; le heros
 // peut y aller la ou la carte n'a pas de mur : bord droit des rangees du bas)
-static const s16 CAM_MIN_B = -32 * (SO_COLS_G - 1), CAM_MAX_B = 32 * (SO_COLS + SO_COLS_D - 12);
+static const s16 CAM_MIN_B = -32 * (SO_COLS_G - 1);
+#define CAM_MAX_B (32 * (so_cols + SO_COLS_D - 12))
 static const s16 Y_MAX_B = (SO_RANGEES - 8) * 25;
 
 static void composer(s16 b, s16 cam, s16 y0, s16 fcol)
@@ -1359,11 +1401,11 @@ static u8 *lire_fichier(const char *nom, long *taille)
 	return d;
 }
 
-static bool charger_son(bool chateau)			// (chateau : sa banque, SONCHAT)
+static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banque SONCHAT ; J jetpack, SONJET)
 {
 	long t;
-	son_image = lire_fichier(chateau ? "SONCHAT.BIN" : "SONPUITS.BIN", &t);
-	son_corr = lire_fichier(chateau ? "SONCHAT.COR" : "SONPUITS.COR", &son_t_corr);
+	son_image = lire_fichier(f == 'C' ? "SONCHAT.BIN" : f == 'J' ? "SONJET.BIN" : "SONPUITS.BIN", &t);
+	son_corr = lire_fichier(f == 'C' ? "SONCHAT.COR" : f == 'J' ? "SONJET.COR" : "SONPUITS.COR", &son_t_corr);
 	u8 *m = (u8 *)alloc(2 * 2048 * 2 + 65 * 256 + 16);
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
 	return son_image && son_corr && son_tampons;
@@ -1388,18 +1430,24 @@ static int souter_principal()
 #endif
 	const char *fichier = FICHIER;
 #ifdef SOUTER_MODULE
-	if (so_param->entree == SO_ENTREE_CHATEAU)	// (chateau : ses donnees)
+#ifdef JET_MODULE
+	so_param->entree = SO_ENTREE_JETPACK;		// (test du jeu complet : -DJET_MODULE : le jetpack, quelle que soit l'entree)
+	so_param->lumiere = 1;
+#endif
+	if (so_param->entree == SO_ENTREE_CHATEAU)	// (chateau, jetpack : leurs donnees)
 		fichier = "CHATEAU.BIN";
+	if (so_param->entree == SO_ENTREE_JETPACK)
+		fichier = "JETPACK.BIN";
 #endif
 	if (!charger(fichier))
 		return echec("donnees des souterrains : lecture impossible");
 #if SON
-	if (!charger_son(fichier[0] == 'C'))		// (CHATEAU.BIN : la banque du chateau)
+	if (!charger_son(fichier[0]))				// (CHATEAU.BIN, JETPACK.BIN : leurs banques)
 		return echec("son des souterrains : lecture impossible");
 #endif
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
-		u8 *m = (u8 *)alloc(RUBAN_TAILLE + 512);
+		u8 *m = (u8 *)alloc(ruban_taille() + 512);
 		if (!m)
 			return echec("memoire insuffisante");
 		ruban[b] = (u8 *)(((u32)m + 256 + 255) & ~255);	// (256 octets avant : fenetre qui commence avant la colonne 0)
@@ -1456,20 +1504,29 @@ static int souter_principal()
 #ifdef SOUTER_MODULE
 	energie_bonus = so_param->bonus;
 	lumiere = so_param->lumiere;
+#ifdef JET_MODULE
+	arme = 3;
+#endif
 	arbre_depart(so_param->entree == SO_ENTREE_PUITS ? ENTREE_PUITS : so_param->entree == SO_ENTREE_CHATEAU ?
-		ENTREE_CHATEAU : ENTREE_ARBRE);
+		ENTREE_CHATEAU : so_param->entree == SO_ENTREE_JETPACK ? ENTREE_JETPACK : ENTREE_ARBRE);
 	energie = so_param->energie;
 	souter_sortie = SORTIE_AUCUNE;
 #else
 	arbre_partie();
-#ifdef CHATEAU_DEPART							// (test : -DCHATEAU_DEPART : le chateau, CHATEAU.BIN ; -DCH_LUMIERE=1 :
+#ifdef JET_DEPART								// (test : -DJET_DEPART : le jetpack, JETPACK.BIN, arme en main ; -DJET_BASE)
+	lumiere = 1;
+	arme = 3;
+	arbre_depart(ENTREE_JETPACK);
+#elif defined(CHATEAU_DEPART)					// (test : -DCHATEAU_DEPART : le chateau, CHATEAU.BIN ; -DCH_LUMIERE=1 :
 	lumiere = CH_LUMIERE;						//  torche prise)
 	arbre_depart(ENTREE_CHATEAU);
+#elif defined(PUITS_DEPART)						// (test : -DPUITS_DEPART : entree par le puits, en haut de l'echelle)
+	arbre_depart(ENTREE_PUITS);
 #else
 	arbre_depart();
 #endif
 #endif
-	cam = a_puits ? PUITS_X0 : a_x - 1 - 32 * a_coldec;
+	cam = a_puits ? PUITS_X0 + PUITS_DEC : a_x - 1 - 32 * a_coldec;
 	y0 = 25 * s_rang + s_sous;
 #endif
 	s16 dx = 1, dy = 1;
@@ -1582,13 +1639,18 @@ static int souter_principal()
 					tr[0] = a_x;
 					tr[1] = s_rang;
 					tr[2] = s_sous;
-					tr[3] = heros_img;
+					tr[3] = heros_img >= 100 ? heros_img - 71 : heros_img;	// (vol : numeros de beast-falcon, 29-31)
 					tr[4] = direction;
 					tr[5] = m_actif;
 					tr[6] = m_x;
 					tr[7] = m_y;
 					tr[8] = energie;
-#ifdef TRACE_BANDES								// (jeux de couleurs des bandes, priorite du heros)
+#ifdef TRACE_BOSS								// (boss de la zone 9 : coups du haut, du bas, mort ; zone)
+					tr[9] = boss_a;
+					tr[10] = boss_b;
+					tr[11] = boss_mort;
+					tr[12] = a_zone;
+#elif defined(TRACE_BANDES)						// (jeux de couleurs des bandes, priorite du heros)
 					tr[9] = a_bandes[2];
 					tr[10] = a_bandes[0];
 					tr[11] = a_bandes[1];
@@ -1646,7 +1708,7 @@ static int souter_principal()
 				if (a_ticks == TRACE)
 					fin = true;
 #endif
-				cam = a_puits ? PUITS_X0 : a_x - 1 - 32 * a_coldec;	// (beast-falcon : pixel 0 de l ecran en a_x - 1 ;
+				cam = a_puits ? PUITS_X0 + PUITS_DEC : a_x - 1 - 32 * a_coldec;	// (beast-falcon : pixel 0 de l ecran en a_x - 1 ;
 																	//  zone 2 : carte du puits ; le puits : x fixe)
 				y0 = 25 * s_rang + s_sous;
 				continue;

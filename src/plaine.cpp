@@ -38,6 +38,7 @@
 
 #include "plaine.h"
 #include "objets.h"
+#include "finale.h"
 
 machine machinestate;
 
@@ -226,6 +227,7 @@ static s16 bande_de[H];							// ligne -> bande
 static s16 bandeau_h = BANDEAU;					// lignes du bandeau fixe : BANDEAU en jeu, plus sur l'ecran de titre
 static s16 titre_ciel;							// ecran de titre : lignes bandeau_h a titre_ciel - 1 en mode B (pas de
 												//  premier plan, comme l'attract mode de l'original)
+static bool finale;								// zone 10 (src/finale.inl) : OBJFIN.BIN et la palette PALPF chargees
 static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de compteur
 
 #include "jeu.inl"
@@ -311,7 +313,7 @@ static bool charger(const char *nom)
 	carte = dat + offs[PL_CARTE];
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
-	pal = (const u16 *)(dat + offs[PL_PAL]);
+	pal = (const u16 *)(dat + offs[finale ? PL_PALPF : PL_PAL]);	// (zone 10 : sa palette)
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
 	u32 code = (u32)(dat + offs[PL_CODE]);
@@ -324,7 +326,7 @@ static bool charger(const char *nom)
 static bool charger_objets()
 {
 	long t;
-	u8 *d = lire_fichier("OBJETS.BIN", &t);
+	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJETS.BIN", &t);	// (zone 10 : ses objets, src/finale.inl)
 	if (!d)
 		return false;
 	const u32 *offs = (const u32 *)d;
@@ -596,6 +598,12 @@ static void preparer_palette()
 		if (bandeau_h && y == bandeau_h)		// fin du bandeau : les couleurs des arbres (9-15) toujours ecrites
 		{									//  (reecrites a chaque image : couleurs_arbres)
 			if (a > 9)
+				a = 9;
+			z = 15;
+		}
+		if (y == AP_H)							// sous le premier plan (mur) : ses couleurs 9-15 toujours ecrites (au-dessus,
+		{										//  celles des arbres changent selon la position ; zone 10 : des couleurs du
+			if (a > 9)							//  mur peuvent egaler celles du depart)
 				a = 9;
 			z = 15;
 		}
@@ -1249,11 +1257,13 @@ static s16 nb_traces[NB_TAMPONS];
 static u8 *sauve_pool[NB_TAMPONS];
 static u16 masque_tampon[3000];
 static s8 zone_de[AP_H];						// ligne -> zone de palette des objets
-static const s16 flash_z[OB_ZONES] = FLASH_Z;
+static const s16 flash_z0[OB_ZONES] = FLASH_Z, flash_z10[OB_ZONES] = FIN_FLASH_Z;
+static const s16 *flash_z = flash_z0;			// (zone 10 : couleurs de sa palette)
 
 static void preparer_zones()
 {
 	static const s16 y0[OB_ZONES] = OB_ZONES_Y0;
+	flash_z = finale ? flash_z10 : flash_z0;
 	for (s16 y = 0, z = 0; y < AP_H; y++)
 	{
 		while (z + 1 < OB_ZONES && y >= y0[z + 1])
@@ -1499,7 +1509,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	d_b = b;
 	d_w0 = w0;
-	d_camera = camera;
+	d_camera = zone == 10 ? camera + PF_CARTE_DEC : camera;	// (ruban : camera du premier plan ; zone 10 : carte decalee)
 	d_p0 = p0;
 	d_sauve = sauve_pool[b];
 	d_sauve_fin = d_sauve + SAUVE_TAILLE;
@@ -1521,11 +1531,21 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		if (ena[i].etat)
 			objet(img_enb(ena[i].img), ena[i].x - xpp, ena[i].y, 0, -1, SOL);
 	if (en_explosion)
-		for (s16 k = 0; k < 4; k++)
+		for (s16 k = 0; k < expl_n; k++)
 		{
-			const s16 *e = &expl_eclats[3 * k];
+			const s16 *e = &expl_table[3 * k];
 			objet(img_enb(enb_expl() + (e[2] ? EXPL_NB - 1 - expl_img : expl_img)), expl_x + e[0] - xpp,
 				expl_y + e[1], 0, -1, SOL);
+		}
+	// squelettes de la zone 10 (colles dans le premier plan de l'original ; ici dessines par-dessus), lignes 117-173 :
+	// x 113 + d (venant de droite), 144 - d (de gauche), comme les guerriers des souterrains (souter.cpp)
+	if (zone == 10)
+		for (s16 k = 0; k < 4; k++)
+		{
+			const guer_t &g = k == 0 ? ens_a : k == 1 ? ensg_a : k == 2 ? ensg_b : ens_b;
+			if (g.d >= 0 && g.h > 0)
+				objet((k == 0 || k == 3 ? FIN_GUERRIER : FIN_GUERRIERG) + g.img, k == 0 || k == 3 ? 113 + g.d : 144 - g.d,
+					PF_GUER_Y + GUER_H - g.h, 0, g.h, SOL);
 		}
 	// sprites 6-7 de l'original : pic > creature > piege (un seul a la fois)
 	if (pic_actif)
@@ -1616,9 +1636,21 @@ static void preparer_palettes_objets()
 // ---------------------------------------------------------------------------------------------------------------------
 //	Une image dans le tampon b
 
-static void composer(s16 b, s32 camera)
+static void effacer_premier_plan(s32 camera);
+
+// camera : celle du jeu (2 x base) ; zone 10 (src/finale.inl) : le premier plan d'une camera decalee (cr), le fond
+// et le mur a la base de la zone 0 qui lui correspond
+static void composer(s16 b, s32 camera_jeu)
 {
+	s32 camera = camera_jeu;
 	u16 base = (u16)(camera >> 1);
+	if (zone == 10)
+	{
+		camera += PF_CARTE_DEC;
+		base += PF_FOND_DEC;
+		if (ap_efface == 1)						// boss abattu : premier plan efface (sub_36448)
+			effacer_premier_plan(camera);
+	}
 	s16 w0 = (s16)((camera + 3) >> 4);
 	s16 pw0 = fenetre_prec[b];
 	u8 *r = ruban[b];
@@ -1774,7 +1806,7 @@ static void composer(s16 b, s32 camera)
 	}
 	PROF(4);
 
-	dessiner_objets(b, w0, camera, p0);
+	dessiner_objets(b, w0, camera_jeu, p0);
 	PROF(5);
 #if BENCH_PARTIE == 7
 	extern u32 essai_t[5];
@@ -1783,7 +1815,7 @@ static void composer(s16 b, s32 camera)
 		u32 t0 = prof_temps();
 		objets_effacer(b);
 		u32 t1 = prof_temps();
-		dessiner_objets(b, w0, camera, p0);
+		dessiner_objets(b, w0, camera_jeu, p0);
 		essai_t[0] += t1 - t0;
 		essai_t[1] += prof_temps() - t1;
 	}
@@ -1806,9 +1838,9 @@ static void composer(s16 b, s32 camera)
 	if (flash_imm[b])
 		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
 	if (light_imm[b])
-		*light_imm[b] = camera >= LIGHT_CAMERA ? LIGHT_ROUGE : pal[LIGHT_LIGNE * 16 + LIGHT_PLACE];
+		*light_imm[b] = camera_jeu >= LIGHT_CAMERA ? LIGHT_ROUGE : pal[LIGHT_LIGNE * 16 + LIGHT_PLACE];
 	if (torche_imm[b])
-		*torche_imm[b] = camera >= LIGHT_CAMERA ? TORCHE_JAUNE : pal[TORCHE_LIGNE * 16 + TORCHE_PLACE];
+		*torche_imm[b] = camera_jeu >= LIGHT_CAMERA ? TORCHE_JAUNE : pal[TORCHE_LIGNE * 16 + TORCHE_PLACE];
 #if BANDEAU
 	{
 		const u16 *pa = palette_arbres();
@@ -1832,6 +1864,19 @@ static void composer(s16 b, s32 camera)
 		prof_nav++;
 	}
 #endif
+}
+
+// boss de la zone 10 abattu : plus rien dans le premier plan (la bete et l'oeuf etaient dans la carte : colonnes de la
+// fenetre videes ; plans et rubans refaits)
+static void effacer_premier_plan(s32 camera)
+{
+	u16 *c = (u16 *)carte_r + (camera >> 5) * RANGEES;
+	for (s16 k = 0; k < 12 * RANGEES; k++)
+		c[k] = 0;
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		fenetre_prec[b] = -1000;
+	plans_deja = false;
+	ap_efface = 2;
 }
 
 // image du tampon b terminee : liste_vbl la montrera (2 VBL au moins apres la precedente). En mesure sans attente
@@ -1888,6 +1933,7 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 // ---------------------------------------------------------------------------------------------------------------------
 
 #if ECRANS
+static void finale_quitter();
 #include "ecrans.inl"
 #else
 static void titre_dessiner() { }
@@ -1972,7 +2018,10 @@ static const char *plaine_charger()
 static void plaine_activer()
 {
 	for (s16 b = 0; b < NB_TAMPONS; b++)		// rubans neufs (retour des souterrains) : groupes pleins et figes a
-		fenetre_prec[b] = -1000;				//  ecrire dans toute la fenetre, modes des lignes a refaire
+	{											//  ecrire dans toute la fenetre, modes des lignes a refaire ; plus rien
+		fenetre_prec[b] = -1000;				//  a effacer (traces de la derniere image : adresses de l'ancien tas, la
+		nb_traces[b] = 0;						//  zone 10 n'a pas les memes objets)
+	}
 	plans_deja = false;
 	palette_ligne0();
 	liste_pal0 = pal;
@@ -2017,6 +2066,41 @@ static void plaine_activer()
 // chargement et retour a la plaine (a gauche de l'arbre : base $14e, regard a gauche ; en haut du puits : base $69e),
 // ou l'ecran de fin (mort), ou l'ecran de titre (Echap). Retour : false = l'ecran de titre.
 static const s16 ARBRE_SORTIE_BASE = 0x14e;		// (loc_3018c)
+static bool pf_mur_foret;						// (mur en foret de la zone 0, garde pendant la zone 10)
+
+// fin de la zone 10 (mort, boss abattu, Echap) : la plaine relue avec les objets et la palette de la zone 0 (ecran noir
+// pendant la lecture), le mur en foret de la zone 0
+static void finale_quitter()
+{
+	if (!finale)
+		return;
+	static const u16 noir[16] = { 0 };
+	liste_noire[0] = 0;
+	liste_ecran(liste_noire, fond0b_bloc, noir);
+	montrer_liste(liste_noire);
+	attendre_vbl(1);
+	vbl_suite = 0;								// (le lecteur de la plaine est dans le tas)
+	son_fin();
+	finale = false;
+	zone = 0;
+	tas_pos = tas_marque;
+	const char *err = plaine_charger();
+	if (err)
+	{
+		echec(err);
+		Pterm0();
+	}
+	plaine_activer();
+	mur_toujours(pf_mur_foret);
+}
+static void finale_entree()						// la zone 10 (src/finale.inl ; plaine relue avec ses objets et sa palette)
+{
+	finale_depart();
+	pf_mur_foret = mur_foret;
+	mur_toujours(true);							// (pas de forets : le mur partout, sans les trous de la zone 0)
+	plans_deja = false;
+	structure_ver++;
+}
 static bool niveau_souterrain(s16 niveau)
 {
 	son_fondu();
@@ -2034,10 +2118,17 @@ static bool niveau_souterrain(s16 niveau)
 	p.lumiere = lumiere;
 	p.direction = 1;
 	p.bonus = energie_bonus;
-	p.sortie = SO_SORTIE_ECHAP;
-	if (!souterrain(p))							// (donnees illisibles : retour devant l'entree)
-		p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : niveau == NIVEAU_CHATEAU ? SO_SORTIE_CHATEAU :
-			SO_SORTIE_ARBRE;
+	for (;;)
+	{
+		p.sortie = SO_SORTIE_ECHAP;
+		if (!souterrain(p))						// (donnees illisibles : retour devant l'entree)
+			p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : niveau == NIVEAU_CHATEAU ? SO_SORTIE_CHATEAU :
+				SO_SORTIE_ARBRE;
+		if (p.sortie != SO_SORTIE_JETPACK)
+			break;
+		tas_pos = tas_marque;					// le jetpack touche (fondu au noir fait) : JETPACK.BIN a la place de
+		p.entree = SO_ENTREE_JETPACK;			//  CHATEAU.BIN, sans ecran de chargement (comme l'original)
+	}
 #ifdef MEM_TAS
 	printf("BENCH tas : %ld octets, souterrains jusqu'a %ld, sortie %d\r\n", tas_taille, tas_pos, p.sortie);
 	((volatile long *)0x210)[0] = tas_taille;		// (la console ne sort plus pendant la partie : lecture par le
@@ -2045,6 +2136,7 @@ static bool niveau_souterrain(s16 niveau)
 	((volatile long *)0x210)[2] = p.sortie;
 #endif
 	tas_pos = tas_marque;
+	finale = p.sortie == SO_SORTIE_FIN;			// (zone 10 : OBJFIN.BIN, palette PALPF)
 	const char *err = plaine_charger();
 	if (err)
 	{
@@ -2060,6 +2152,11 @@ static bool niveau_souterrain(s16 niveau)
 		return false;
 	case SO_SORTIE_ECHAP:
 		return false;
+	case SO_SORTIE_FIN:							// porte de la zone 9 : "The castle door slams shut behind you...", puis la
+		if (!ecran_chargement("CHJETS.BIN"))	//  zone 10 (src/finale.inl)
+			return false;
+		finale_entree();
+		return true;
 	case SO_SORTIE_CHATEAU:						// ("You step outside again..." : avec la torche, ou sans ; loc_28d60)
 		if (!ecran_chargement(lumiere ? "CHCHATT.BIN" : "CHCHATS.BIN"))
 			return false;
@@ -2150,6 +2247,19 @@ int AGT_EntryPoint()
 		titre_entrer();								// ecran de titre (musique 1)
 #ifdef SANS_TITRE
 		titre_sortir();								// (test : partie tout de suite)
+#endif
+#ifdef DEPART_FINALE
+		{											// (test : depart dans la zone 10 : la plaine relue avec ses donnees)
+			vbl_suite = 0;
+			son_fin();
+			finale = true;
+			tas_pos = tas_marque;
+			const char *err = plaine_charger();
+			if (err)
+				return echec(err);
+			plaine_activer();
+			finale_entree();
+		}
 #endif
 		camera = cam;
 #endif
@@ -2317,9 +2427,12 @@ int AGT_EntryPoint()
 					break;
 				}
 #if ECRANS
-				if (fin_partie)				// fin de la mort : ecran de fin, puis l'ecran de titre
-				{
-					ecran_fin();
+				if (fin_partie)				// fin de la mort : ecran de fin, puis l'ecran de titre ; boss de la zone 10
+				{							//  abattu : l'ecran "Congratulations" (fin_partie = 2)
+					if (fin_partie == 2)
+						ecran_felicitations();
+					else
+						ecran_fin();
 					titre_entrer();
 					break;
 				}

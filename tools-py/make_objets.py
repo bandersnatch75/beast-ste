@@ -330,10 +330,15 @@ def ennemis(imgs, cst):
         etat7 = open(os.path.join(ETAT, "etat7.bin"), "rb").read()
         z4 = open(os.path.join(ETAT, f"{ma.ZONE4_ETAT}.bin"), "rb").read()
         # zone 0, puis zone 4 (fin de la plaine : $3916e, 6 groupes ; pas de systeme A)
-        groupes = ma.eb_groupes(etat7, ma.ENNEMIS_B_TABLE, ma.ENNEMIS_B_NB)
-        groupes4 = ma.eb_groupes(z4, ma.ENNEMIS_B_Z4, ma.ENNEMIS_B_Z4_NB)
-        enb, ecst = ma.enb_bin([(0, [groupes[g] for g in ma.ENNEMIS_B_PORTES]), (4, groupes4)], {0: etat7, 4: z4},
-                               ma.ENNEMIS_A_TABLE, ma.ENNEMIS_A_NB, (0, ma.GOBELIN_SCRIPT))
+        if FIN:                          # zone 10 (etat pf1 : $38f14, 7 groupes ; systeme A $3aea0, 4 : pierres tombales)
+            pf = open(os.path.join(ETAT, ma.PF_ETAT + ".bin"), "rb").read()
+            enb, ecst = ma.enb_bin([(10, ma.eb_groupes(pf, ma.PF_ENB, ma.PF_ENB_NB))], {10: pf}, ma.PF_ENA,
+                                   ma.PF_ENA_NB, None)
+        else:
+            groupes = ma.eb_groupes(etat7, ma.ENNEMIS_B_TABLE, ma.ENNEMIS_B_NB)
+            groupes4 = ma.eb_groupes(z4, ma.ENNEMIS_B_Z4, ma.ENNEMIS_B_Z4_NB)
+            enb, ecst = ma.enb_bin([(0, [groupes[g] for g in ma.ENNEMIS_B_PORTES]), (4, groupes4)],
+                                   {0: etat7, 4: z4}, ma.ENNEMIS_A_TABLE, ma.ENNEMIS_A_NB, (0, ma.GOBELIN_SCRIPT))
     finally:
         ma.eb_images_bin = garde
     cst["ENA_FICHES"] = ecst["ENA_FICHES"]
@@ -388,6 +393,11 @@ def lignes_creature(m, f, maxt=4000, debut=0):
 M_VSTART = 44           # y VSTART de l'original -> ligne de l'ecran
 TORCHE_FICHE, TORCHE_PLACE, TORCHE_JAUNE = 14, 2, 0xA94  # torche de la zone 4 : fiche, place et couleur du jaune
 LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
+# Zone 10, la plaine finale (beast-falcon finale.i, FINALE.DAT ; etat pf1) : OBJFIN.BIN, meme format et memes rangs pour
+# le heros, l'energie, les messages et les pieges ; images dans la palette de la zone 10 (make_plaine.py palettes_pf) ;
+# systemes B et A, creatures de la zone 10 ; premier plan selon la position de la zone 10 ; squelettes (images des
+# guerriers de l'arbre, contenu de la zone 10). Constantes : finale.h (FIN_*).
+FIN = False
 
 
 def creatures(imgs, cst):
@@ -395,11 +405,16 @@ def creatures(imgs, cst):
     Fiches : zone 0 (CREATURES_NB), zone 4 (CREATURES_Z4_NB), puis CR_STATUE et CR_LIGHT (lancees par le jeu) ;
     mot zone de chaque fiche (+16) et de chaque base d'arret (+4) : les deux zones chargent des donnees
     differentes aux memes adresses (cles (zone, adresse))."""
-    mems = {0: open(os.path.join(ETAT, "statue.bin"), "rb").read(),
-            4: open(os.path.join(ETAT, f"{ma.ZONE4_ETAT}.bin"), "rb").read()}
-    table_zones = ([(0, ma.CREATURES_TABLE + 0x28 * i) for i in range(ma.CREATURES_NB)]
-                   + [(4, ma.CREATURES_Z4 + 0x28 * i) for i in range(ma.CREATURES_Z4_NB)])
-    liste = table_zones + [(0, ma.MONSTRE_FICHE), (4, ma.LIGHT_FICHE)]
+    if FIN:                              # zone 10 ($29d32 : $3a8d0, 30 fiches, pas de bases d'arret ni de fiches lancees)
+        mems = {10: open(os.path.join(ETAT, ma.PF_ETAT + ".bin"), "rb").read()}
+        table_zones = [(10, ma.PF_CREATURES + 0x28 * i) for i in range(ma.PF_CREATURES_NB)]
+        liste = list(table_zones)
+    else:
+        mems = {0: open(os.path.join(ETAT, "statue.bin"), "rb").read(),
+                4: open(os.path.join(ETAT, f"{ma.ZONE4_ETAT}.bin"), "rb").read()}
+        table_zones = ([(0, ma.CREATURES_TABLE + 0x28 * i) for i in range(ma.CREATURES_NB)]
+                       + [(4, ma.CREATURES_Z4 + 0x28 * i) for i in range(ma.CREATURES_Z4_NB)])
+        liste = table_zones + [(0, ma.MONSTRE_FICHE), (4, ma.LIGHT_FICHE)]
     fiches = [(z, mems[z][a:a + 0x28]) for z, a in liste]
     tables, images = {}, []
     lignes = {}  # (zone, adresse de l'etape) -> (ligne min, ligne max) : zones de palette des images
@@ -446,14 +461,16 @@ def creatures(imgs, cst):
                     | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0))
         d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[(z, struct.unpack(">L", f[8:12])[0])],
                                 sz, f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], z, derriere)
-    les_arrets = ((0, ma.CREATURES_ARRETS, ma.CREATURES_NB_ARRETS),
-                  (4, ma.CREATURES_Z4_ARRETS, ma.CREATURES_Z4_NB_ARRETS))
+    les_arrets = () if FIN else ((0, ma.CREATURES_ARRETS, ma.CREATURES_NB_ARRETS),
+                                 (4, ma.CREATURES_Z4_ARRETS, ma.CREATURES_Z4_NB_ARRETS))
     arrets = b"".join(mems[z][a + 4 * i:a + 4 * i + 4] + struct.pack(">H", z)  # base, sous-zone, zone
                       for z, a, n in les_arrets for i in range(n))
     rangs = []
-    coul_light = struct.unpack(">6H", mems[4][ma.LIGHT_FICHE + 0xE:ma.LIGHT_FICHE + 0x1A])
-    f_torche = ma.CREATURES_Z4 + 0x28 * TORCHE_FICHE
-    coul_torche = struct.unpack(">6H", mems[4][f_torche + 0xE:f_torche + 0x1A])
+    coul_light = coul_torche = None
+    if not FIN:
+        coul_light = struct.unpack(">6H", mems[4][ma.LIGHT_FICHE + 0xE:ma.LIGHT_FICHE + 0x1A])
+        f_torche = ma.CREATURES_Z4 + 0x28 * TORCHE_FICHE
+        coul_torche = struct.unpack(">6H", mems[4][f_torche + 0xE:f_torche + 0x1A])
     cst["TORCHE_PLACE"], cst["TORCHE_JAUNE"] = TORCHE_PLACE, f"0x{mp.ste(TORCHE_JAUNE):03x}"
     cst["LIGHT_PLACE"], cst["LIGHT_ROUGE"] = mp.PLACES["welcome"], f"0x{mp.ste(mp.WELCOME_ROUGE):03x}"
     for k_i, (z, adr, hh, coul, att) in enumerate(images):
@@ -552,6 +569,12 @@ def tables_heros():
 
 def construire():
     _, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus) = mp.construire(6, 8, 97)
+    if FIN:                              # (zone 10 : palette de chaque ligne PALPF)
+        fidx = np.zeros(fond.shape, np.uint8)
+        for y in range(fond.shape[0]):
+            inv = {int(pal[y, k]): k for k in range(1, 9)}
+            fidx[y] = np.vectorize(inv.get)(fond[y])
+        pal = mp.palettes_pf(pal, fidx)
     imgs = Images(zones_palette(pal))
     imgs.pal = pal
     cst = {}
@@ -561,6 +584,19 @@ def construire():
     pieges(imgs, cst)
     crea = creatures(imgs, cst)
     enb, chute = ennemis(imgs, cst)
+    if FIN:                              # squelettes : moteur des guerriers de l'arbre, images aux memes adresses (contenu
+        pf = open(os.path.join(ETAT, ma.PF_ETAT + ".bin"), "rb").read()   # de la zone 10), couleurs du premier plan
+        import planar                    #  (places 9-15) ; boites de 64 px (rangees a droite ou a gauche)
+        for nom, liste, droite in (("FIN_GUERRIER", ma.GUERRIER_IMAGES, True),
+                                   ("FIN_GUERRIERG", ma.GUERRIERG_IMAGES, False)):
+            cst[nom] = len(imgs.dir)
+            for a, larg in liste:
+                ind = planar.planar_to_indices(pf[a:a + 3 * larg * ma.GUERRIER_H // 8], larg, ma.GUERRIER_H, 3)
+                boite = np.zeros((ma.GUERRIER_H, 64), np.uint8)
+                x0 = 64 - larg if droite else 0
+                boite[:, x0:x0 + larg] = ind
+                imgs.ajouter_indices([np.where(boite > 0, boite + 8, 0).astype(np.uint8)], boite > 0)
+        cst["FIN_GUERRIER_H"] = ma.GUERRIER_H
     saut, mort = tables_heros()
     # palettes du premier plan (places 9-15) : eclair (obstacle touche) et explosion du gobelin
     jeu = open(os.path.join(FALCON, "assets", "extracted", "mem_jeu.bin"), "rb").read()
@@ -569,11 +605,16 @@ def construire():
     # palettes du premier plan selon la position (zone 0, loc_36e0e : 11 passages ; zone 4, loc_36daa :
     # 4, leurs bases ne recoupent pas celles de la zone 0) : en passant par la base d'un passage,
     # palette de droite ou de gauche selon le sens
-    passages = ma.PP_PASSAGES
-    adrs = sorted({ma.PP_DEPART} | {x for _, d_, g in passages for x in (d_, g)})
-    pp = struct.pack(">HHH", len(adrs), len(passages), adrs.index(ma.PP_DEPART))
+    passages, depart, mem_pp = ma.PP_PASSAGES, ma.PP_DEPART, jeu
+    if FIN:                              # zone 10 (loc_36ff0, table $37074 ; palettes de l'etat pf1) et le flash du boss
+        passages, depart = ma.PF_PASSAGES, ma.PF_PP_DEPART
+        mem_pp = open(os.path.join(ETAT, ma.PF_ETAT + ".bin"), "rb").read()
+    adrs = sorted({depart} | {x for _, d_, g in passages for x in (d_, g)} | ({ma.PF_PP_FLASH} if FIN else set()))
+    if FIN:
+        cst["FIN_PP_FLASH"] = adrs.index(ma.PF_PP_FLASH)
+    pp = struct.pack(">HHH", len(adrs), len(passages), adrs.index(depart))
     for a in adrs:
-        pp += struct.pack(">7H", *[mp.ste(int.from_bytes(jeu[a + 2 * i:a + 2 * i + 2], "big")) for i in range(7)])
+        pp += struct.pack(">7H", *[mp.ste(int.from_bytes(mem_pp[a + 2 * i:a + 2 * i + 2], "big")) for i in range(7)])
     for b_, d_, g in passages:
         pp += struct.pack(">HHH", b_, adrs.index(d_), adrs.index(g))
     cst["MORT_ETAPES"] = len(mort) // 8
@@ -584,6 +625,31 @@ def construire():
 
 def ecrire(sortie):
     blocs, cst, imgs = construire()
+    if FIN:                              # OBJFIN.BIN, finale.h : constantes propres a la zone 10
+        nom = "OBJFIN.BIN"
+        with open(os.path.join(sortie, nom), "wb") as f:
+            off, offs = 4 * len(blocs), []
+            for _, d in blocs:
+                offs.append(off)
+                off += (len(d) + 3) & ~3
+            f.write(struct.pack(f">{len(blocs)}L", *offs))
+            for _, d in blocs:
+                f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
+        with open(os.path.join(sortie, "finale.h"), "w") as f:
+            f.write("// genere par tools-py/make_objets.py --finale\n#pragma once\n")
+            f.write("#define FIN_FLASH_Z { " + ", ".join(str(cst[f"FLASH_Z{z}"]) for z in range(len(imgs.zones)))
+                    + " }  // couleur du flash du heros par zone (zone 10)\n")
+            for k, v in cst.items():
+                if k.startswith("FIN_"):
+                    f.write(f"#define {k} {v}\n")
+            f.write(f"#define FIN_ENA_FICHES {cst['ENA_FICHES']}\n")
+            f.write("#define FIN_ZONES_Y0 { " + ", ".join(str(y0) for y0, _, _ in imgs.zones) + " }\n")
+            f.write(f"static_assert({len(imgs.zones)} == OB_ZONES, \"OBJFIN.BIN : zones de palette\");\n")
+            for k in ("OB_HEROS", "OB_EXT", "OB_CHIFFRES", "OB_COEUR", "OB_BCHIFFRES", "OB_BCOEUR", "OB_WELCOME",
+                      "OB_PORTE", "OB_PIC", "OB_PIEGE", "OB_FOSSE", "CR_ENTETE", "ENB_ENTETE", "ENA_FICHE"):
+                f.write(f"static_assert({cst[k]} == {k}, \"OBJFIN.BIN : {k} differe de OBJETS.BIN\");\n")
+        print(f"{nom} : {off} octets, {len(imgs.dir)} images")
+        return
     os.makedirs(sortie, exist_ok=True)
     off, offs = 4 * len(blocs), []
     for _, d in blocs:
@@ -610,4 +676,7 @@ def ecrire(sortie):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--finale":
+        FIN = True
+        del sys.argv[1]
     ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data")

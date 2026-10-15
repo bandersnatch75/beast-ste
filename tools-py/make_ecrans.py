@@ -97,6 +97,23 @@ def crane():
     return struct.pack(">16H", *[ste(c) for c in p]) + planaire(idx)
 
 
+# Fin du jeu (boss de la zone 10 abattu, beast-falcon ecran_felicitations) : "Congratulations", fichier $386a8, meme
+# format que le crane (5 plans) mais seulement les couleurs 0-7 : indices tels quels ; palette $3769a (8 couleurs ;
+# au-dela, des octets de code : pas utilises)
+FELIC_FICHIER, FELIC_PALETTE = "386a8.bin", 0x3769A
+
+
+def felic():
+    d = open(os.path.join(fa.EXTRACTED, "jeu", FELIC_FICHIER), "rb").read()
+    plans5 = np.frombuffer(d[:40000], ">u2").reshape(5, 200, 20)
+    bits = np.unpackbits(plans5.astype(">u2").view(np.uint8).reshape(5, 200, 40), axis=2)
+    idx = sum(bits[k].astype(np.uint8) << k for k in range(5))
+    assert idx.max() < 8, idx.max()
+    mem = open(os.path.join(fa.EXTRACTED, "mem_jeu.bin"), "rb").read()
+    pal = list(struct.unpack(">8H", mem[FELIC_PALETTE:FELIC_PALETTE + 16])) + [0] * 8
+    return struct.pack(">16H", *[ste12(c & 0xFFF) for c in pal]) + planaire(idx)
+
+
 # --- Ecran de chargement (beast-falcon make_assets.py chargement, docs/analyse-chargement.md) : image 224 x 117 en
 # basse resolution (x 48, y 20 : centree) et texte qui defile sous elle, en haute resolution sur l'Amiga (1 plan,
 # lignes 175-190, 2 px par VBL) : sur le STE en moyenne resolution (640 px, la ligne 175 change de resolution par
@@ -109,7 +126,8 @@ CHARG_TEXTE_COUL = 0x754       # COLOR01 de la bande haute resolution ($28490)
 CHARG_ECRANS = {"MARAIS": "marais",   # fichier CH<nom>.BIN -> texte (fa.CHARG_TEXTES)
                 "PUITE": "puits_entree", "PUITC": "puits_cle", "PUITS": "puits_sortie",
                 "ARBRE": "arbre_entree", "ARBRS": "arbre_sortie",
-                "CHATE": "chateau_entree", "CHATT": "chateau_torche", "CHATS": "chateau_sortie"}
+                "CHATE": "chateau_entree", "CHATT": "chateau_torche", "CHATS": "chateau_sortie",
+                "JETS": "jet_sortie"}
 
 
 def ste12(c):
@@ -307,6 +325,8 @@ def main():
         f.write(police())
     with open(os.path.join(sortie, "CRANE.BIN"), "wb") as f:
         f.write(crane())
+    with open(os.path.join(sortie, "FELIC.BIN"), "wb") as f:
+        f.write(felic())
     with open(os.path.join(sortie, "TITREL.BIN"), "wb") as f:
         f.write(logo())
     with open(os.path.join(sortie, "titre.h"), "w") as f:
@@ -315,7 +335,7 @@ def main():
     for nom, texte in CHARG_ECRANS.items():
         with open(os.path.join(sortie, f"CH{nom}.BIN"), "wb") as f:
             f.write(chargement(texte))
-    print("ecrans.h, titre.h, CRANE.BIN, TITREL.BIN, CH*.BIN")
+    print("ecrans.h, titre.h, CRANE.BIN, FELIC.BIN, TITREL.BIN, CH*.BIN")
 
 
 if __name__ == "__main__":

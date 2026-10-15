@@ -157,11 +157,11 @@ static inline s16 arbre_base() { return (a_x >> 1) + ARBRE_BASE0 + a_basedec; }
 static u8 arbre_tuile(s16 off)					// tuile relative au pointeur de carte
 {
 	s16 c = ((a_x + 15) >> 5) - a_coldec;
-	s16 i = c * SO_RANGEES + s_rang + off;		// (bornee a la carte et a ses bordures : hors de la carte, l'original
+	s32 i = (s32)c * SO_RANGEES + s_rang + off;		// (bornee a la carte et a ses bordures : hors de la carte, l'original
 	if (i < -SO_COLS_G * SO_RANGEES)			//  lit d'autres donnees)
 		i = -SO_COLS_G * SO_RANGEES;
-	if (i >= (SO_COLS + SO_COLS_D) * SO_RANGEES)
-		i = (SO_COLS + SO_COLS_D) * SO_RANGEES - 1;
+	if (i >= (s32)(so_cols + SO_COLS_D) * SO_RANGEES)
+		i = (s32)(so_cols + SO_COLS_D) * SO_RANGEES - 1;
 	return carte[i];
 }
 
@@ -243,6 +243,7 @@ static void musique(s16 n);
 static void arbre_fin();						// (sortie, fin de partie : plus loin)
 static void chateau_entree();					// (src/chateau.inl)
 static void chateau_out();
+static void jet_entree();
 static bool chateau_mur();
 static bool obstacle_bloque(s16 d);
 static bool obstacle_poing(s16 camera, s16 d3, s16 d4, s16 d5);
@@ -285,10 +286,10 @@ static void arbre_partie()
 
 // entree dans les souterrains (beast-falcon souterrain_niveau) : par la porte de l'arbre (en haut a gauche) ou par le
 // puits (en haut de son echelle) ; l'etat du niveau (ennemis, creatures, statue, monstre...) repart de zero
-enum { ENTREE_ARBRE, ENTREE_PUITS, ENTREE_CHATEAU };
+enum { ENTREE_ARBRE, ENTREE_PUITS, ENTREE_CHATEAU, ENTREE_JETPACK };
 static void arbre_depart(s16 entree = ENTREE_ARBRE)
 {
-	a_chateau = entree == ENTREE_CHATEAU;
+	a_chateau = entree == ENTREE_CHATEAU || entree == ENTREE_JETPACK;
 	index_construire();
 	ea_vider();
 	tirs_vider();
@@ -310,7 +311,8 @@ static void arbre_depart(s16 entree = ENTREE_ARBRE)
 	demi_tour = saut = montee = saut_avant = 0;
 	a_echelle = a_approche = a_pas = a_monte = a_descend = a_quitte = 0;
 	a_chute = a_trou = a_atterri = 0;
-	s_fond_p = 0;
+	if (entree != ENTREE_JETPACK)				// (jetpack : le fond continue celui du chateau, etats z8_4-6)
+		s_fond_p = 0;
 	a_bandes[0] = a_bandes[1] = a_bandes[2] = A_V;	// couleurs de l'entree ($4238a partout)
 	BANDES_Y[0] = Y_DECOR + 75;
 	heros_derriere = 0;
@@ -364,11 +366,16 @@ static void arbre_depart(s16 entree = ENTREE_ARBRE)
 	a_porte = 0;
 	ch_noir = false;
 	a_blanc = A_BLANC;
-	if (a_chateau)								// chateau (CHATEAU.BIN) : son arrivee (src/chateau.inl), panneau "OUT"
+	if (entree == ENTREE_CHATEAU)				// chateau (CHATEAU.BIN) : son arrivee (src/chateau.inl), panneau "OUT"
 	{											//  ($40224, sub_29e22)
 		a_blanc = 16;							// (CH_BLANC)
 		chateau_entree();
 		chateau_out();
+	}
+	else if (entree == ENTREE_JETPACK)			// jetpack (JETPACK.BIN) : zone 8, fondu d'arrivee (src/jetpack.inl)
+	{
+		a_blanc = 16;
+		jet_entree();
 	}
 	if (!a_chateau && barriere_ouverte && a_zone >= 2)	// gardien deja tue : barriere effacee (carte relue)
 		barriere_carte();
@@ -391,7 +398,7 @@ static void frapper_heros()						// coup recu (sub_2ca1e)
 {
 	if (invuln)
 		return;
-	bruit(0x383);
+	bruit(a_chateau && a_zone >= 8 ? 0x180 + (a_ticks & 1) : 0x383);	// (zones 8-9 : $180 / $181, sub_2ca1e)
 	invuln = INVULN_TICKS;
 	flash = FLASH_TICKS;
 	energie--;
@@ -577,14 +584,14 @@ static void monstre_logique()					// loc_35412
 
 // index des tables par zone (1-3) et rangee, dans l'ordre des tables (le premier qui correspond reste le meme) : fiches
 // des creatures, bases d'arret, groupes du systeme B ; fait une fois (index_construire, au depart)
-struct index_t { u8 deb[8][SO_RANGEES], n[8][SO_RANGEES]; u8 liste[64]; };	// (zones 1-3 ; chateau : 5-7)
+struct index_t { u8 deb[10][SO_RANGEES], n[10][SO_RANGEES]; u8 liste[128]; };	// (zones 1-3 ; chateau : 5-9)
 static index_t ix_cr, ix_ar, ix_eb;
-static const u8 *eb_groupes[32];				// (adresse de chaque groupe du systeme B)
+static const u8 *eb_groupes[64];				// (adresse de chaque groupe du systeme B)
 
 static void index_ajouter(index_t &ix, s16 nb, s16 (*zone)(s16), s16 (*rang)(s16))
 {
 	s16 k = 0;
-	for (s16 z = 1; z < 8; z++)
+	for (s16 z = 1; z < 10; z++)
 		for (s16 r = 0; r < SO_RANGEES; r++)
 		{
 			ix.deb[z][r] = (u8)k;
@@ -609,7 +616,7 @@ static void creatures_logique()					// sub_29c68 ; sous-zone = rangee $382e2
 		{
 			bool pris = false;
 			for (const auto &o : objets_pris)
-				if (o.base == base && o.sz == s_rang + (a_chateau ? CH_R : 0))	// (comme beast-falcon : la sous-zone)
+				if (o.base == base && o.sz == s_rang + (a_chateau && a_zone < 8 ? CH_R : 0))	// (la sous-zone)
 				{
 					pris = *o.pris != 0;
 					break;
@@ -695,7 +702,7 @@ static const s8 eb_chute_tombe[] = { 1,2,3,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };	
 static const s8 eb_chute_proj[] = { -6,-5,-4,-3,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,3,4,5,6 };		// $294e4
 static const s16 POING_D = 0x1a8, POING_G = 0x170, POING_MARGE_B = 0xc;
 
-static inline s16 arbre_camera() { return a_chateau ? a_x + 2 * CHATEAU_BASE0 : a_x + 468 + (a_zone >= 2 ? ARBRE_Z2_CAM : 0); }	// $382d4
+static inline s16 arbre_camera() { return a_chateau ? a_x + 2 * (a_zone >= 8 ? 0x2500 - 3 * 32 / 2 : CHATEAU_BASE0) : a_x + 468 + (a_zone >= 2 ? ARBRE_Z2_CAM : 0); }	// $382d4
 static inline const u8 *enb_scripts() { return ob_enb + al(ob_enb); }
 static inline const u8 *enb_entete(s16 img) { return ob_enb + al(ob_enb + 4) + 12 * img; }	// l, h, 0, rang IMG
 
@@ -718,8 +725,8 @@ static void eb_visible(eb_t &e)
 static void index_construire()					// (a chaque entree : jeu complet, les donnees changent)
 {
 	index_ajouter(ix_cr, aw(ob_crea + 16), [](s16 i) { return aw(cr_fiches() + CF_TAILLE * i + 16); },
-		[](s16 i) { return (s16)(aw(cr_fiches() + CF_TAILLE * i + 8) - (a_chateau ? CH_R : 0)); });	// (chateau :
-																									//  sous-zone $382e2)
+		[](s16 i) { return (s16)(aw(cr_fiches() + CF_TAILLE * i + 8)	// (chateau, zones 5-7 : sous-zone $382e2 ;
+			- (a_chateau && aw(cr_fiches() + CF_TAILLE * i + 16) < 8 ? CH_R : 0)); });	//  jetpack : la rangee)
 	index_ajouter(ix_ar, aw(ob_crea + 18), [](s16 i) { return aw(ob_crea + al(ob_crea + 12) + 6 * i + 4); },
 		[](s16 i) { return aw(ob_crea + al(ob_crea + 12) + 6 * i + 2); });
 	const u8 *g = ob_enb + 20;
@@ -842,8 +849,16 @@ static void ennemis_logique()
 			e.actif = 0;
 			continue;
 		}
-		if (e.mort || (!s_rang && base <= 0x620) || (s_rang == 6 && base <= 0x1dbc))	// touche, rangee 0 jusqu'a la
-			continue;								//  base $620, rangee 6 (levier de la zone 2) jusqu'a $1dbc : pas de contact
+		if (e.mort)								// touche : plus de contact ($298f2)
+			continue;
+		if (a_chateau)							// chateau ($29902) : zone 9, pas de contact avec les objets 9-11 ($29958) ;
+		{										//  rangee $3e au-dela de la base $2240 : pas avec les 3 premiers
+			if ((a_zone == 9 && i > 8) || (s_rang == 0x3e - CH_R && base >= 0x2240 && i <= 2))
+				continue;
+		}
+		else if ((s_rang == 6 && base <= 0x1dbc) || (!s_rang && base <= 0x620)	// rangee 6 (levier de la zone 2)
+			|| (s_rang == 0x3e && base >= 0x2240 && i <= 2))	//  jusqu'a $1dbc, rangee 0 jusqu'a $620 : pas de contact
+			continue;
 		s16 d1 = e.x - arbre_camera();			// contact avec le heros ($298cc, $2996a)
 		if (d1 >= 0x220)
 			continue;
@@ -987,9 +1002,10 @@ static void chenilles_vider()
 	chen_a.d = chen_b.d = -1;
 }
 
-struct guer_t { s16 actif, x, img, anim, att, cool, dur, seq, pousse, touche, tidx, h, d; };
-static const s16 GUER_H = 57, GUER_Y = 93;
-static guer_t ens_a, ens_b, ensg_a, ensg_b;
+static inline s16 guer_camera() { return arbre_camera(); }
+static inline s16 guer_base() { return arbre_base(); }
+static const bool GUER_SON = true;				// (son $388 de l'attaque : pas dans la plaine finale, $2b5dc)
+#include "guerriers.inl"
 
 static void proj_guerrier(guer_t &g)			// (sub_35b16)
 {
@@ -1003,20 +1019,6 @@ static void proj_guerrier(guer_t &g)			// (sub_35b16)
 	bruit(0x306);
 }
 
-static bool guerrier_bloque(s16 sens)
-{
-	s16 cam = arbre_camera();
-	if (sens > 0)
-		return (ens_a.actif && ens_a.x - cam <= 0x16) || (ens_b.actif && ens_b.x - cam <= 0x16);
-	return (ensg_a.actif && cam - ensg_a.x <= 0x1c) || (ensg_b.actif && cam - ensg_b.x <= 0x1c);
-}
-
-static void guerriers_vider()
-{
-	ens_a.actif = ens_b.actif = ensg_a.actif = ensg_b.actif = 0;
-	ens_a.x = ens_b.x = ensg_a.x = ensg_b.x = 0;
-	ens_a.d = ens_b.d = ensg_a.d = ensg_b.d = -1;
-}
 
 static bool chenille_bloque()
 {
@@ -1406,148 +1408,12 @@ static void arbre_gouttes()
 // $30 d'ecart ; a portee : attaque (images 8, 4, 16 ticks, son $388, coup a la poussee si a la distance de coup),
 // $32 ticks de repos. Touches par un coup : ils s'enfoncent (table $2b2b8). Images de 64 px collees dans le premier
 // plan (ici : dessinees par-dessus), lignes 93-149 : x ecran 113 + d (a droite), 144 - d (a gauche).
-static const u8 guer_enfonce[] = { 1,1,2,2,3,3,4,4,5,5,6,6,7,0 };			// ($2b2b8)
-static const s16 guer_marche[] = { 0, 1, 2, 1 };							// ($2b2d4)
-static const s16 guer_attaque[] = { 4, 8, 0, 3, 4, 0, 5, 16, 0 };			// ($2b2e4 : image, ticks)
 static const s16 guerrier_table[3][6] = { { 0x1e, 0x6a3, 0x7c0, 0x326, 0x2c, 0x30 },	// ($32476)
 	{ 0x2e, 0x6b0, 0x7c0, 0x330, 0x2c, 0x30 }, { 0xc, 0x1cca, 0x1ec9, 0x2f80, 0x2e, 0x30 } };
 static const s16 guerg_table[4][6] = { { 0x26, 0x748, 0x7a0, 0x4e4, 0x34, 0x38 },		// ($32542)
 	{ 0x2e, 0x69a, 0x7e0, 0x552, 0x34, 0x38 }, { 0xc, 0x1cca, 0x1ea0, 0x32e0, 0x36, 0x38 },
 	{ 6, 0x1e50, 0x1e97, 0x32e0, 0x38, 0x38 } };
 
-static void guerrier_init(guer_t &g)
-{
-	g.actif = 1;
-	g.img = 0;
-	g.anim = 7;
-	g.dur = 4;
-	g.cool = 1;
-	g.att = g.seq = g.pousse = g.touche = 0;
-	g.h = GUER_H;
-}
-
-// commun aux deux sens : d = distance au heros (x - camera a droite, camera - x a gauche) ; sens = -1 (avance a gauche,
-// venant de droite) ou 1 ; t = l'entree de la table
-static void guerrier_tick(guer_t &g, guer_t &autre, const s16 *t, s16 sens)
-{
-	s16 cam = arbre_camera();
-	if (g.touche)								// touche : il s'enfonce ($2b50c)
-	{
-		u8 v = guer_enfonce[g.tidx++];
-		if (!v)
-		{
-			g.actif = 0;
-			g.x = 0;
-			return;
-		}
-		g.h -= v;
-	}
-	else if (!g.att && (sens < 0 ? g.x - cam : cam - g.x) <= t[4])	// a portee ($2b4f2)
-	{
-		if (g.cool)
-			g.cool--;
-		else
-		{
-			g.att = 1;							// debut de l'attaque ($2b3c4)
-			g.dur = 8;
-			g.seq = 0x10;
-			g.img = 3;
-			goto attaque;
-		}
-	}
-	else if (!g.att)
-	{
-		if (sens < 0 ? t[3] >= g.x : t[3] <= g.x)	// a la limite : debout
-			g.img = 0;
-		else
-		{
-			s16 e = sens < 0 ? g.x - autre.x : autre.x - g.x;	// derriere l'autre : debout ($2b534)
-			if (autre.actif == 1 && e <= 0x30 && e >= 0)
-			{
-				g.seq = 0;
-				g.img = 0;
-			}
-			else
-			{
-				g.x += sens;					// ($2b598)
-				if (!--g.anim)
-				{
-					g.anim = 7;
-					g.seq += 4;
-					if (g.seq == 0x10)
-						g.seq = 0;
-					g.img = guer_marche[g.seq >> 2];
-				}
-			}
-		}
-	}
-	else
-	{
-attaque:										// ($2b3de)
-		if (!--g.dur)
-		{
-			if (g.seq == 0x22)
-			{
-				g.img = 0;						// fin de l'attaque : repos ($32 ticks)
-				g.anim = 1;
-				g.pousse = 0;
-				g.seq = 0;
-				g.cool = 0x32;
-				g.att = 0;
-			}
-			else
-			{
-				g.seq += 6;						// image suivante de l'attaque (table $2b2d4)
-				const s16 *a = guer_attaque + (g.seq - 0x16) / 2;
-				g.img = a[0];
-				g.dur = a[1];
-				if (g.seq == 0x22)
-				{
-					g.pousse = 1;				// poussee : coup si le heros est a portee ($2b436)
-					if ((sens < 0 ? g.x - cam : cam - g.x) <= t[5])
-						frapper_heros();
-				}
-				else if (g.img == 3 && g.dur == 4)
-					bruit(0x388);
-			}
-		}
-	}
-	s16 d = sens < 0 ? g.x - cam : cam - g.x;	// ($2b5c8)
-	if (d < 0xb0)
-		g.d = d;
-}
-
-static void arbre_guerrier(guer_t &g, guer_t &autre, const s16 *t)	// venant de droite (sub_2b2fc)
-{
-	if (g.actif != 1)
-	{
-		s16 b = arbre_base();					// apparition : base min < base <= base max ($2b398)
-		if (b <= t[1] || b > t[2])
-			return;
-		s16 cam = arbre_camera();				// si l'autre est a moins de $80 ($2b456)
-		if (autre.x - cam > 0x80)
-			return;
-		g.x = cam + 0xb0 + (hasard() & 0x3f);
-		guerrier_init(g);
-	}
-	guerrier_tick(g, autre, t, -1);
-}
-
-static void arbre_guerrierg(guer_t &g, guer_t &autre, const s16 *t)	// venant de gauche (sub_2b7ec)
-{
-	if (g.actif != 1)
-	{
-		s16 b = arbre_base();					// apparition ($2b888)
-		if (b <= t[1] || b > t[2])
-			return;
-		if (autre.x && arbre_camera() - autre.x > 0x64)	// l'autre a plus de $64 : on attend ($2b946)
-			return;
-		s16 r = hasard() & 15;
-		g.x = arbre_camera() - 0xb0 - r;
-		guerrier_init(g);
-	}
-	guerrier_tick(g, autre, t, 1);
-}
 
 static void guerriers_logique(guer_t &a, guer_t &b, const s16 (*table)[6], s16 n, bool gauche)
 {
@@ -1582,43 +1448,6 @@ static void guerriers_logique(guer_t &a, guer_t &b, const s16 (*table)[6], s16 n
 	}
 }
 
-// coups sur les guerriers (Z = touche : le coup s'arrete) : debout vers la droite ($2cdda) : A a d <= $1c, sinon B
-// a d <= $1c (B actif hors de portee ou deja touche : le coup s'arrete) ; vers la gauche, debout ou accroupi ($2d2d6,
-// $2d70a) : A a d <= $24, sinon B
-static bool guerrier_touche(guer_t &g)
-{
-	if (g.touche)
-		return true;
-	g.touche = 1;
-	g.tidx = 0;
-	poing_tests = 0;
-	bruit(0x385);
-	return true;
-}
-
-static bool arbre_poing_guerrier()
-{
-	s16 cam = arbre_camera();
-	if (ens_a.actif == 1 && ens_a.x - cam <= 0x1c)
-		return guerrier_touche(ens_a);
-	if (ens_b.actif != 1)
-		return false;
-	if (ens_b.x - cam > 0x1c)
-		return true;
-	return guerrier_touche(ens_b);
-}
-
-static bool arbre_poing_guerrierg()
-{
-	s16 cam = arbre_camera();
-	if (ensg_a.actif && cam - ensg_a.x <= 0x24)
-		return guerrier_touche(ensg_a);
-	if (!ensg_b.actif)
-		return false;
-	if (cam - ensg_b.x > 0x24)
-		return true;
-	return guerrier_touche(ensg_b);
-}
 
 // coup (poing ou pied) : d'abord la creature (si touchee : rien d'autre), puis le systeme B ; hauteur : touche si
 // y + hauteur >= d4 et y <= d5 ; largeur en x - camera : POING_D a droite, POING_G a gauche (marge de $c)
@@ -2159,6 +1988,10 @@ static const s16 ARBRE_ZONE3_RANG = 0x1c, ARBRE_ZONE3_BASE = 0x1fd6, ARBRE_ZONE3
 // permise que si la tuile de la colonne 81 + 4, rangee + 6 (bas) ou + 5 (haut) est une echelle ; en bas : arret. En haut,
 // haut : sortie (vers la plaine ; ici : retour au depart). Porte du bas : ouverte depuis la zone 3 avec la 2e cle, elle
 // mene en bas du puits ; en bas, gauche avec la porte ouverte : retour en zone 3 devant la porte.
+// (le STE montre 16 px de plus de chaque cote que l'original : le puits est vu PUITS_DEC px plus a droite, le heros
+//  dessine d'autant plus a gauche, pour que la colonne 80 de la carte, un mur absent de l'original, reste hors de
+//  l'ecran ; choix du proprietaire, 2026-10-16 : avant, deux marges noires dessinees comme objets, ~1,3 VBL par image)
+static const s16 PUITS_DEC = 16;
 static const s16 PUITS_COL0 = 81, PUITS_X0 = PUITS_COL0 * 32 - 15, PUITS_BAS = 0xc7 - 0xa9, PORTE_BAS_BASE = 0x2106;
 
 static void puits_mode()
@@ -2720,6 +2553,143 @@ static const u16 arbre_script[] = { 30, 0, 420, J_DROITE, 426, J_FEU, 432, 0, 43
 	0, 810, J_FEU, 816, 0, 822, J_FEU, 828, 0, 834, J_FEU, 840, 0, 846, J_FEU, 852, 0, 858, J_FEU, 864, 0, 870,
 	J_FEU, 876, 0, 882, J_FEU, 888, 0, 894, J_FEU, 900, 0, 1100, J_DROITE, 0 };
 #endif
+#if ARBRE_SCRIPT == 35
+// jetpack, zone 8 (script 23 de beast-falcon ; depart -DJET_DEPART -DJET_BASE=0x2500) : a droite en tirant (feu 6
+// ticks sur 12)
+static const u16 arbre_script[] = { 30, 0, 36, J_DROITE | J_FEU, 42, J_DROITE, 48, J_DROITE | J_FEU, 54, J_DROITE, 60, J_DROITE | J_FEU, 66,
+	J_DROITE, 72, J_DROITE | J_FEU, 78, J_DROITE, 84, J_DROITE | J_FEU, 90, J_DROITE, 96, J_DROITE | J_FEU, 102,
+	J_DROITE, 108, J_DROITE | J_FEU, 114, J_DROITE, 120, J_DROITE | J_FEU, 126, J_DROITE, 132, J_DROITE | J_FEU,
+	138, J_DROITE, 144, J_DROITE | J_FEU, 150, J_DROITE, 156, J_DROITE | J_FEU, 162, J_DROITE, 168, J_DROITE |
+	J_FEU, 174, J_DROITE, 180, J_DROITE | J_FEU, 186, J_DROITE, 192, J_DROITE | J_FEU, 198, J_DROITE, 204, J_DROITE
+	| J_FEU, 210, J_DROITE, 216, J_DROITE | J_FEU, 222, J_DROITE, 228, J_DROITE | J_FEU, 234, J_DROITE, 240,
+	J_DROITE | J_FEU, 246, J_DROITE, 252, J_DROITE | J_FEU, 258, J_DROITE, 264, J_DROITE | J_FEU, 270, J_DROITE,
+	276, J_DROITE | J_FEU, 282, J_DROITE, 288, J_DROITE | J_FEU, 294, J_DROITE, 300, J_DROITE | J_FEU, 306,
+	J_DROITE, 312, J_DROITE | J_FEU, 318, J_DROITE, 324, J_DROITE | J_FEU, 330, J_DROITE, 336, J_DROITE | J_FEU,
+	342, J_DROITE, 348, J_DROITE | J_FEU, 354, J_DROITE, 360, J_DROITE | J_FEU, 366, J_DROITE, 372, J_DROITE |
+	J_FEU, 378, J_DROITE, 384, J_DROITE | J_FEU, 390, J_DROITE, 396, J_DROITE | J_FEU, 402, J_DROITE, 408, J_DROITE
+	| J_FEU, 414, J_DROITE, 420, J_DROITE | J_FEU, 426, J_DROITE, 432, J_DROITE | J_FEU, 438, J_DROITE, 444,
+	J_DROITE | J_FEU, 450, J_DROITE, 456, J_DROITE | J_FEU, 462, J_DROITE, 468, J_DROITE | J_FEU, 474, J_DROITE,
+	480, J_DROITE | J_FEU, 486, J_DROITE, 492, J_DROITE | J_FEU, 498, J_DROITE, 504, J_DROITE | J_FEU, 510,
+	J_DROITE, 516, J_DROITE | J_FEU, 522, J_DROITE, 528, J_DROITE | J_FEU, 534, J_DROITE, 540, J_DROITE | J_FEU,
+	546, J_DROITE, 552, J_DROITE | J_FEU, 558, J_DROITE, 564, J_DROITE | J_FEU, 570, J_DROITE, 576, J_DROITE |
+	J_FEU, 582, J_DROITE, 588, J_DROITE | J_FEU, 594, J_DROITE, 600, J_DROITE | J_FEU, 606, J_DROITE, 612, J_DROITE
+	| J_FEU, 618, J_DROITE, 624, J_DROITE | J_FEU, 630, J_DROITE, 636, J_DROITE | J_FEU, 642, J_DROITE, 648,
+	J_DROITE | J_FEU, 654, J_DROITE, 660, J_DROITE | J_FEU, 666, J_DROITE, 672, J_DROITE | J_FEU, 678, J_DROITE,
+	684, J_DROITE | J_FEU, 690, J_DROITE, 696, J_DROITE | J_FEU, 702, J_DROITE, 708, J_DROITE | J_FEU, 714,
+	J_DROITE, 720, J_DROITE | J_FEU, 726, J_DROITE, 732, J_DROITE | J_FEU, 738, J_DROITE, 744, J_DROITE | J_FEU,
+	750, J_DROITE, 756, J_DROITE | J_FEU, 762, J_DROITE, 768, J_DROITE | J_FEU, 774, J_DROITE, 780, J_DROITE |
+	J_FEU, 786, J_DROITE, 792, J_DROITE | J_FEU, 798, J_DROITE, 804, J_DROITE | J_FEU, 810, J_DROITE, 816, J_DROITE
+	| J_FEU, 822, J_DROITE, 828, J_DROITE | J_FEU, 834, J_DROITE, 840, J_DROITE | J_FEU, 846, J_DROITE, 852,
+	J_DROITE | J_FEU, 858, J_DROITE, 864, J_DROITE | J_FEU, 870, J_DROITE, 876, J_DROITE | J_FEU, 882, J_DROITE,
+	888, J_DROITE | J_FEU, 894, J_DROITE, 900, J_DROITE | J_FEU, 906, J_DROITE, 912, J_DROITE | J_FEU, 918,
+	J_DROITE, 924, J_DROITE | J_FEU, 930, J_DROITE, 936, J_DROITE | J_FEU, 942, J_DROITE, 948, J_DROITE | J_FEU,
+	954, J_DROITE, 960, J_DROITE | J_FEU, 966, J_DROITE, 972, J_DROITE | J_FEU, 978, J_DROITE, 984, J_DROITE |
+	J_FEU, 990, J_DROITE, 996, J_DROITE | J_FEU, 1002, J_DROITE, 1008, J_DROITE | J_FEU, 1014, J_DROITE, 1020,
+	J_DROITE | J_FEU, 1026, J_DROITE, 1032, J_DROITE | J_FEU, 1038, J_DROITE, 1044, J_DROITE | J_FEU, 1050,
+	J_DROITE, 1056, J_DROITE | J_FEU, 1062, J_DROITE, 1068, J_DROITE | J_FEU, 1074, J_DROITE, 1080, J_DROITE |
+	J_FEU, 1086, J_DROITE, 1092, J_DROITE | J_FEU, 1098, J_DROITE, 1104, J_DROITE | J_FEU, 1110, J_DROITE, 1116,
+	J_DROITE | J_FEU, 1122, J_DROITE, 1128, J_DROITE | J_FEU, 1134, J_DROITE, 1140, J_DROITE | J_FEU, 1146,
+	J_DROITE, 1152, J_DROITE | J_FEU, 1158, J_DROITE, 1164, J_DROITE | J_FEU, 1170, J_DROITE, 1176, J_DROITE |
+	J_FEU, 1182, J_DROITE, 1188, J_DROITE | J_FEU, 1194, J_DROITE, 1200, J_DROITE | J_FEU, 1206, J_DROITE, 1212,
+	J_DROITE | J_FEU, 1218, J_DROITE, 1224, J_DROITE | J_FEU, 1230, J_DROITE, 1236, J_DROITE | J_FEU, 1242,
+	J_DROITE, 1248, J_DROITE | J_FEU, 1254, J_DROITE, 1260, J_DROITE | J_FEU, 1266, J_DROITE, 1272, J_DROITE |
+	J_FEU, 1278, J_DROITE, 1284, J_DROITE | J_FEU, 1290, J_DROITE, 1296, J_DROITE | J_FEU, 1302, J_DROITE, 1308,
+	J_DROITE | J_FEU, 1314, J_DROITE, 1320, J_DROITE | J_FEU, 1326, J_DROITE, 1332, J_DROITE | J_FEU, 1338,
+	J_DROITE, 1344, J_DROITE | J_FEU, 1350, J_DROITE, 1356, J_DROITE | J_FEU, 1362, J_DROITE, 1368, J_DROITE |
+	J_FEU, 1374, J_DROITE, 1380, J_DROITE | J_FEU, 1386, J_DROITE, 1392, J_DROITE | J_FEU, 1398, J_DROITE, 1404,
+	J_DROITE | J_FEU, 1410, J_DROITE, 1416, J_DROITE | J_FEU, 1422, J_DROITE, 1428, J_DROITE | J_FEU, 1434,
+	J_DROITE, 1440, J_DROITE | J_FEU, 1446, J_DROITE, 1452, J_DROITE | J_FEU, 1458, J_DROITE, 1464, J_DROITE |
+	J_FEU, 1470, J_DROITE, 1476, J_DROITE | J_FEU, 1482, J_DROITE, 1488, J_DROITE | J_FEU, 1494, J_DROITE, 1500,
+	J_DROITE | J_FEU, 1506, J_DROITE, 1512, J_DROITE | J_FEU, 1518, J_DROITE, 1524, J_DROITE | J_FEU, 1530,
+	J_DROITE, 1536, J_DROITE | J_FEU, 1542, J_DROITE, 1548, J_DROITE | J_FEU, 1554, J_DROITE, 1560, J_DROITE |
+	J_FEU, 1566, J_DROITE, 1572, J_DROITE | J_FEU, 1578, J_DROITE, 1584, J_DROITE | J_FEU, 1590, J_DROITE, 1596,
+	J_DROITE | J_FEU, 1602, J_DROITE, 1608, J_DROITE | J_FEU, 1614, J_DROITE, 1620, J_DROITE | J_FEU, 1626,
+	J_DROITE, 1632, J_DROITE | J_FEU, 1638, J_DROITE, 1644, J_DROITE | J_FEU, 1650, J_DROITE, 1656, J_DROITE |
+	J_FEU, 1662, J_DROITE, 1668, J_DROITE | J_FEU, 1674, J_DROITE, 1680, J_DROITE | J_FEU, 1686, J_DROITE, 1692,
+	J_DROITE | J_FEU, 1698, J_DROITE, 1704, J_DROITE | J_FEU, 1710, J_DROITE, 1716, J_DROITE | J_FEU, 1722,
+	J_DROITE, 1728, J_DROITE | J_FEU, 1734, J_DROITE, 1740, J_DROITE | J_FEU, 1746, J_DROITE, 1752, J_DROITE |
+	J_FEU, 1758, J_DROITE, 1764, J_DROITE | J_FEU, 1770, J_DROITE, 1776, J_DROITE | J_FEU, 1782, J_DROITE, 1788,
+	J_DROITE | J_FEU, 1794, J_DROITE, 1800, J_DROITE | J_FEU, 1806, J_DROITE, 1812, J_DROITE | J_FEU, 1818,
+	J_DROITE, 1824, J_DROITE | J_FEU, 1830, J_DROITE, 1836, J_DROITE | J_FEU, 1842, J_DROITE, 1848, J_DROITE |
+	J_FEU, 1854, J_DROITE, 1860, J_DROITE | J_FEU, 1866, J_DROITE, 1872, J_DROITE | J_FEU, 1878, J_DROITE, 1884,
+	J_DROITE | J_FEU, 1890, J_DROITE, 1896, J_DROITE | J_FEU, 1902, J_DROITE, 1908, J_DROITE | J_FEU, 1914,
+	J_DROITE, 1920, J_DROITE | J_FEU, 1926, J_DROITE, 1932, J_DROITE | J_FEU, 1938, J_DROITE, 1944, J_DROITE |
+	J_FEU, 1950, J_DROITE, 1956, J_DROITE | J_FEU, 1962, J_DROITE, 1968, J_DROITE | J_FEU, 1974, J_DROITE, 1980,
+	J_DROITE | J_FEU, 1986, J_DROITE, 1992, J_DROITE | J_FEU, 1998, J_DROITE, 2004, J_DROITE | J_FEU, 2010,
+	J_DROITE, 2016, J_DROITE | J_FEU, 2022, J_DROITE, 2028, J_DROITE | J_FEU, 2034, J_DROITE, 2040, J_DROITE |
+	J_FEU, 2046, J_DROITE, 2052, J_DROITE | J_FEU, 2058, J_DROITE, 2064, J_DROITE | J_FEU, 2070, J_DROITE, 2076,
+	J_DROITE | J_FEU, 2082, J_DROITE, 2088, J_DROITE | J_FEU, 2094, J_DROITE, 2100, J_DROITE | J_FEU, 2106,
+	J_DROITE, 2112, J_DROITE | J_FEU, 2118, J_DROITE, 2124, J_DROITE | J_FEU, 2130, J_DROITE, 2136, J_DROITE |
+	J_FEU, 2142, J_DROITE, 2148, J_DROITE | J_FEU, 2154, J_DROITE, 2160, J_DROITE | J_FEU, 2166, J_DROITE, 2172,
+	J_DROITE | J_FEU, 2178, J_DROITE, 2184, J_DROITE | J_FEU, 2190, J_DROITE, 2196, J_DROITE | J_FEU, 2202,
+	J_DROITE, 2208, J_DROITE | J_FEU, 2214, J_DROITE, 2220, J_DROITE | J_FEU, 2226, J_DROITE, 2232, J_DROITE |
+	J_FEU, 2238, J_DROITE, 2244, J_DROITE | J_FEU, 2250, J_DROITE, 2256, J_DROITE | J_FEU, 2262, J_DROITE, 2268,
+	J_DROITE | J_FEU, 2274, J_DROITE, 2280, J_DROITE | J_FEU, 2286, J_DROITE, 2292, J_DROITE | J_FEU, 2298,
+	J_DROITE, 2304, J_DROITE | J_FEU, 2310, J_DROITE, 2316, J_DROITE | J_FEU, 2322, J_DROITE, 2328, J_DROITE |
+	J_FEU, 2334, J_DROITE, 2340, J_DROITE | J_FEU, 2346, J_DROITE, 2352, J_DROITE | J_FEU, 2358, J_DROITE, 2364,
+	J_DROITE | J_FEU, 2370, J_DROITE, 2376, J_DROITE | J_FEU, 2382, J_DROITE, 2388, J_DROITE | J_FEU, 2394,
+	J_DROITE, 2400, J_DROITE | J_FEU, 2406, J_DROITE, 2412, J_DROITE | J_FEU, 2418, J_DROITE, 2424, J_DROITE |
+	J_FEU, 2430, J_DROITE, 2436, J_DROITE | J_FEU, 2442, J_DROITE, 2448, J_DROITE | J_FEU, 2454, J_DROITE, 2460,
+	J_DROITE | J_FEU, 2466, J_DROITE, 2472, J_DROITE | J_FEU, 2478, J_DROITE, 2484, J_DROITE | J_FEU, 2490,
+	J_DROITE, 2496, J_DROITE | J_FEU, 2502, J_DROITE, 2508, J_DROITE | J_FEU, 2514, J_DROITE, 2520, J_DROITE |
+	J_FEU, 2526, J_DROITE, 2532, J_DROITE | J_FEU, 2538, J_DROITE, 2544, J_DROITE | J_FEU, 2550, J_DROITE, 2556,
+	J_DROITE | J_FEU, 2562, J_DROITE, 2568, J_DROITE | J_FEU, 2574, J_DROITE, 2580, J_DROITE | J_FEU, 2586,
+	J_DROITE, 2592, J_DROITE | J_FEU, 2598, J_DROITE, 2604, J_DROITE | J_FEU, 2610, J_DROITE, 2616, J_DROITE |
+	J_FEU, 2622, J_DROITE, 2628, J_DROITE | J_FEU, 2634, J_DROITE, 2640, J_DROITE | J_FEU, 2646, J_DROITE, 2652,
+	J_DROITE | J_FEU, 2658, J_DROITE, 2664, J_DROITE | J_FEU, 2670, J_DROITE, 2676, J_DROITE | J_FEU, 2682,
+	J_DROITE, 2688, J_DROITE | J_FEU, 2694, J_DROITE, 2700, J_DROITE | J_FEU, 2706, J_DROITE, 2712, J_DROITE |
+	J_FEU, 2718, J_DROITE, 2724, J_DROITE | J_FEU, 2730, J_DROITE, 2736, J_DROITE | J_FEU, 2742, J_DROITE, 2748,
+	J_DROITE | J_FEU, 2754, J_DROITE, 2760, J_DROITE | J_FEU, 2766, J_DROITE, 2772, J_DROITE | J_FEU, 2778,
+	J_DROITE, 2784, J_DROITE | J_FEU, 2790, J_DROITE, 2796, J_DROITE | J_FEU, 2802, J_DROITE, 2808, J_DROITE |
+	J_FEU, 2814, J_DROITE, 2820, J_DROITE | J_FEU, 2826, J_DROITE, 2832, J_DROITE | J_FEU, 2838, J_DROITE, 2844,
+	J_DROITE | J_FEU, 2850, J_DROITE, 2856, J_DROITE | J_FEU, 2862, J_DROITE, 2868, J_DROITE | J_FEU, 2874,
+	J_DROITE, 2880, J_DROITE | J_FEU, 2886, J_DROITE, 2892, J_DROITE | J_FEU, 2898, J_DROITE, 2904, J_DROITE |
+	J_FEU, 2910, J_DROITE, 2916, J_DROITE | J_FEU, 2922, J_DROITE, 2928, J_DROITE | J_FEU, 2934, J_DROITE, 2940,
+	J_DROITE | J_FEU, 2946, J_DROITE, 2952, J_DROITE | J_FEU, 2958, J_DROITE, 2964, J_DROITE | J_FEU, 2970,
+	J_DROITE, 2976, J_DROITE | J_FEU, 2982, J_DROITE, 2988, J_DROITE | J_FEU, 2994, J_DROITE, 3000, J_DROITE |
+	J_FEU, 3006, J_DROITE, 3012, J_DROITE | J_FEU, 3018, J_DROITE, 3024, J_DROITE | J_FEU, 3030, J_DROITE, 3036,
+	J_DROITE | J_FEU, 3042, J_DROITE, 3048, J_DROITE | J_FEU, 3054, J_DROITE, 3060, J_DROITE | J_FEU, 3066,
+	J_DROITE, 3072, J_DROITE | J_FEU, 3078, J_DROITE, 3084, J_DROITE | J_FEU, 3090, J_DROITE, 3096, J_DROITE |
+	J_FEU, 3102, J_DROITE, 3108, J_DROITE | J_FEU, 3114, J_DROITE, 3120, J_DROITE | J_FEU, 3126, J_DROITE, 3132,
+	J_DROITE | J_FEU, 3138, J_DROITE, 3144, J_DROITE | J_FEU, 3150, J_DROITE, 3156, J_DROITE | J_FEU, 3162,
+	J_DROITE, 3168, J_DROITE | J_FEU, 3174, J_DROITE, 3180, J_DROITE | J_FEU, 3186, J_DROITE, 3192, J_DROITE |
+	J_FEU, 3198, J_DROITE, 3204, J_DROITE | J_FEU, 3210, J_DROITE, 3216, J_DROITE | J_FEU, 3222, J_DROITE, 3228,
+	J_DROITE | J_FEU, 3234, J_DROITE, 3240, J_DROITE | J_FEU, 3246, J_DROITE, 3252, J_DROITE | J_FEU, 3258,
+	J_DROITE, 3264, J_DROITE | J_FEU, 3270, J_DROITE, 3276, J_DROITE | J_FEU, 3282, J_DROITE, 3288, J_DROITE |
+	J_FEU, 3294, J_DROITE, 3300, J_DROITE | J_FEU, 3306, J_DROITE, 3312, J_DROITE | J_FEU, 3318, J_DROITE, 3324,
+	J_DROITE | J_FEU, 3330, J_DROITE, 3336, J_DROITE | J_FEU, 3342, J_DROITE, 3348, J_DROITE | J_FEU, 3354,
+	J_DROITE, 3360, J_DROITE | J_FEU, 3366, J_DROITE, 3372, J_DROITE | J_FEU, 3378, J_DROITE, 3384, J_DROITE |
+	J_FEU, 3390, J_DROITE, 3396, J_DROITE | J_FEU, 3402, J_DROITE, 3408, J_DROITE | J_FEU, 3414, J_DROITE, 3420,
+	J_DROITE | J_FEU, 3426, J_DROITE, 3432, J_DROITE | J_FEU, 3438, J_DROITE, 3444, J_DROITE | J_FEU, 3450,
+	J_DROITE, 3456, J_DROITE | J_FEU, 3462, J_DROITE, 3468, J_DROITE | J_FEU, 3474, J_DROITE, 3480, J_DROITE |
+	J_FEU, 3486, J_DROITE, 3492, J_DROITE | J_FEU, 3498, J_DROITE, 3504, J_DROITE | J_FEU, 3510, J_DROITE, 3516,
+	J_DROITE | J_FEU, 3522, J_DROITE, 3528, J_DROITE | J_FEU, 3534, J_DROITE, 3540, J_DROITE | J_FEU, 3546,
+	J_DROITE, 3552, J_DROITE | J_FEU, 3558, J_DROITE, 3564, J_DROITE | J_FEU, 3570, J_DROITE, 3576, J_DROITE |
+	J_FEU, 3582, J_DROITE, 3588, J_DROITE | J_FEU, 3594, J_DROITE, 3600, J_DROITE | J_FEU, 3606, J_DROITE, 3612,
+	J_DROITE | J_FEU, 3618, J_DROITE, 3624, J_DROITE | J_FEU, 3630, J_DROITE, 0 };
+#endif
+#if ARBRE_SCRIPT == 36
+// jetpack, boss de la zone 9 (script 24 de beast-falcon ; depart -DJET_DEPART -DJET_BASE=0x3300 -DJET_CLE) : a droite
+// jusqu'au mur, en haut : tirs ; en bas : tirs ; puis a droite (porte)
+static const u16 arbre_script[] = { 30, 0, 330, J_DROITE, 370, J_HAUT, 376, J_FEU, 382, 0, 388, J_FEU, 394, 0, 400, J_FEU, 406, 0, 412, J_FEU, 418,
+	0, 424, J_FEU, 430, 0, 436, J_FEU, 442, 0, 448, J_FEU, 454, 0, 460, J_FEU, 466, 0, 472, J_FEU, 478, 0, 484,
+	J_FEU, 490, 0, 496, J_FEU, 502, 0, 508, J_FEU, 514, 0, 520, J_FEU, 526, 0, 532, J_FEU, 538, 0, 544, J_FEU, 550,
+	0, 556, J_FEU, 562, 0, 568, J_FEU, 574, 0, 580, J_FEU, 586, 0, 592, J_FEU, 598, 0, 604, J_FEU, 610, 0, 616,
+	J_FEU, 622, 0, 628, J_FEU, 634, 0, 640, J_FEU, 646, 0, 652, J_FEU, 658, 0, 664, J_FEU, 670, 0, 676, J_FEU, 682,
+	0, 688, J_FEU, 694, 0, 700, J_FEU, 706, 0, 712, J_FEU, 718, 0, 724, J_FEU, 730, 0, 790, J_BAS, 796, J_FEU, 802,
+	0, 808, J_FEU, 814, 0, 820, J_FEU, 826, 0, 832, J_FEU, 838, 0, 844, J_FEU, 850, 0, 856, J_FEU, 862, 0, 868,
+	J_FEU, 874, 0, 880, J_FEU, 886, 0, 892, J_FEU, 898, 0, 904, J_FEU, 910, 0, 916, J_FEU, 922, 0, 928, J_FEU, 934,
+	0, 940, J_FEU, 946, 0, 952, J_FEU, 958, 0, 964, J_FEU, 970, 0, 976, J_FEU, 982, 0, 988, J_FEU, 994, 0, 1000,
+	J_FEU, 1006, 0, 1012, J_FEU, 1018, 0, 1024, J_FEU, 1030, 0, 1036, J_FEU, 1042, 0, 1048, J_FEU, 1054, 0, 1060,
+	J_FEU, 1066, 0, 1072, J_FEU, 1078, 0, 1084, J_FEU, 1090, 0, 1096, J_FEU, 1102, 0, 1108, J_FEU, 1114, 0, 1120,
+	J_FEU, 1126, 0, 1132, J_FEU, 1138, 0, 1144, J_FEU, 1150, 0, 1350, J_DROITE, 1351, 0, 0 };
+#endif
+#if ARBRE_SCRIPT == 37
+// jetpack (script 22 de beast-falcon, BEASTJT : depart -DCHATEAU_ZONE=7 -DCHATEAU_RANG=0x3e -DCHATEAU_X=2304 -DCH_HYDRE=1
+// -DCH_ARME=1) : a droite jusqu'au jetpack, zone 8 ; haut, bas, droite, gauche
+static const u16 arbre_script[] = { 30, 0, 200, J_DROITE, 260, 0, 300, J_HAUT, 330, J_BAS, 360, J_DROITE, 420, J_GAUCHE,
+	440, 0, 0 };
+#endif
 #if ARBRE_SCRIPT == 31
 // chateau, obstacle de l'arme (script 19 de beast-falcon ; depart -DCHATEAU_ZONE=6 -DCHATEAU_RANG=0x3e -DCHATEAU_X=640,
 // a droite) : a gauche jusqu'a lui, coups de poing accroupi (le coffre est bas), puis a gauche (l'arme), a droite
@@ -2734,6 +2704,10 @@ static const u16 arbre_script[] = { 30, 0, 3000, J_GAUCHE, 0 };
 #if ARBRE_SCRIPT == 29
 // chateau (script 18 de beast-falcon, BEASTCT) : a droite, a gauche (retour devant la porte), haut : sortie par la porte
 static const u16 arbre_script[] = { 30, 0, 150, J_DROITE, 170, 0, 296, J_GAUCHE, 310, 0, 313, J_HAUT, 0 };
+#endif
+#if ARBRE_SCRIPT == 38
+// puits (depart -DPUITS_DEPART) : descente jusqu'en bas, remontee, sortie (comme BEASTP de beast-falcon ; mesure)
+static const u16 arbre_script[] = { 30, 0, 700, J_BAS, 720, 0, 2000, J_HAUT, 0 };
 #endif
 #if ARBRE_SCRIPT == 2
 // echelle de la colonne 14, puis a gauche jusqu'a celle de la colonne 6, qui finit en l'air (chute de 3 rangees)
@@ -2775,19 +2749,35 @@ static u8 hasard_joystick()
 
 // sortie (a gauche de l'arbre, en haut du puits) ou fin de partie : dans le jeu complet (SOUTER_MODULE), le tick suivant
 // n'a pas lieu, souterrain() rend la main avec la raison ; seul (SOUTER.PRG), une nouvelle partie dans l'arbre
-enum { SORTIE_AUCUNE = -1, SORTIE_ARBRE, SORTIE_PUITS, SORTIE_MORT, SORTIE_ECHAP, SORTIE_CHATEAU };	// (= SO_SORTIE_*)
+enum { SORTIE_AUCUNE = -1, SORTIE_ARBRE, SORTIE_PUITS, SORTIE_MORT, SORTIE_ECHAP, SORTIE_CHATEAU, SORTIE_JETPACK, SORTIE_FIN };	// (= SO_SORTIE_*)
 static s16 souter_sortie = SORTIE_AUCUNE;
+static void ycam_suivre()						// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)
+{
+	s16 yc = 25 * s_rang + s_sous;
+	s16 d = a_ycam - yc;
+	a_ycam = yc;
+	if (d)
+	{
+		m_y = (m_y + d) & 0xff;
+		m_y0 = (m_y0 + d) & 0xff;
+	}
+}
+
 #include "chateau.inl"
+#include "jetpack.inl"
 
 static void arbre_fin()
 {
 #ifdef SOUTER_MODULE
-	souter_sortie = fin_partie ? SORTIE_MORT : a_chateau ? SORTIE_CHATEAU : a_puits ? SORTIE_PUITS : SORTIE_ARBRE;
+	souter_sortie = fin_partie ? SORTIE_MORT : j_phase == 2 ? SORTIE_JETPACK : a_zone == 9 ? SORTIE_FIN
+		: a_chateau ? SORTIE_CHATEAU : a_puits ? SORTIE_PUITS : SORTIE_ARBRE;	// (jetpack : JETPACK.BIN ; zone 9 :
+																					//  la porte, la zone 10)
 	if (a_chateau && arme == 3)					// l'arme reste au chateau (sub_2a944, $28eb0)
 		arme = 0;
 #else
+	bool jet = a_chateau && (a_zone >= 8 || j_phase);	// (seul : le jetpack repart dans le jetpack, JETPACK.BIN)
 	arbre_partie();
-	arbre_depart(a_chateau ? ENTREE_CHATEAU : ENTREE_ARBRE);
+	arbre_depart(jet ? ENTREE_JETPACK : a_chateau ? ENTREE_CHATEAU : ENTREE_ARBRE);
 	musique(1);
 #endif
 }
@@ -2861,8 +2851,34 @@ static void arbre_tick(u8 j)
 		mourir();
 		goto fin;
 	}
+	if (j_phase)								// fondus du jetpack (src/jetpack.inl) : le jeu est arrete
+	{
+		jet_fondu();
+		if (a_sortie)
+			arbre_fin();
+		return;
+	}
+	if (a_chateau && a_zone >= 8)				// niveau du jetpack : le vol (src/jetpack.inl)
+	{
+		jet_tick(j);
+		if (a_sortie)
+		{
+			arbre_fin();
+			return;
+		}
+		jet_points();
+		jet_ennemis();
+		ycam_suivre();
+		if (a_sortie || fin_partie)
+			arbre_fin();
+		return;
+	}
 	if (a_chateau)								// chateau : passages entre les zones 5-7 (src/chateau.inl)
+	{
 		chateau_passages();
+		if (j_phase)							// le jetpack touche : rien d'autre dans ce tick (loc_3126e)
+			return;
+	}
 	else if (arbre_base() == TELE_BASE && s_rang == TELE_RANG && !a_echelle)	// teleporteur (sub_31500)
 	{
 		bruit(0x30b);
@@ -3069,16 +3085,7 @@ fin:
 	PROF_L(5, creatures_logique());
 	evt_63a();
 fin_ennemis:
-	{											// defilement vertical : les creatures suivent ($37c2b, sub_2e58c)
-		s16 yc = 25 * s_rang + s_sous;
-		s16 d = a_ycam - yc;
-		a_ycam = yc;
-		if (d)
-		{
-			m_y = (m_y + d) & 0xff;
-			m_y0 = (m_y0 + d) & 0xff;
-		}
-	}
+	ycam_suivre();
 #ifdef PROFIL
 	prof_l[7] += prof_temps() - t_fin;			// (de fin a la fin du tick)
 #endif

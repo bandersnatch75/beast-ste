@@ -107,6 +107,18 @@ static void frapper_heros()						// coup recu (sub_2ca1e)
 	energie--;
 }
 
+// zone 10, la plaine finale (src/finale.inl) : squelettes (moteur des guerriers de l'arbre), boss, musique
+static inline s16 guer_camera() { return (s16)cam; }
+static inline s16 guer_base() { return base_monde(); }
+static const bool GUER_SON = false;				// (son $388 de l'attaque : pas en zone 10, $2b5dc)
+#include "guerriers.inl"
+static bool pf_boss_coup();
+static bool pf_guerrier_bloque(s16 d);
+static void finale_logique();
+static const s16 PF_GAUCHE = 0x4c, PF_DROITE = 0xcdc;	// butees de la zone 10 ($2ef18 a gauche, $2f616 a droite : le boss)
+static s16 pf_fin;								// boss abattu : explosion (1), puis fin (2) ; jeu arrete
+static s16 ap_efface;							// boss abattu : premier plan a effacer (1, plaine.cpp ; puis 2 : fait)
+
 // --- systeme B (sub_29544) : objets pilotes par script, dans le premier plan -----------------------------------------
 struct eb_t
 {
@@ -332,7 +344,7 @@ static void obstacles_logique()
 			a.etat = 0;
 		actifs |= a.etat != 0;
 	}
-	if (actifs || zone)							// (zone 4 : pas de systeme A, sub_2bee6)
+	if (actifs || zone == 4)					// (zone 4 : pas de systeme A, sub_2bee6)
 		return;
 	const u8 *g = enb_a();
 	for (s16 n = lw(ob_enb + 6); n > 0; n--)
@@ -373,6 +385,11 @@ static s16 musique = -1;						// morceau a lancer (pris par la boucle de plaine.
 
 static void zones_logique()
 {
+	if (zone == 10)								// zone 10 : sa musique (src/finale.inl)
+	{
+		finale_logique();
+		return;
+	}
 	s16 base = base_monde();
 	if (!zone && base == ZONE4_DEBUT)
 		zone = 4, musique = 3;
@@ -383,6 +400,8 @@ static void zones_logique()
 // la marche (sens d) est-elle bloquee par un obstacle ? ($2f7ae, $2ef4c) ; ou par le chateau
 static bool obstacle_bloque(s16 d)
 {
+	if (zone == 10 && (base_monde() == (d > 0 ? PF_DROITE : PF_GAUCHE) || pf_guerrier_bloque(d)))
+		return true;							// zone 10 : butees, squelettes (src/finale.inl)
 	if (zone == 4 && d > 0 && base_monde() == ZONE4_FIN)
 		return true;
 	s16 camera = 2 * base_monde();
@@ -598,6 +617,8 @@ static void evt_63a()
 // --- explosion du gobelin (loc_2d0ba, sub_284ee) ----------------------------------------------------------------------
 static s16 en_explosion, expl_x, expl_y, expl_img, expl_cpt;
 static const s16 EXPL_TICKS = 5, EXPL_NB = 7;
+static const s16 *expl_table = expl_eclats;		// eclats (dx, dy, sens des images) : gobelin, ou le boss de la zone 10
+static s16 expl_n = 4;
 
 static void exploser(const eb_t &e)
 {
@@ -606,6 +627,8 @@ static void exploser(const eb_t &e)
 		x += 32;
 	expl_x = x;
 	expl_y = e.y - 14;
+	expl_table = expl_eclats;
+	expl_n = 4;
 	en_explosion = 1;
 	expl_img = 0;
 	expl_cpt = EXPL_TICKS;
@@ -655,7 +678,7 @@ static void detruire_obstacle(ea_t &a)			// loc_2d1a0
 // le poing (ou le pied) touche-t-il ? d4-d5 : hauteur
 static void poing_touche(s16 d4, s16 d5)
 {
-	if (monstre_touche(coup_k, coup_zone))
+	if (monstre_touche(coup_k, coup_zone) || pf_boss_coup())	// (zone 10 : le boss, src/finale.inl)
 	{
 		poing_tests = 0;
 		return;
@@ -718,6 +741,10 @@ static void poing_test_touche()
 {
 	coup_k = 0xf;
 	coup_zone = 6;
+	// zone 10 : d'abord les squelettes (memes coups que les guerriers de l'arbre : vers la gauche debout ou accroupi,
+	// debout vers la droite)
+	if (zone == 10 && (direction < 0 ? arbre_poing_guerrierg() : !poing_bas && arbre_poing_guerrier()))
+		return;
 	if (poing_bas)
 	{
 		coup_k = 0x1b;
@@ -872,7 +899,7 @@ static void pied_logique(u8 j)					// coup de pied saute (loc_2da48)
 static const s16 FOSSE_BASE = 6;
 static bool fosse_test(s16 d)
 {
-	if (d >= 0 || base_monde() > FOSSE_BASE)
+	if (d >= 0 || zone || base_monde() > FOSSE_BASE)	// (carte de la zone 0 : $2eeec)
 		return false;
 	fosse = 1;
 	bruit(0x30f);
@@ -942,7 +969,7 @@ static void pic_logique()
 	s16 base = base_monde();
 	if (!pic_actif)
 	{
-		if (m_actif || base < 0x9a0 || (base > 0xbc5 && base < 0x10d1) || base > 0x11ce)
+		if (zone == 10 || m_actif || base < 0x9a0 || (base > 0xbc5 && base < 0x10d1) || base > 0x11ce)
 			return;
 		pic_actif = 1;
 		s16 h = hasard();
@@ -1003,7 +1030,7 @@ static void piege_logique()
 			b = 0x21c;
 			hs = 0x3c;
 		}
-		if (base != b)
+		if (zone || base != b)					// (apparition : zone 0 seulement, sub_2c86e)
 			return;
 		piege_actif = 1;
 		piege_w = base + hs;
@@ -1089,6 +1116,10 @@ static inline const u8 *pp_passages() { return ob_pp + 6 + 14 * lw(ob_pp); }
 
 static void passages_pp()						// au passage exact de la base : palette de droite ou de gauche
 {
+	if (zone == 10)								// zone 10 : seulement sans objet du systeme B actif (loc_36ff0)
+		for (s16 i = 0; i < EB_NB; i++)
+			if (enb[i].actif)
+				return;
 	s16 base = base_monde();
 	const u8 *p = pp_passages();
 	for (s16 n = lw(ob_pp + 2); n > 0; n--, p += 6)
@@ -1123,6 +1154,8 @@ static const s16 CHATEAU_BASE0 = 0x1bb9, CHATEAU_BASE1 = 0x1bc6, CH_SORTIE_BASE 
 
 static bool entree_test()
 {
+	if (zone == 10)								// zone 10 : aucune ($2dd1c)
+		return false;
 	s16 base = base_monde();
 	if (zone == 0 && base >= ARBRE_BASE0 && base <= ARBRE_BASE1)
 	{
@@ -1168,7 +1201,8 @@ static void depart_plaine(s32 camera, bool vrai_depart)
 	heros_img = 0;
 	anim_cpt = 1;
 	demi_tour = saut = saut_avant = poing = accroupi = montee = pied = 0;
-	en_explosion = eclair = fosse = eb0_etape = 0;
+	en_explosion = eclair = fosse = eb0_etape = pf_fin = ap_efface = 0;
+	guerriers_vider();
 	pic_actif = piege_actif = m_actif = 0;
 	welcome = vrai_depart ? WELCOME_TICKS : 0;
 	welcome_img = porte_x = 0;
@@ -1200,6 +1234,8 @@ static void retour_plaine(s16 base, s16 dir)
 }
 #endif
 
+#include "finale.inl"
+
 // --- un tick ------------------------------------------------------------------------------------------------------------
 static void logique(u8 j)
 {
@@ -1221,6 +1257,11 @@ static void logique(u8 j)
 	if (eclair)
 		eclair--;
 	expl_logique();
+	if (pf_fin)									// zone 10 : boss abattu, le jeu est arrete (src/finale.inl)
+	{
+		pf_fin_logique();
+		return;
+	}
 	if (energie < ENERGIE_MORT)
 		mourir();
 	else if (fosse)
@@ -1314,5 +1355,6 @@ fin:
 	evt_63a();
 	piege_logique();
 	pic_logique();
+	pf_guerriers_logique();
 #endif
 }

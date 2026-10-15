@@ -13,8 +13,10 @@ struct souter_param_t
 	short lumiere;								// torche prise (chateau : sans, l'obscurite)
 	short direction;							// au retour : sens du regard du heros (sortie du chateau)
 };
-enum { SO_ENTREE_ARBRE, SO_ENTREE_PUITS, SO_ENTREE_CHATEAU };	// (SO_ENTREE_CHATEAU : CHATEAU.BIN, porte du chateau)
-enum { SO_SORTIE_ARBRE, SO_SORTIE_PUITS, SO_SORTIE_MORT, SO_SORTIE_ECHAP, SO_SORTIE_CHATEAU };
+enum { SO_ENTREE_ARBRE, SO_ENTREE_PUITS, SO_ENTREE_CHATEAU, SO_ENTREE_JETPACK };	// (chateau : CHATEAU.BIN, porte
+																		//  du chateau ; jetpack : JETPACK.BIN)
+enum { SO_SORTIE_ARBRE, SO_SORTIE_PUITS, SO_SORTIE_MORT, SO_SORTIE_ECHAP, SO_SORTIE_CHATEAU, SO_SORTIE_JETPACK,
+	SO_SORTIE_FIN };	// (jetpack : le jetpack touche, JETPACK.BIN a charger ; fin : porte de la zone 9, la zone 10)
 
 bool souterrain(souter_param_t &p);			// false : donnees illisibles ou memoire insuffisante
 void souterrain_nouvelle_partie(short bonus);	// etat des souterrains d'une nouvelle partie (objets pris, levier...)

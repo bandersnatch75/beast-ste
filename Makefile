@@ -57,16 +57,16 @@ IMAGES := ./images
 PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
 FALCON_DATA := $(HOME)/Projets/beast-falcon/build/data
 # prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
-PLAINE_VAR := PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 PLAINEMJ PLAINEP4 PLAINETZ PLAINEKH PLAINEK4 PLAINEJ4 PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5 PLAINEF6 PLAINEF7 PLAINEF8 \
+PLAINE_VAR := PLAINEZ1 PLAINEZ2 PLAINEZ3 PLAINEZ4 PLAINEMP PLAINEMS PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 PLAINEMJ PLAINEP4 PLAINETZ PLAINEKH PLAINEK4 PLAINEJ4 PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 PLAINEF4 PLAINEF5 PLAINEF6 PLAINEF7 PLAINEF8 \
 	PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 PLAINED3 PLAINET0 PLAINET6 PLAINEQ0 PLAINEQ6 PLAINETF PLAINER6 PLAINER8 PLAINEG6 PLAINEG8 PLAINEFR PLAINEV8 PLAINEV12 PLAINEH8 PLAINEH12 PLAINEM8 PLAINEN8 PLAINEN9 PLAINEE0 PLAINEE1 PLAINEP PLAINEP0 PLAINETG PLAINENM PLAINEFM PLAINEK PLAINEKC PLAINEKS PLAINEKP PLAINEKF PLAINEKA PLAINEKB PLAINEPF PLAINEPG PLAINEKL PLAINEPL PLAINEKZ PLAINEME
 # prototype des souterrains (docs/souterrains-ste.md) et ses variantes (src/var/SOUTER*.cpp)
-SOUTER_VAR := SOUTERCJ SOUTERCZ SOUTERCY SOUTERCR SOUTERGD SOUTERCU SOUTERCT SOUTERCH SOUTERCO SOUTERN1 SOUTERN2 SOUTERN3 SOUTERF1 SOUTERF2 SOUTERF3 SOUTERF4 SOUTERF5 SOUTERB1 SOUTERB2 SOUTERB3 SOUTERB4 SOUTERB5 SOUTERB6 SOUTERB7 SOUTERT SOUTERC1 SOUTERC2 SOUTERC4 SOUTERC5 SOUTERT6 SOUTERT7 SOUTERF6 SOUTERF7 SOUTERF8 SOUTERF9 SOUTERFA SOUTERB8 SOUTERX SOUTERL1 SOUTERL2 SOUTERL3 SOUTERL4 SOUTERL5 SOUTERL6 SOUTERL7 SOUTERL8 SOUTERC7 SOUTERC8 SOUTERC9 SOUTERB9 SOUTERCA SOUTERCB SOUTERCC SOUTERCD SOUTERLA SOUTERH1 SOUTERH2 SOUTERH3 SOUTERH4 SOUTERH5 SOUTERH6 SOUTERH7 SOUTERH8 SOUTERFR SOUTERT8 SOUTERG1 SOUTERG2 SOUTERG3 SOUTERG4 SOUTERD1 SOUTERE1 SOUTERJ1 SOUTERK1 SOUTERZ1 SOUTERZ2 SOUTERZ3 SOUTERZ4 SOUTERZ5 SOUTERZ6 SOUTERM1 SOUTERM2 SOUTERS0 SOUTERE2 SOUTERE3 SOUTERA6 SOUTERO6 SOUTERA5 SOUTERO5 SOUTERA4 SOUTERO4 SOUTERA3 SOUTERO3 SOUTERA2 SOUTERO2 SOUTERA1 SOUTERO1 SOUTERP8 SOUTERP7 SOUTERP6 SOUTERP5 SOUTERP4 SOUTERP3 SOUTERP2 SOUTERP1 SOUTERPR SOUTERQ1 SOUTERQ2 SOUTERV2 SOUTERJZ SOUTERJR SOUTERJU SOUTERJV SOUTERM3 SOUTERKB SOUTERKC SOUTERKA SOUTERK9 SOUTERK8 SOUTERK7 SOUTERK6 SOUTERK5 SOUTERK4 SOUTERK3 SOUTERK2 SOUTERR1 SOUTERU1 SOUTERY2 SOUTERY1 SOUTERI1 SOUTERX1 SOUTERV1 SOUTERW2 SOUTERW1
-BEAST_VAR := BEASTL BEASTPM BEASTAM BEASTCM BEASTMM BEASTPU BEASTT BEASTTE BEASTC1 BEASTC2 BEASTC3 BEASTT2 BEASTTP BEASTT0 BEASTI BEASTWL BEASTX BEASTS0 BEASTM BEASTA BEASTMJ BEASTQ BEASTW
+SOUTER_VAR := SOUTERPB SOUTERQC SOUTERQY SOUTERQJ SOUTERQF SOUTERQP SOUTERMP SOUTERMC SOUTERJG SOUTERJC SOUTERJD SOUTERJE SOUTERJF SOUTERJA SOUTERJB SOUTERCJ SOUTERCZ SOUTERCY SOUTERCR SOUTERGD SOUTERCU SOUTERCT SOUTERCH SOUTERCO SOUTERN1 SOUTERN2 SOUTERN3 SOUTERF1 SOUTERF2 SOUTERF3 SOUTERF4 SOUTERF5 SOUTERB1 SOUTERB2 SOUTERB3 SOUTERB4 SOUTERB5 SOUTERB6 SOUTERB7 SOUTERT SOUTERC1 SOUTERC2 SOUTERC4 SOUTERC5 SOUTERT6 SOUTERT7 SOUTERF6 SOUTERF7 SOUTERF8 SOUTERF9 SOUTERFA SOUTERB8 SOUTERX SOUTERL1 SOUTERL2 SOUTERL3 SOUTERL4 SOUTERL5 SOUTERL6 SOUTERL7 SOUTERL8 SOUTERC7 SOUTERC8 SOUTERC9 SOUTERB9 SOUTERCA SOUTERCB SOUTERCC SOUTERCD SOUTERLA SOUTERH1 SOUTERH2 SOUTERH3 SOUTERH4 SOUTERH5 SOUTERH6 SOUTERH7 SOUTERH8 SOUTERFR SOUTERT8 SOUTERG1 SOUTERG2 SOUTERG3 SOUTERG4 SOUTERD1 SOUTERE1 SOUTERJ1 SOUTERK1 SOUTERZ1 SOUTERZ2 SOUTERZ3 SOUTERZ4 SOUTERZ5 SOUTERZ6 SOUTERM1 SOUTERM2 SOUTERS0 SOUTERE2 SOUTERE3 SOUTERA6 SOUTERO6 SOUTERA5 SOUTERO5 SOUTERA4 SOUTERO4 SOUTERA3 SOUTERO3 SOUTERA2 SOUTERO2 SOUTERA1 SOUTERO1 SOUTERP8 SOUTERP7 SOUTERP6 SOUTERP5 SOUTERP4 SOUTERP3 SOUTERP2 SOUTERP1 SOUTERPR SOUTERQ1 SOUTERQ2 SOUTERV2 SOUTERJZ SOUTERJR SOUTERJU SOUTERJV SOUTERM3 SOUTERKB SOUTERKC SOUTERKA SOUTERK9 SOUTERK8 SOUTERK7 SOUTERK6 SOUTERK5 SOUTERK4 SOUTERK3 SOUTERK2 SOUTERR1 SOUTERU1 SOUTERY2 SOUTERY1 SOUTERI1 SOUTERX1 SOUTERV1 SOUTERW2 SOUTERW1
+BEAST_VAR := BEASTL BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM BEASTPF BEASTPT BEASTPB BEASTPS BEASTPX BEASTMM BEASTPU BEASTT BEASTTE BEASTC1 BEASTC2 BEASTC3 BEASTT2 BEASTTP BEASTT0 BEASTI BEASTWL BEASTX BEASTS0 BEASTM BEASTA BEASTMJ BEASTQ BEASTW
 # ecrans de chargement (make_ecrans.py CHARG_ECRANS)
-CHARG_BIN := CHMARAIS.BIN CHPUITE.BIN CHPUITC.BIN CHPUITS.BIN CHARBRE.BIN CHARBRS.BIN CHCHATE.BIN CHCHATT.BIN CHCHATS.BIN
+CHARG_BIN := CHMARAIS.BIN CHPUITE.BIN CHPUITC.BIN CHPUITS.BIN CHARBRE.BIN CHARBRS.BIN CHCHATE.BIN CHCHATT.BIN CHCHATS.BIN CHJETS.BIN
 INTRO_PCS := PSY.PCS REFL.PCS TITRE.PCS TABLEAU.PCS
-PROGS := $(HD)/BEAST.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(CHARG_BIN:%=$(HD)/%) $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/OBJETS.BIN \
-	$(HD)/SOUTER.PRG $(SOUTER_VAR:%=$(HD)/%.PRG) $(HD)/SOUTER.BIN $(HD)/SOUTER6.BIN $(HD)/SOUTERR6.BIN $(HD)/CHATEAU.BIN $(HD)/SOUTNR6.BIN $(HD)/SONPUITS.BIN $(HD)/SONPUITS.COR $(HD)/SONCHAT.BIN $(HD)/SONCHAT.COR
+PROGS := $(HD)/BEAST.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(CHARG_BIN:%=$(HD)/%) $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/FELIC.BIN \
+	$(HD)/SOUTER.PRG $(SOUTER_VAR:%=$(HD)/%.PRG) $(HD)/SOUTER.BIN $(HD)/SOUTER6.BIN $(HD)/SOUTERR6.BIN $(HD)/CHATEAU.BIN $(HD)/JETPACK.BIN $(HD)/SOUTNR6.BIN $(HD)/SONPUITS.BIN $(HD)/SONPUITS.COR $(HD)/SONCHAT.BIN $(HD)/SONCHAT.COR $(HD)/SONJET.BIN $(HD)/SONJET.COR
 
 all: $(PROGS)
 .PHONY: all
@@ -77,13 +77,13 @@ $(HD)/BEAST.PRG: $(BUILD_DIR)/src/beast.prg
 
 # jeu complet (src/beast.cpp = plaine.cpp + src/ecrans.inl) : ecran du materiel, intro, ecran de titre, fin de partie
 $(BUILD_DIR)/src/beast.o: src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
-	build/data/ecrans.h build/data/titre.h
+	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
 
 # variantes du jeu complet (src/var/BEAST*.cpp)
 $(HD)/BEAST%.PRG: $(BUILD_DIR)/src/var/BEAST%.prg
 	cp $< $@
 $(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
-	build/data/ecrans.h build/data/titre.h
+	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
 
 # images PhotoChrome de l'intro (tools-py/make_pcs.py, affichage src/pcs.s)
 build/data/intro.fait: tools-py/make_intro.py tools-py/make_pcs.py
@@ -95,7 +95,7 @@ $(INTRO_PCS:%=build/data/%): build/data/intro.fait
 build/data/ecrans.fait: tools-py/make_ecrans.py tools-py/make_intro.py
 	$(PY) tools-py/make_ecrans.py build/data
 	touch $@
-build/data/ecrans.h build/data/titre.h build/data/CRANE.BIN build/data/TITREL.BIN $(CHARG_BIN:%=build/data/%): build/data/ecrans.fait
+build/data/ecrans.h build/data/titre.h build/data/CRANE.BIN build/data/FELIC.BIN build/data/TITREL.BIN $(CHARG_BIN:%=build/data/%): build/data/ecrans.fait
 
 $(HD)/%.PCS: build/data/%.PCS
 	cp $< $@
@@ -160,18 +160,22 @@ $(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.c
 
 # moteur des souterrains dans le jeu complet : src/souter.cpp sans programme principal (src/souter_mod.h), lie aux seuls
 # programmes BEAST
-$(BUILD_DIR)/src/souter_mod.o: src/souter_mod.cpp src/souter.cpp src/arbre.inl src/chateau.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
+$(BUILD_DIR)/src/souter_mod.o: src/souter_mod.cpp src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 # (BEASTPM, BEASTAM, BEASTCM : module a joystick scripte, src/var/SOUTMODP.cpp, SOUTMODA.cpp, SOUTMODC.cpp)
-BEAST_MOD := $(filter-out BEASTPM BEASTAM BEASTCM,$(BEAST_VAR))
+BEAST_MOD := $(filter-out BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM,$(BEAST_VAR))
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): $(BUILD_DIR)/src/souter_mod.o
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): PROJECT_OBJ += $(BUILD_DIR)/src/souter_mod.o
-$(BUILD_DIR)/src/var/SOUTMODP.o $(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o: src/souter.cpp src/arbre.inl src/chateau.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
+$(BUILD_DIR)/src/var/SOUTMODP.o $(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o $(BUILD_DIR)/src/var/SOUTMODJ.o $(BUILD_DIR)/src/var/SOUTMODF.o: src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 $(BUILD_DIR)/src/var/BEASTPM.tos: $(BUILD_DIR)/src/var/SOUTMODP.o
 $(BUILD_DIR)/src/var/BEASTPM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODP.o
 $(BUILD_DIR)/src/var/BEASTAM.tos: $(BUILD_DIR)/src/var/SOUTMODA.o
 $(BUILD_DIR)/src/var/BEASTAM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODA.o
 $(BUILD_DIR)/src/var/BEASTCM.tos: $(BUILD_DIR)/src/var/SOUTMODC.o
 $(BUILD_DIR)/src/var/BEASTCM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODC.o
+$(BUILD_DIR)/src/var/BEASTJM.tos: $(BUILD_DIR)/src/var/SOUTMODJ.o
+$(BUILD_DIR)/src/var/BEASTJM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODJ.o
+$(BUILD_DIR)/src/var/BEASTFM.tos: $(BUILD_DIR)/src/var/SOUTMODF.o
+$(BUILD_DIR)/src/var/BEASTFM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODF.o
 
 # prototype des souterrains
 $(HD)/SOUTER.PRG: $(BUILD_DIR)/src/souter.prg
@@ -183,7 +187,7 @@ build/data/SOUTER.BIN build/data/souter.h build/data/souter_tour.h: tools-py/mak
 	$(PY) tools-py/make_souter.py build/data
 # images non recadrees (comparaison du recadrage : SOUTERA1-A6)
 # chateau (zones 5-7) : donnees pour le moteur des souterrains
-build/data/CHATEAU.BIN build/data/chateau.h: tools-py/make_souter.py tools-py/make_plaine.py
+build/data/CHATEAU.BIN build/data/JETPACK.BIN build/data/chateau.h: tools-py/make_souter.py tools-py/make_plaine.py
 	$(PY) tools-py/make_souter.py --chateau build/data
 build/data/nr/SOUTERR6.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 	SOUTER_RECADRE=0 $(PY) tools-py/make_souter.py build/data/nr R6
@@ -195,11 +199,14 @@ build/data/SOUTERR%.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 # trous figes de n pixels au plus
 build/data/SOUTER%.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 	$(PY) tools-py/make_souter.py build/data $*
-$(BUILD_DIR)/src/souter.o $(SOUTER_VAR:%=$(BUILD_DIR)/src/var/%.o): src/souter.cpp src/arbre.inl src/chateau.inl build/data/souter.h build/data/chateau.h build/data/souter_tour.h
+$(BUILD_DIR)/src/souter.o $(SOUTER_VAR:%=$(BUILD_DIR)/src/var/%.o): src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 
 # objets (heros, ennemis, creatures...) : images pour le Blitter et tables (make_objets.py)
 build/data/OBJETS.BIN build/data/objets.h: tools-py/make_objets.py tools-py/make_plaine.py
 	$(PY) tools-py/make_objets.py build/data
+# zone 10, la plaine finale : memes objets dans sa palette, ses ennemis, squelettes (make_objets.py --finale)
+build/data/OBJFIN.BIN build/data/finale.h: tools-py/make_objets.py tools-py/make_plaine.py
+	$(PY) tools-py/make_objets.py --finale build/data
 
 # essai du son (docs/son-ste.md) ; banque son de la plaine : faite par beast-falcon (make_assets.py son)
 $(HD)/SONTEST.PRG: $(BUILD_DIR)/src/sontest.prg
@@ -225,6 +232,13 @@ $(HD)/SONCHAT.BIN: $(FALCON_DATA)/son_chateau.bin
 	cp $< $@
 
 $(HD)/SONCHAT.COR: $(FALCON_DATA)/son_chateau_patch.bin
+	cp $< $@
+
+# banque son du jetpack (beast-falcon : son_jetpack, fichier $386f8)
+$(HD)/SONJET.BIN: $(FALCON_DATA)/son_jetpack.bin
+	cp $< $@
+
+$(HD)/SONJET.COR: $(FALCON_DATA)/son_jetpack_patch.bin
 	cp $< $@
 
 $(HD)/SONPLAIN.COR: $(FALCON_DATA)/son_plaine_patch.bin

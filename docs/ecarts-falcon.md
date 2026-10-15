@@ -38,3 +38,12 @@ musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup
   au STE. Les six points avances de l'arbre ont le meme defaut dans l'autre sens (`tools-py/marges_arbre.py`).
 - Test de beast-falcon `-DARBRE_SCRIPT=20` (hydre) : partir avant la base `$217f` (rangee `$3e`, `-DCHATEAU_X=1888`),
   sinon le groupe des tetes de l'hydre (systeme B de la zone 7) ne se declenche pas.
+
+## Jetpack, zone 10, fin du jeu (2026-10-15)
+- Apres "Congratulations" : l'ecran de titre (beast-falcon : une nouvelle partie directement). **STE -> Falcon** (choix du
+  proprietaire, 2026-10-16 : revenir a l'ecran de titre sur Falcon aussi, `ecran_felicitations` de finale.i).
+- Puits : vu 16 px plus a droite (`PUITS_DEC`), la colonne 80 hors de l'ecran, au lieu de marges noires (choix du
+  proprietaire, 2026-10-16) ; propre au STE (ecran de 320 px).
+- Heros de la zone 10 : couleurs propres (places 5-6 en 999 et 656, `PF_HEROS_PLACES`) ; le Falcon a ses propres index
+  (`pfheros8`), le STE partage les 16 couleurs avec le fond.
+- Le fond du jetpack (zone 8) dans des couleurs provisoires.

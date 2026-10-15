@@ -395,9 +395,13 @@ il reste 187 Ko libres sur 4 Mo au lancement de SOUTER.PRG (dans le jeu complet,
   37 images a 2 / 3 VBL, contre 545 / 0 avant).
 - **Le heros disparaissait pendant l'explosion du monstre** : 26 eclats + le heros depassaient les 24 traces par image
   (le heros, dessine en dernier, n'avait plus de place) : `TRACES` = 64.
-- **Puits** : marges x 0-15 et 304-319 en noir (`SO_MARGE`, silhouette noire) : le STE montre 320 px, l'original 288 ;
-  avec la camera fixe du puits, la marge de gauche montrait la colonne 80 de la carte (un mur absent de l'original,
-  etat `puits4`).
+- **Puits** : le STE montre 320 px, l'original 288 ; avec la camera fixe du puits, la marge de gauche montrait la
+  colonne 80 de la carte (un mur absent de l'original, etat `puits4`). D'abord des marges noires dessinees comme objets
+  (`SO_MARGE`) ; depuis le 2026-10-16 (choix du proprietaire), le puits est vu 16 px plus a droite (`PUITS_DEC`, heros
+  dessine d'autant plus a gauche) et les marges ont disparu. **Defilement du puits** (2026-10-16) : fond noir et fixe,
+  pas de tuiles animees : seules les lignes absentes de la fenetre precedente du tampon sont composees (une ligne de
+  l'anneau garde le decor de sa ligne du monde tant qu'elle reste visible ; `composer_fenetre`, sautees comme un
+  segment B) : composition 1.44 -> 0.05 VBL ; puits 4.4 -> 2.0 VBL par image (100 % a l'heure, ~1.1 VBL de travail).
 - **Couleurs des echelles** (signalees a deux endroits) : les jeux de couleurs des bandes sont identiques a beast-falcon
   (`-DTRACE_BANDES`, `SOUTERK2`-`KB`) ; la cause est la largeur : le STE montre 16 px de plus de chaque cote que
   l'original, qui change les couleurs avant que ses bords ne montrent les tuiles concernees. Six points de passage ont

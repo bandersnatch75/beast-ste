@@ -173,6 +173,59 @@ def palettes(fond):
     return pal
 
 
+# Zone 10, la plaine finale (beast-falcon finale.i, make_assets.py plaine8 ; etat pf1) : meme fond, memes tuiles (la
+# carte decalee de 461 colonnes) ; chaque couleur du fond de la zone 0 y a une seule couleur (verifie par beast-falcon) :
+# palette de chaque ligne PALPF = celle de la plaine, les places du fond converties (les autres : heros, energie,
+# messages, inchangees) ; places 9-15 : premier plan au depart de la zone 10 ($3b098), mur ($5b38e)
+PF_ETAT, PF_PP_DEPART = "pf1", 0x3B098
+# heros dans les montagnes (lignes 97-169) : en zone 0, ses tons clairs sont ceux du fond (a98, 766 : HEROS_PLACES) ;
+# en zone 10 le fond y est rouge sombre (432 211 100) : ses places 5-6 (ombres 434 et 323 en zone 0) prennent un gris
+# clair et un gris moyen (ombres : le fond 432 ; les objets de la zone 10 en profitent aussi)
+PF_HEROS_PLACES = {(97, 170): {5: 0x999, 6: 0x656}}
+
+
+def palettes_pf(pal, fidx):
+    mem = open(os.path.join(ETAT, "chip.bin"), "rb").read()
+    pals = line_palettes(mem, 0x1EE66)
+    idx = planar_to_indices(mem[0x74480:], 320, 200, 3, plane_stride=0x3E80, row_stride=80)
+    pf = open(os.path.join(ETAT, PF_ETAT + ".bin"), "rb").read()
+    p10 = line_palettes(pf, 0x1EE66)
+    f = {}
+    for y in range(H):
+        for i in set(idx[y].flat):
+            c1 = pals[y][0] if i == 0 else pals[y][8 + i]
+            f.setdefault(c1, p10[y][0] if i == 0 else p10[y][8 + i])
+    # couleurs fusionnees dans le fond STE (FUSIONS_FOND, HUD_FUSIONS, WELCOME) : celle de la fusionnee si besoin
+    fus = [(a, b) for d in FUSIONS_FOND.values() for a, b in d.items()] + list(HUD_FUSIONS.items()) + [(WELCOME_DE, 0x777)]
+    for a, b in fus:
+        if b not in f and a in f:
+            f[b] = f[a]
+    # une place du fond est convertie sur toute la suite de lignes ou sa couleur ne change pas, des qu'une de ces
+    # lignes l'utilise (sinon, convertie seulement la ou le fond s'en sert, elle changeait de couleur d'une ligne a
+    # l'autre : 60 lignes de changements de palette au lieu de 15, la liste d'affichage ne suivait plus)
+    pal10 = pal.copy()
+    utilise = [set(int(v) for v in fidx[y].flat) for y in range(H)]
+    for k in range(1, 16):
+        y0 = 0
+        while y0 < H:
+            y1 = y0 + 1
+            while y1 < H and pal[y1, k] == pal[y0, k]:
+                y1 += 1
+            if any(k in utilise[y] for y in range(y0, y1)):
+                pal10[y0:y1, k] = f.get(int(pal[y0, k]), int(pal[y0, k]))
+            y0 = y1
+    pp = [int.from_bytes(pf[PF_PP_DEPART + 2 * i:PF_PP_DEPART + 2 * i + 2], "big") for i in range(7)]
+    for y in range(AP_H):
+        pal10[y, 9:16] = pp
+    for y in range(AP_H, H):
+        pal10[y, 9:16] = p10[max(y, MUR_Y)][1:8]
+    for (z0, z1), pl in PF_HEROS_PLACES.items():
+        for k, c in pl.items():
+            assert all(k not in set(int(v) for v in fidx[y].flat) for y in range(z0, z1)), k
+            pal10[z0:z1, k] = c
+    return pal10
+
+
 def phases_lignes():
     ph = [None] * H
     for y0, y1, (num, den) in BANDES:
@@ -243,10 +296,13 @@ def construire(seuil=0, remplir=0, feuilles=0):
     paires, carte_r, rendus, tt, td = tuiles_rendu(fond, pal, carte_z, tuiles_z, seuil, remplir, feuilles, mur)
     n = len(paires)
     pald = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal[y]]) for y in range(H))
+    pal10 = palettes_pf(pal, fidx)
+    palpf = b"".join(struct.pack(">16H", *[ste(int(c)) for c in pal10[y]]) for y in range(H))
     code, ctab = tuiles_compilees(tt, td, n)
     carted = struct.pack(f">{len(carte_r)}H", *carte_r)
     blocs = [("FOND", bytes(fd)), ("PHASES", phd), ("CARTE", carte), ("TTYPES", bytes(tt)),
-             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted)]
+             ("TDATA", bytes(td)), ("PAL", pald), ("CODE", code), ("CTAB", ctab), ("CARTER", carted),
+             ("PALPF", palpf)]
     return blocs, (fond, pal_pp, carte_z, tuiles_z, pal, carte_r, rendus)
 
 

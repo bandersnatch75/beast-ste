@@ -694,6 +694,70 @@ static void ecran_fin()
 	son_init(son_image, son_corr, 0, son_tampons, SON_FREQ);	// banque de la plaine (deja corrigee)
 }
 
+// Fin du jeu (beast-falcon ecran_felicitations ; $386a8, $36350-$3642a de l'original) : boss de la zone 10 abattu,
+// fondu de la musique, ecran "Congratulations" (FELIC.BIN, make_ecrans.py felic : couleurs 0-7), fondu d'entree comme
+// l'ecran de fin de partie ; l'original s'arrete la (boucle sans fin) : ici jusqu'au bouton (relache puis appuye) ou
+// Echap (ou FIN_AUTO VBL, test), fondu de sortie, puis l'ecran de titre.
+static void ecran_felicitations()
+{
+	static const u16 noir[16] = { 0 };
+	son_fondu();
+	for (s16 v = 0; v < INTRO_FONDU_MAXI && !son_fini; v++)
+		attendre_vbl(1);
+	son_fin();
+	volatile u16 *l = liste_crane;				// liste sans entree : ecran noir d'abord
+	l[0] = 0;
+	l[1] = 0;
+	u8 *img = fond0b_bloc;
+	l[4] = (u16)((u32)img >> 16);
+	l[5] = (u16)(u32)img;
+	l[6] = 0;
+	l[8] = l[9] = 0;
+	liste_pal0 = noir;
+	while (liste_attente) { }
+	liste_attente = (u8 *)l;
+	while (*(u8 *volatile *)&liste_active != (u8 *)l) { }
+	attendre_vbl(1);
+	if (lire_dans("FELIC.BIN", (u8 *)crane_pal[0], 32) == 32 && lire_dans("FELIC.BIN", img, 32032) == 32032)
+	{
+		for (s16 k = 0; k < 32000; k++)			// (l'image apres la palette)
+			img[k] = img[k + 32];
+		for (s16 k = 1; k < 16; k++)
+			for (s16 c = 0; c < 16; c++)
+				crane_pal[k][c] = fondu_ste(crane_pal[0][c], k);
+		for (s16 k = 15; k >= 0; k--)			// fondu d'entree
+		{
+			attendre_vbl(FIN_PALIER);
+			*(const u16 *volatile *)&liste_pal0 = crane_pal[k];
+		}
+		bool relache = false;
+		for (s16 v = 0; ; v++)
+		{
+			attendre_vbl(1);
+#ifdef FIN_AUTO
+			if (v >= FIN_AUTO)
+				break;
+			continue;
+#endif
+			if (key_states[1])
+				break;
+			bool feu = (joy1 & 0x80) || key_states[0x39];
+			if (!feu)
+				relache = true;
+			else if (relache)
+				break;
+		}
+		for (s16 k = 0; k < 16; k++)			// fondu de sortie
+		{
+			attendre_vbl(FIN_PALIER);
+			*(const u16 *volatile *)&liste_pal0 = crane_pal[k];
+		}
+	}
+	liste_pal0 = noir;
+	attendre_vbl(1);
+	recopier_fond0b();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 //	Ecran de chargement (beast-falcon src/chargement.i, loc_2a74e-$2aa16 de l'original), entre l'ecran de titre et la
 //	partie : image (CH<nom>.BIN, make_ecrans.py : 224 x 117 en x 48, y 20) et texte qui defile dessous, 2 px de haute
@@ -1200,6 +1264,7 @@ static void mur_toujours(bool v)				// mur visible meme en foret (ecran de titre
 
 static void titre_entrer()
 {
+	finale_quitter();							// (zone 10 : la plaine de la zone 0 relue)
 	ticks_jeu = 0;
 	en_titre = true;
 	bandeau_h = TITRE_BANDE;

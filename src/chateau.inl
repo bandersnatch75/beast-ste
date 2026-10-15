@@ -13,6 +13,7 @@ static const s16 CH_HAUT_R = 0x3e, CH_HAUT_BASE = 0x1e9d;	// rangee $3e : haut s
 // jeux de couleurs (APAL de CHATEAU.BIN : CHATEAU_PALETTES de beast-falcon) ; CH_K : bande inchangee
 enum { CH_DEF, CH_N1, CH_C4 = 6, CH_D2, CH_E0, CH_EE, CH_FC, CH_0A, CH_18, CH_26, CH_34, CH_42, CH_BLANC, CH_K = -1 };
 static void chateau_couleurs(const s8 *c);
+static void jet_debut();
 static void hydre_effacer();
 static const s16 CH_OBSCUR_NOIR = 3;			// obscurite : a partir de ce palier, le fond en noir (docs/chateau-ste.md)
 
@@ -307,7 +308,7 @@ static void tir_creature(tir_t &t, s16 d5)
 static void tir_systeme_b(tir_t &t, bool gauche)
 {
 	s16 d5 = t.x + 0x17c, d4 = t.vs - M_VSTART;
-	for (s16 i = 0; i < EB_NB; i++)
+	for (s16 i = 0; i < (a_zone == 9 ? 9 : EB_NB); i++)	// (zone 9 : objets 0-8 seulement, $34e76)
 	{
 		eb_t &e = enb[i];
 		if (!e.actif)
@@ -405,7 +406,11 @@ static void chateau_eclair()
 		return;
 	a_eclair--;
 	static const s8 blanc[4] = { CH_BLANC, CH_BLANC, CH_K, 0 }, z7[4] = { CH_42, CH_42, CH_K, 0 };
-	chateau_couleurs(d > 2 ? blanc : z7);
+	static const s8 blanc9[4] = { CH_BLANC, CH_BLANC, CH_BLANC, 0 }, z9[4] = { 35, 35, 35, 0 };	// (zone 9 : les 3
+	if (a_zone == 9)																			//  bandes, puis $5b1dc)
+		chateau_couleurs(d > 2 ? blanc9 : z9);
+	else
+		chateau_couleurs(d > 2 ? blanc : z7);
 }
 
 // tuiles de l'hydre effacees de la carte (colonnes 79-84, rangees 38-44) : indice dans la carte, nombre de tuiles
@@ -515,6 +520,11 @@ static void chateau_passages()
 		{ 5, 0x2150, 0x3c, 7 }, { 6, 0x1f4b, 0x21, 5 }, { 6, 0x1f95, 0x30, 5 }, { 6, 0x2070, 0x31, 5 },
 		{ 7, 0x2150, 0x39, 5 } };
 	s16 b = arbre_base(), r = s_rang + CH_R;
+	if (a_zone == 7 && r == 0x3e && b == 0x22d9)	// zone 7, rangee $3e, base $22d9 : le jetpack ($31cd2)
+	{
+		jet_debut();
+		return;
+	}
 	for (s16 k = 0; k < (s16)(sizeof(table) / sizeof(table[0])); k++)
 		if (table[k][0] == a_zone && table[k][1] == b && table[k][2] == r)
 		{

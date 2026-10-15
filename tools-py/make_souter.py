@@ -291,8 +291,30 @@ def fond_bloc(f):
     return bytes(fond + bytes(PAD * FOND_LIGNE))
 
 
-def chateau_blocs(seuil=6):
+# Zone 8, le jetpack (loc_3126e) : carte $386e8 (672 colonnes de 8 tuiles, completees a 59 rangees : le format du
+# moteur), fond $386f0, tuiles du chateau ; JETPACK.BIN (memes blocs que CHATEAU.BIN, autres carte et fond : le jeu le
+# charge a la place du chateau, comme l'original). Couleurs du fond (fin du fondu d'arrivee, $5b2ca : 667 334 112 600
+# 223 445 556) : PROVISOIRES, dans les places du chateau (gris neutres).
+JET_RANGEES, JET_COLS = 8, 672
+JET_FOND_PLACES = [0, 12, 10, 11, 13, 11, 9, 9]
+
+
+def tuiles_jet():
+    jet = np.frombuffer(open(os.path.join(mp.JEU, "386e8.bin"), "rb").read(), np.uint8)[:JET_COLS * JET_RANGEES]
+    carte = np.zeros((JET_COLS, RANGEES), np.uint8)
+    carte[:, :JET_RANGEES] = jet.reshape(JET_COLS, JET_RANGEES)
+    return bytes(carte.tobytes())
+
+
+def jet_fond():
+    f = planar_to_indices(open(os.path.join(mp.JEU, "386f0.bin"), "rb").read(), 320, FH, 3)
+    return np.array(JET_FOND_PLACES, np.uint8)[f]
+
+
+def chateau_blocs(seuil=6, jet=False):
     carte, tuiles = tuiles_chateau()
+    if jet:
+        carte = tuiles_jet()
     tuiles = remplir_trous(tuiles, seuil)            # (trous remplis, comme SOUTERR6.BIN)
     t1 = blocs_tuiles(carte, tuiles, 0, 0)
     # images (memes rangs que SOUTER : heros, extensions, compteur, icones...) dans les places du chateau
@@ -307,37 +329,42 @@ def chateau_blocs(seuil=6):
     souter = {"IMG": img, "MORT": mort_table(), "CREA": cst["_CREA"], "ENB": cst["_ENB"], "SAUT": saut_table()}
     chateau_blocs.cst = {k: v for k, v in cst.items() if k.startswith("CH_")}
     vides = [(nom + "2", b"") for nom in ("CARTE", "TTYPES", "TDATA", "CODE", "CTAB", "LMASK", "CDEB")]
-    return t1 + [("FOND", fond_bloc(ch_fond())),
+    return t1 + [("FOND", fond_bloc(jet_fond() if jet else ch_fond())),
                  ("PAL", struct.pack(">48H", *[mp.ste(c) for c in ch_palettes()])), ("IMG", souter["IMG"]),
                  ("MORT", souter["MORT"]), ("CREA", souter["CREA"]), ("ENB", souter["ENB"]), ("APAL", ch_apal()),
                  ("SAUT", souter["SAUT"])] + vides
 
 
 def ecrire_chateau(sortie):
-    blocs = chateau_blocs()
     noms_souter = [b for b, _ in construire_suite(6, True)]
-    assert [b for b, _ in blocs] == noms_souter, "CHATEAU.BIN : blocs dans l'ordre de SOUTER"
-    off, offs = 4 * len(blocs), []
-    for _, d in blocs:
-        offs.append(off)
-        off += (len(d) + 3) & ~3
-    with open(os.path.join(sortie, "CHATEAU.BIN"), "wb") as f:
-        f.write(struct.pack(f">{len(blocs)}L", *offs))
+    for nom, jet in (("CHATEAU.BIN", False), ("JETPACK.BIN", True)):
+        blocs = chateau_blocs(jet=jet)
+        assert [b for b, _ in blocs] == noms_souter, f"{nom} : blocs dans l'ordre de SOUTER"
+        off, offs = 4 * len(blocs), []
         for _, d in blocs:
-            f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
+            offs.append(off)
+            off += (len(d) + 3) & ~3
+        with open(os.path.join(sortie, nom), "wb") as f:
+            f.write(struct.pack(f">{len(blocs)}L", *offs))
+            for _, d in blocs:
+                f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
+        print(f"{nom} : {off} octets")
     with open(os.path.join(sortie, "chateau.h"), "w") as f:
         f.write("// genere par tools-py/make_souter.py --chateau\n#pragma once\n")
         for k, v in chateau_blocs.cst.items():
             f.write(f"#define {k} {v}\n")
-    print(f"CHATEAU.BIN : {off} octets")
 
 
-def reference_chateau(camera, y0, png):
-    """Ecran attendu du chateau (comme reference) : couleurs CH_DEF, sans heros."""
+
+def reference_chateau(camera, y0, png, jet=False):
+    """Ecran attendu du chateau (comme reference) : couleurs CH_DEF, sans heros ; jet : la zone 8 (JETPACK.BIN)."""
     from PIL import Image
     carte, tuiles = tuiles_chateau()
     tuiles = remplir_trous(tuiles, 6)
     pal, f = ch_palettes(), ch_fond()
+    cols = COLS
+    if jet:
+        carte, f, cols = tuiles_jet(), jet_fond(), JET_COLS
     img = np.zeros((200, 320), np.int32)
     for i in range(FH):
         y = y0 + i
@@ -345,7 +372,7 @@ def reference_chateau(camera, y0, png):
         for x in range(320):
             X = camera + x
             c = X // 32
-            v = tuiles[carte[c * RANGEES + r]][ly, X % 32] if 0 <= c < COLS else 0
+            v = tuiles[carte[c * RANGEES + r]][ly, X % 32] if 0 <= c < cols else 0
             img[BANDEAU + i, x] = pal[v] if v else pal[f[i, (x + camera // 2) % 320]]
     rgb_ = np.stack([(img >> 8) & 15, (img >> 4) & 15, img & 15], -1).astype(np.uint8) * 17
     Image.fromarray(rgb_).save(png)
@@ -549,10 +576,6 @@ def images_bloc():
             x0 = 64 - larg if droite else 0
             boite[:, x0:x0 + larg] = img
             imgs.append(boite)
-    # marges du puits (x 0-15 et 304-319 : hors de la fenetre de 288 px de l'original) : rectangle plein, dessine en
-    # silhouette noire
-    cst["SO_MARGE"] = len(imgs)
-    imgs.append(np.ones((FH, 16), np.uint8))
     # monstre de la zone 2 (sub_3095c, etat passage1 : image $41386, 160x150 en 3 plans), couleurs du premier plan ;
     # l'original le colle en bloc (zeros compris) dans le premier plan, lignes 0-149 : ici une image masquee
     m2 = open(os.path.join(mp.ETAT, ETAT_Z2 + ".bin"), "rb").read()
@@ -607,6 +630,11 @@ def images_bloc():
             armes.append(coul(f, gris_a if i in HEROS_MORTS else vers_a))
         cst["CH_HEROS_A"] = len(imgs)
         imgs += armes + [np.fliplr(f) for f in armes[:HEROS_RETOURNEES]]
+        # vol avec le jetpack (zones 8-9, banque armee : images 10-11 vers la gauche, 16-17 vers la droite, 7-8 le
+        # demi-tour ; jamais retournees) : 10, 11, 17 de l'original (16, 7, 8 : dans CH_HEROS_A)
+        cst["CH_VOL"] = len(imgs)
+        for i in (10, 11, 17):
+            imgs.append(coul(np.fliplr(h.frame16(amem, 0x20004 + i * 2 * h.FRAME)), vers_a))
         m5 = ma.chateau_mem(5)
         cst["CH_TIR"] = len(imgs)
         for adr in ma.TIR_IMAGES:
@@ -660,11 +688,11 @@ def creatures_bloc(imgs, chateau=False):
     import make_assets as ma
     import make_objets as mo
     if chateau:                          # chateau (beast-falcon CREATURES_CH : zones 5-7, sans bases d'arret ; l'arme)
-        zch = [c for c in ma.CREATURES_CH if c[0] <= 7]
+        zch = ma.CREATURES_CH                # (zones 8-9 : le jetpack ; zone 9 sans creatures, ses messages)
         mems = {z: ma.chateau_mem(z) for z, *_ in zch}
         table_zones = [(z, a_ + 0x28 * i) for z, a_, n_, *_ in zch for i in range(n_)]
-        speciales = [(6, ma.CR_CH_ARME)]
-        noms = ["CH_CR_ARME"]
+        speciales = [(6, ma.CR_CH_ARME), (9, ma.J9_OUVRE_FICHE), (9, ma.J9_FERME_FICHE)]
+        noms = ["CH_CR_ARME", "CH_CR_J9_OUVRE", "CH_CR_J9_FERME"]
         les_arrets = ()
     else:
         mems = {1: open(os.path.join(mp.ETAT, ma.CREATURES_Z1_ETAT + ".bin"), "rb").read(),
@@ -817,16 +845,14 @@ def enb_bloc_chateau(imgs, cst):
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import make_assets as ma
     mems, zones = {}, []
-    for z, table, nb in ma.ENNEMIS_B_CH:
-        if z > 7:
-            continue
+    for z, table, nb in ma.ENNEMIS_B_CH:       # (zones 5-9 : le chateau et le jetpack)
         mems[z] = ma.chateau_mem(z)
         zones.append((z, ma.eb_groupes(mems[z], table, nb)))
-    scripts, images = ma.eb_scripts_images(zones, mems)
+    # scripts du boss poses par le jeu quand une partie est detruite ($32022, $3205e : CH_EB_BOSS_A, B)
+    fausses = [bytes(12) + struct.pack(">HL", 0, a_) + bytes(2) for a_ in ma.BOSS_SCRIPTS]
+    scripts, images = ma.eb_scripts_images(zones + [(9, [(0, 0, fausses)])], mems)
     groupes_a = []
     for z, table, nb in ma.ENNEMIS_A_CH:
-        if z > 7:
-            continue
         m, pos = mems[z], table
         for g in range(nb):
             base, rang, n = struct.unpack(">HHH", m[pos:pos + 6])
@@ -849,11 +875,11 @@ def enb_bloc_chateau(imgs, cst):
     d_grp, n = bytearray(), 0
     for z, groupes in zones:
         for base, rang, fiches in groupes:
-            d_grp += struct.pack(">HHHH", z, base, rang - ma.CH_R, len(fiches)) + ma.eb_objets(fiches, z, scr_rang)
+            d_grp += struct.pack(">HHHH", z, base, rang - ma.ch_r(z), len(fiches)) + ma.eb_objets(fiches, z, scr_rang)
             n += 1
     d_a, n_fiches, numeros = bytearray(), 0, {}
     for z, base, rang, fiches, adrs in groupes_a:
-        d_a += struct.pack(">HHHH", z, base, rang - ma.CH_R, len(fiches))
+        d_a += struct.pack(">HHHH", z, base, rang - ma.ch_r(z), len(fiches))
         for f, a_f in zip(fiches, adrs):
             jum = (z, a_f + struct.unpack(">h", f[0x1C:0x1E])[0])   # obstacle detruit : sa jumelle aussi ($2d1b2)
             if jum in numeros:
@@ -882,6 +908,7 @@ def enb_bloc_chateau(imgs, cst):
     o_scr = o_a + len(d_a)
     o_ent = o_scr + len(d_scr)
     cst["CH_EA_NB"], cst["CH_EA_FICHES"] = len(groupes_a), n_fiches
+    cst["CH_EB_BOSS_A"], cst["CH_EB_BOSS_B"] = scr_rang[(9, ma.BOSS_SCRIPTS[0])], scr_rang[(9, ma.BOSS_SCRIPTS[1])]
     e7 = open(os.path.join(mp.ETAT, "etat7.bin"), "rb").read()  # debris : dy par tick ($2bebc, chute8 de beast-falcon)
     cst["CH_CHUTE"] = "{ " + ", ".join(str(struct.unpack("b", e7[ma.CHUTE_TABLE + k:ma.CHUTE_TABLE + k + 1])[0])
                                      for k in range(ma.CHUTE_NB)) + " }"
@@ -1045,8 +1072,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--chateau":     # --chateau SORTIE : CHATEAU.BIN
         ecrire_chateau(sys.argv[2] if len(sys.argv) > 2 else "build/data")
         sys.exit(0)
-    if len(sys.argv) > 1 and sys.argv[1] == "--ref-chateau":  # --ref-chateau CAMERA Y0 png
-        reference_chateau(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4])
+    if len(sys.argv) > 1 and sys.argv[1] in ("--ref-chateau", "--ref-jet"):  # --ref-chateau / --ref-jet CAMERA Y0 png
+        reference_chateau(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], sys.argv[1] == "--ref-jet")
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "--ref":
         reference(int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4], int(sys.argv[5]) if len(sys.argv) > 5 else 0,

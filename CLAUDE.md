@@ -34,6 +34,22 @@ ce qui etait impossible avec le Videl du Falcon.
   Variantes : `SOUTERCH` (torche, joystick), `SOUTERCO` (sans, obscurite), `SOUTERCT` / `SOUTERCU` (traces des
   scripts 29 / 30), `SOUTERCR` / `SOUTERCY` (traces : obstacle de l'arme, hydre), `SOUTERCJ` / `SOUTERCZ` (memes
   departs au joystick), `SOUTERN1`-`N3` (decor fige contre la reference) ; `-DCH_ARME=1`, `-DCH_HYDRE=1`. Couleurs : `tools-py/apercu_chateau.py`.
+- **Jetpack** (zones 8-9, `docs/jetpack-finale-ste.md`, `src/jetpack.inl`, `JETPACK.BIN`) : moteur du chateau ;
+  `-DJET_DEPART` (commence en zone 8), `-DJET_BASE=n`, `-DJET_CLE=1`, `-DJET_Y=y` ; `-DJET_MODULE` (module du jeu
+  complet : le jetpack quelle que soit l'entree). Variantes : `SOUTERJA`-`JD` (joystick), `SOUTERJE` / `SOUTERJF`
+  (traces des scripts 35 / 36 : vol, boss de la zone 9), `BEASTJM` (chateau -> jetpack), `BEASTFM` (jusqu'a la zone 10).
+- **Zone 10, plaine finale, et fin du jeu** (`docs/jetpack-finale-ste.md`, `src/finale.inl`, `OBJFIN.BIN` :
+  `make_objets.py --finale`, palette `PALPF` de `make_plaine.py`, `FELIC.BIN` : `make_ecrans.py`) : moteur de la plaine,
+  carte decalee (`PF_CARTE_DEC`) ; squelettes = guerriers de l'arbre (`src/guerriers.inl`, commun aux deux moteurs) ;
+  boss, ecran "Congratulations" (`ecran_felicitations`), puis la plaine de la zone 0 relue (`finale_quitter`).
+  `-DDEPART_FINALE` (commence en zone 10), `-DPF_BASE=n`, `-DPF_COUPS=n`, `-DFIN_AUTO=n`. Variantes : `BEASTPF`
+  (joystick), `BEASTPB` (devant le boss), `BEASTPT` (toute la zone en combat, fin, titre), `BEASTPS` (musique 4),
+  `BEASTPX` (mesure). Apercu des couleurs : `tools-py/apercu_finale.py BASE sortie.png [etat]`.
+- **Mesure de tous les niveaux** (2026-10-15, `docs/mesures-niveaux.md`) : histogramme de la duree d'affichage des
+  images (son, ennemis, logique compris) : `PLAINEMS` / `PLAINEMP` (plaine en combat, profil), `BEASTPX` (zone 10),
+  souterrains `SOUTERL1`, `G1`, `D1`, `E1`, `J1`, `Z5`, `M1`, `X1`, `R1`, `U1`, `SOUTERMP` (puits : `-DPUITS_DEPART` ; au joystick : `SOUTERPB`,
+  script 38), `SOUTERMC` (chateau zone 5), `CU`, `CY`, `JE`, `JF` ; profils `SOUTERP1`/`P3`/`P5`/`P7`, `SOUTERQC`,
+  `QY`, `QJ`, `QF`, `QP` (`-DPROFIL`).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.
