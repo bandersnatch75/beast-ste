@@ -49,6 +49,12 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
   sur bien des televiseurs : images coupees en haut, signale par le proprietaire) ; Timer A (120) avant la
   ligne 63, la synchronisation attend le debut de l'affichage ; par ligne, 3 palettes de 14 couleurs (0-13)
   copiees par le Blitter (HOG) et 10 couleurs (6-15) par le 68000 : ~52 couleurs par ligne.
+- **Mega STE** (2026-10-16) : un nop de moins entre la longueur et le depart du Blitter a chaque ligne
+  (`configure_mste` de `b416c52.s` : dml a prepare cette variante, `pcsv6_timera_mste`, mais AGT installe toujours
+  celle du STE) ; sans elle, intro brouillee sous Hatari (Mega STE a 8 et 16 MHz, TOS 2.06 et EmuTOS). `src/pcs.s` :
+  la routine est une macro (`pc6_affichage mste`) assemblee deux fois, `pcs_ouvrir` installe `pc6_timera_mste` si
+  `bMegaSTE` (AGT : cookie `_MCH` = `$00010010`). Images du Mega STE identiques au pixel pres a celles du STE ; STE
+  inchange. (AGT remet le Mega STE a 8 MHz, cache coupe, au lancement : le jeu y tourne comme sur un STE.)
 - **Pas de table de conversion pour 416 px dans l'outil `pcs` d'AGT** (il ne connait que 320 x 200 ; son
   format de profil CSV n'est pas documente). D'ou notre convertisseur `tools-py/make_pcs.py`, sur une table
   **mesuree sous Hatari** (`PCSCAL.PRG` : chaque ligne d'une seule couleur, une teinte par palette ;

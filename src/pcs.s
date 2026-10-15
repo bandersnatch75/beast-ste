@@ -25,6 +25,7 @@
 	.globl	_pcs_vbls
 	.globl	_pcs_suite
 	.globl	_pcs_sauts
+	.globl	_bMegaSTE			; (AGT, sys.s : cookie _MCH = $00010010, lu par SYS_Configure)
 
 	include	"tburn.s"			; (AGT : macros d'attente au cycle pres)
 
@@ -115,7 +116,11 @@ _pcs_ouvrir:
 	clr.b	$fffffa09.w
 	move.l	#pc6_hbl,$68.w
 	move.l	#pc6_vbl,$70.w
-	move.l	#pc6_timera,$134.w
+	move.l	#pc6_timera,$134.w		; Timer A : la routine du STE, ou celle du Mega STE
+	tst.b	_bMegaSTE
+	beq.s	.ste
+	move.l	#pc6_timera_mste,$134.w
+.ste:
 	bset	#5,$fffffa07.w
 	bset	#5,$fffffa13.w
 	clr.w	pc6_cle_prec
@@ -324,9 +329,11 @@ pc6_hbl:
 	rte
 
 ; --------------------------------------------------------------
-; Timer A : l'affichage (dispv6.s : pcsv6_timera_ste et b416c52.s, sans la bordure basse)
+; Timer A : l'affichage (dispv6.s : pcsv6_timera_ste / pcsv6_timera_mste et b416c52.s, sans la bordure basse).
+;   Mega STE (mste = 1) : un nop de moins entre la longueur et le depart du Blitter (configure_mste de b416c52.s ;
+;   AGT prepare cette variante mais installe toujours celle du STE) ; sinon l'image est brouillee.
 ; --------------------------------------------------------------
-pc6_timera:
+	.macro	pc6_affichage	mste
 	movem.l	d0-a6,-(sp)
 	bclr.b	#5,$fffffa0f.w
 	lea	$ffff8240.w,a6			; premiere ligne invisible
@@ -364,8 +371,8 @@ pc6_timera:
 	.endif
 	lea	$ffff8209.w,a1			; synchronisation sur le compteur video
 	move.b	(a1),d2
-.hsync:	cmp.b	(a1),d2
-	beq.s	.hsync
+.hsync\~:	cmp.b	(a1),d2
+	beq.s	.hsync\~
 	sub.b	(a1),d2
 	lsr.l	d2,d2
 	move.l	a6,a1				; (b416c52.s)
@@ -379,12 +386,14 @@ pc6_timera:
 	move.l	(a0)+,(a7)+
 	move.l	(a0)+,(a7)+
 	move.l	(a0)+,(a7)
-.lignes:
+.lignes\~:
 	move.l	a6,a7
 	move.b	d1,(a3)				; + bordure gauche
 	move.b	d0,(a3)				; - bordure gauche
 	move.w	d6,(a4)				; Blitter : 3 palettes
-	nop
+	.if	\mste=0
+	nop					; (Mega STE : sans ce nop)
+	.endif
 	move.b	d7,(a5)				; Blitter : depart (HOG)
 	move.b	d0,(a2)				; + bordure droite
 	move.l	(a0)+,(a7)+			; 68000 : couleurs 6-15 de la ligne suivante
@@ -393,11 +402,13 @@ pc6_timera:
 	move.l	(a0)+,(a7)+
 	move.l	(a0)+,(a7)+
 	move.l	(a0)+,(a7)+
-	dbra	d5,.lignes
+	dbra	d5,.lignes\~
 	move.b	d1,(a3)				; derniere ligne (-1 nop : sortie du dbra)
 	move.b	d0,(a3)
 	move.w	d6,(a4)
+	.if	\mste=0
 	nop
+	.endif
 	move.b	d7,(a5)
 	move.b	d0,(a2)
 	move.l	(a0)+,(a1)+
@@ -420,6 +431,12 @@ pc6_timera:
 	bsr	pc6_son				; le son, dans le temps libre du bas de l'ecran
 	movem.l	(sp)+,d0-a6
 	rte
+	.endm
+
+pc6_timera:
+	pc6_affichage	0
+pc6_timera_mste:
+	pc6_affichage	1
 
 pc6_palette:	dc.l	0
 pc6_boucle:	dc.w	0

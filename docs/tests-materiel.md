@@ -2,8 +2,9 @@
 
 ## Ecrans du jeu complet (BEAST.PRG, docs/ecrans-ste.md)
 - **PhotoChrome (intro)** : bordures haute, gauche et droite ouvertes (module de dml, code au cycle pres),
-  sur STE et Mega STE (8 MHz ; cache coupe ?). Image stable, pas de lignes decalees, y compris pendant les
-  fondus et avec la musique.
+  sur STE et Mega STE (routine a part pour le Mega STE : un nop de moins avant le depart du Blitter, `pc6_timera_mste` ;
+  sous Hatari, sans elle, l'intro du Mega STE etait brouillee). Image stable, pas de lignes decalees, y compris pendant
+  les fondus et avec la musique.
 - **Positions des changements de couleur** : table mesuree sous Hatari (x = 5 + 8c...). Sur vraie machine,
   une difference d'un cycle se verrait en fines colonnes de mauvaise couleur au bord des segments :
   photographier l'ecran ; sinon refaire la table avec PCSCAL.PRG (capture ou photo).
