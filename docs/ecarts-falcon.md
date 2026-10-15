@@ -32,3 +32,9 @@ musique ; difficulte Normal / Easy / Story (+0 / +10 / +30 d'energie) ; D = coup
   derriere le premier plan (`$37b46` = `$23`), et joue le bruitage `$310`. A analyser (quel objet ?) et a porter.
 - **Bombe du dragon (zone 4 de la plaine)** : le proprietaire a remarque l'absence de son a l'explosion. Aucun
   bruitage dans le systeme B de l'original (`sub_29544`, ni dans les VBL) : a verifier dans l'original (FS-UAE).
+
+## Chateau (2026-10-15)
+- Points de couleurs deplaces de 32 px (13 sur 19) a cause de la largeur de l'ecran STE (`docs/chateau-ste.md`) : propre
+  au STE. Les six points avances de l'arbre ont le meme defaut dans l'autre sens (`tools-py/marges_arbre.py`).
+- Test de beast-falcon `-DARBRE_SCRIPT=20` (hydre) : partir avant la base `$217f` (rangee `$3e`, `-DCHATEAU_X=1888`),
+  sinon le groupe des tetes de l'hydre (systeme B de la zone 7) ne se declenche pas.

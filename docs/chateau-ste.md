@@ -18,7 +18,18 @@ la plaine finale (zone 10, `finale.i`).
    (`SOUTERCU` = script 30 : a gauche avec la torche, zone 6, points de couleurs), sauf l'energie (ennemis : etape 3)
    et la creature de l'arrivee (panneau "OUT"). Pas encore : colonne -1 de chaque zone au bord gauche (l'original y
    lit la fin du fichier d'ennemis de la zone).
-3. Ennemis : creatures, systemes A (obstacles) et B, arme (tirs), objet de la zone 6, hydre.
+3. Ennemis (fait, 2026-10-15) : CHATEAU.BIN a ses propres blocs CREA et ENB (`make_souter.py` : `creatures_bloc(...,
+   chateau=True)`, `enb_bloc_chateau` ; constantes `build/data/chateau.h`) : creatures des zones 5-7 (63 fiches, sans
+   bases d'arret ; l'arme), dont le panneau "OUT" lance a l'arrivee ; sans la torche, creatures noires (pas dessinees)
+   sauf le panneau ; systeme B des zones 5-7 (le meme moteur que l'arbre) ; systeme A (`chateau.inl` : jarres, bonus,
+   l'obstacle de la zone 6 qui libere l'arme ; remis a zero a chaque changement de zone, comme beast-falcon) ; arme
+   (heros arme `CH_HEROS_A`, fichier $386d0 ; tirs `CH_TIR` : touchent creature, systeme B sauf en zone 7, systeme A,
+   hydre) ; objet de la zone 6 (pris, puis utilise accroupi a droite aux bases $20dc-$20e8 : ouvre le passage $20f4) ;
+   hydre (16 tirs : tuiles effacees de la carte, rubans recomposes : `zone_tuiles`, explosion comme le gardien,
+   passage $226e ouvert) ; icones du bandeau : torche, ou l'objet de la zone 6 (a la place de la 2e cle). Traces
+   identiques a beast-falcon : `SOUTERCT` (18), `SOUTERCU` (40 de la copie), `SOUTERCR` (19 : obstacle de l'arme),
+   `SOUTERCY` (20 : hydre, jusqu'au jetpack : zone 8 pas encore). Index des creatures et du systeme B : zones 1-7,
+   reconstruits a chaque entree (les donnees changent dans le jeu complet).
 4. Musique du chateau.
 
 ## Donnees
@@ -39,3 +50,16 @@ L'original assombrit le fond en 5 paliers autour de la porte (zone 5, rangee $30
 reste noir sauf le heros. Ici le fond partage ses places avec le heros : paliers 1-2 : premier plan et couleurs
 propres au fond assombris comme l'original, places partagees inchangees ; a partir du palier 3 : fond dessine en noir
 (une version noire, ~60 Ko), le heros garde ses couleurs.
+
+## Ecarts et limites
+- **Points de couleurs deplaces de 32 px** (13 points sur 19, du cote de la tuile en cause, dans les deux sens de
+  marche ; signale par le proprietaire : echelle rouge au bord gauche en zone 7) : le STE montre 16 px de plus de
+  chaque cote que l'original ; une tuile pres du point entrait dans la marge d'arrivee dans les couleurs d'avant, ou
+  restait dans la marge de depart dans celles d'apres. Premier essai (avancer le changement dans le seul sens de la
+  marche, comme les six points de l'arbre) : le defaut restait dans l'autre sens. `tools-py/marges_chateau.py` :
+  pour chaque point et chaque sens, pixels de tuiles de la marge de la mauvaise couleur, devant (8 pas avant) et
+  derriere (8 pas apres), deplacement conseille, et ce qui reste avec le deplacement de `ch_point_t.dec` (rien).
+- Sans la torche, une creature "attachee" (16 couleurs, en partie celles du heros) n'est pas dessinee du tout ;
+  l'original ne noircit que ses couleurs 29-31 ($2a04c).
+- Colonne -1 de chaque zone au bord gauche : pas encore (l'original y lit la fin du fichier d'ennemis de la zone).
+- Le jetpack (zone 8, base $22d9 de la zone 7, rangee $3e) : pas encore.

@@ -32,7 +32,8 @@ ce qui etait impossible avec le Videl du Falcon.
   reference `--ref-chateau CAMERA Y0 png`) : moteur des souterrains, `-DCHATEAU_DEPART` (commence au chateau ;
   `-DCH_LUMIERE=1` : torche prise), `CHATEAU_X`, `CHATEAU_RANG`, `CHATEAU_ZONE`, `CHATEAU_DIR` comme beast-falcon.
   Variantes : `SOUTERCH` (torche, joystick), `SOUTERCO` (sans, obscurite), `SOUTERCT` / `SOUTERCU` (traces des
-  scripts 29 / 30), `SOUTERN1`-`N3` (decor fige contre la reference). Couleurs : `tools-py/apercu_chateau.py`.
+  scripts 29 / 30), `SOUTERCR` / `SOUTERCY` (traces : obstacle de l'arme, hydre), `SOUTERCJ` / `SOUTERCZ` (memes
+  departs au joystick), `SOUTERN1`-`N3` (decor fige contre la reference) ; `-DCH_ARME=1`, `-DCH_HYDRE=1`. Couleurs : `tools-py/apercu_chateau.py`.
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.

@@ -53,6 +53,7 @@ static s16 a_chateau;							// au chateau (zones 5-7, CHATEAU.BIN : src/chateau.
 static s16 lumiere;								// torche prise dans la plaine ($382db) : sans, l'obscurite au chateau
 static s16 a_porte;								// porte du chateau prise : ticks restants ($37c80)
 static s16 hydre_morte, ch_objet_servi;			// (chateau : hydre tuee, $382f6 ; objet de la zone 6 utilise, $382f3)
+static s16 ch_obj6, hydre_coups;				// (chateau : objet de la zone 6 pris, $382f2 ; coups sur l'hydre, $382f7)
 static bool ch_noir;							// chateau sans la torche : fond dessine en noir (souter.cpp)
 static s16 a_blanc;								// jeu de couleurs blanc de l'eclair (APAL : A_BLANC, au chateau CH_BLANC)
 static s16 a_musique = 1;						// morceau en cours ($382ae) : 1 l'arbre, 2, 3, 4 le puits
@@ -65,7 +66,11 @@ static void musique(s16 n)
 }
 static s16 eb0_etape;							// (systeme B : pas encore ; evt_63a)
 static s16 coup_k, coup_zone;
-static s16 m_rang;								// rang de la fiche de la creature active (ses couleurs : places 8 et 14)
+static s16 m_rang;
+static bool m_noir;								// (chateau sans la torche : creature noire, pas dessinee)
+static void chateau_arme_prise();
+static void chateau_obj6_prise();
+								// rang de la fiche de la creature active (ses couleurs : places 8 et 14)
 static s16 a_ycam;								// ligne du haut de la fenetre au tick precedent (les creatures suivent)
 						// (SOUTER.BIN, MORT : image, premiere ligne, hauteur, dy)
 static s16 a_echelle, a_approche, a_pas, a_monte, a_descend, a_quitte, p_cpt, p_img, p_sens;
@@ -237,7 +242,18 @@ static void puits_mode();
 static void musique(s16 n);
 static void arbre_fin();						// (sortie, fin de partie : plus loin)
 static void chateau_entree();					// (src/chateau.inl)
+static void chateau_out();
 static bool chateau_mur();
+static bool obstacle_bloque(s16 d);
+static bool obstacle_poing(s16 camera, s16 d3, s16 d4, s16 d5);
+static void ea_vider();
+static bool chateau_feu(u8 j);
+static void chateau_usage();
+static void chateau_tirs();
+static void tirs_vider();
+static void hydre_logique();
+static void chateau_eclair();
+static void obstacles_logique();
 
 // nouvelle partie : l'etat des souterrains qui survit aux allers et retours (beast-falcon : remis a une nouvelle partie,
 // beast.s) : objets pris, levier, boule brisee, objet en main, gardien, barriere ; energie au maximum
@@ -252,6 +268,7 @@ static void arbre_partie()
 	levier = 0;
 #endif
 	gardien_coups = barriere_ouverte = 0;
+	hydre_morte = ch_objet_servi = ch_obj6 = hydre_coups = 0;	// (chateau)
 #ifdef ARBRE_ARME1								// (test : objet 1 en main, celui de la boule du griffon)
 	arme = boule_brisee = 1;
 #else
@@ -271,7 +288,10 @@ static void arbre_partie()
 enum { ENTREE_ARBRE, ENTREE_PUITS, ENTREE_CHATEAU };
 static void arbre_depart(s16 entree = ENTREE_ARBRE)
 {
+	a_chateau = entree == ENTREE_CHATEAU;
 	index_construire();
+	ea_vider();
+	tirs_vider();
 #ifdef ARBRE_X										// (test : -DARBRE_X=n -DARBRE_RANG=r : depart ailleurs, comme beast-falcon)
 	a_x = ARBRE_X;
 #else
@@ -341,14 +361,14 @@ static void arbre_depart(s16 entree = ENTREE_ARBRE)
 		puits_mode();
 		musique(4);
 	}
-	a_chateau = entree == ENTREE_CHATEAU;
 	a_porte = 0;
 	ch_noir = false;
 	a_blanc = A_BLANC;
-	if (a_chateau)								// chateau (CHATEAU.BIN) : son arrivee (src/chateau.inl)
-	{
+	if (a_chateau)								// chateau (CHATEAU.BIN) : son arrivee (src/chateau.inl), panneau "OUT"
+	{											//  ($40224, sub_29e22)
 		a_blanc = 16;							// (CH_BLANC)
 		chateau_entree();
+		chateau_out();
 	}
 	if (!a_chateau && barriere_ouverte && a_zone >= 2)	// gardien deja tue : barriere effacee (carte relue)
 		barriere_carte();
@@ -390,7 +410,7 @@ static inline u32 al(const u8 *p) { return *(const u32 *)p; }
 static inline const u8 *cr_fiches() { return ob_crea + SO_CR_ENTETE; }
 static inline const u8 *cr_tables() { return ob_crea + al(ob_crea); }
 static inline s16 cr_image(s16 i) { return (s16)al(ob_crea + al(ob_crea + 4) + 4 * i); }	// rang dans IMG
-static inline const u16 *cr_coul(s16 f) { return (const u16 *)(ob_crea + SO_CR_COUL) + 2 * f; }	// places 8 et 14
+static inline const u16 *cr_coul(s16 f) { return (const u16 *)(ob_crea + al(ob_crea + 8)) + 2 * f; }	// places 8 et 14
 
 static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore visible n'est pas remplacee ($29efa)
 {
@@ -417,7 +437,8 @@ static void monstre_apparait(const u8 *f)		// sub_29e22 ; une creature encore vi
 	m_img = aw(m_table);
 	m_h = aw(m_table + 8);
 	m_cpt = aw(m_table + 10);
-}
+	m_noir = a_chateau && a_zone < 8 && !lumiere && aw(f + 6) != CH_CR_OUT_TAB;	// (chateau sans la torche : noire,
+}																			//  sauf le panneau "OUT" : $2a04c)
 
 // objet pris (attache 1 : $35714, puis loc_3165e selon le x de depart de la fiche) : cle, potions
 static void monstre_pris()
@@ -456,6 +477,10 @@ static void monstre_pris()
 		bruit(0x30e);
 		monstre_apparait(cr_fiches() + CF_TAILLE * (m_y == 0xa0 ? SO_CR_OBJ3_MSG2 : SO_CR_OBJ3_MSG));
 	}
+	else if (x == 0x1e78)						// l'arme du chateau (loc_317a8)
+		chateau_arme_prise();
+	else if (x == 0x22dd)						// objet de la zone 6 du chateau (loc_31874)
+		chateau_obj6_prise();
 }
 
 static s16 gouttes;								// gouttes en cours ($37c08) : la creature n'avance ni ne s'affiche
@@ -552,14 +577,14 @@ static void monstre_logique()					// loc_35412
 
 // index des tables par zone (1-3) et rangee, dans l'ordre des tables (le premier qui correspond reste le meme) : fiches
 // des creatures, bases d'arret, groupes du systeme B ; fait une fois (index_construire, au depart)
-struct index_t { u8 deb[4][SO_RANGEES], n[4][SO_RANGEES]; u8 liste[64]; };
+struct index_t { u8 deb[8][SO_RANGEES], n[8][SO_RANGEES]; u8 liste[64]; };	// (zones 1-3 ; chateau : 5-7)
 static index_t ix_cr, ix_ar, ix_eb;
 static const u8 *eb_groupes[32];				// (adresse de chaque groupe du systeme B)
 
 static void index_ajouter(index_t &ix, s16 nb, s16 (*zone)(s16), s16 (*rang)(s16))
 {
 	s16 k = 0;
-	for (s16 z = 1; z < 4; z++)
+	for (s16 z = 1; z < 8; z++)
 		for (s16 r = 0; r < SO_RANGEES; r++)
 		{
 			ix.deb[z][r] = (u8)k;
@@ -584,7 +609,7 @@ static void creatures_logique()					// sub_29c68 ; sous-zone = rangee $382e2
 		{
 			bool pris = false;
 			for (const auto &o : objets_pris)
-				if (o.base == base && o.sz == s_rang)
+				if (o.base == base && o.sz == s_rang + (a_chateau ? CH_R : 0))	// (comme beast-falcon : la sous-zone)
 				{
 					pris = *o.pris != 0;
 					break;
@@ -690,14 +715,11 @@ static void eb_visible(eb_t &e)
 	e.vt = (s16)a_ticks;
 }
 
-static void index_construire()
+static void index_construire()					// (a chaque entree : jeu complet, les donnees changent)
 {
-	static bool fait = false;
-	if (fait)
-		return;
-	fait = true;
 	index_ajouter(ix_cr, aw(ob_crea + 16), [](s16 i) { return aw(cr_fiches() + CF_TAILLE * i + 16); },
-		[](s16 i) { return aw(cr_fiches() + CF_TAILLE * i + 8); });
+		[](s16 i) { return (s16)(aw(cr_fiches() + CF_TAILLE * i + 8) - (a_chateau ? CH_R : 0)); });	// (chateau :
+																									//  sous-zone $382e2)
 	index_ajouter(ix_ar, aw(ob_crea + 18), [](s16 i) { return aw(ob_crea + al(ob_crea + 12) + 6 * i + 4); },
 		[](s16 i) { return aw(ob_crea + al(ob_crea + 12) + 6 * i + 2); });
 	const u8 *g = ob_enb + 20;
@@ -1640,6 +1662,8 @@ static void poing_touche(s16 d4, s16 d5)
 		e.mort = !e.proj ? 1 : direction > 0 ? 2 : 3;
 		break;
 	}
+	if (a_chateau)								// systeme A du chateau (apres le B, comme beast-falcon)
+		obstacle_poing(camera, d3, d4, d5);
 }
 
 static void poing_test_touche()
@@ -1687,6 +1711,8 @@ static void poing_test_touche()
 // coup de poing (sub_2cb52...) : vrai si un coup est en cours (ni saut ni marche ce tick)
 static bool poing_logique(u8 j)
 {
+	if (arme == 3)								// arme du chateau : le feu tire ($2cd64 -> loc_2cbcc)
+		return chateau_feu(j);
 	s16 d1 = poing;
 	if (!d1)
 	{
@@ -1872,7 +1898,7 @@ static void arbre_marche(s16 d)
 		u8 t = arbre_tuile(T_DROITE);
 		if (t == 0xb0 || t == 0xb1)
 			return;
-		if (a_chateau && chateau_mur())			// murs du chateau ($2f67e)
+		if (a_chateau && (chateau_mur() || obstacle_bloque(1)))	// murs du chateau ($2f67e), obstacles ($2f7ae)
 			return;
 		if (!a_chateau && s_rang == 0x33)		// rangee $33 : porte du bas ($2107, $2f732) et barriere ($2069 tant que le
 		{										//  gardien vit, $2f746) ; l'original teste la base avant le pas
@@ -1897,6 +1923,8 @@ static void arbre_marche(s16 d)
 	if (t == 0xb2 || t == 0xb3)
 		return;
 	if (a_zone == 2 && t == 0x89)				// zone 2 : la statue arrete aussi ($2eeba)
+		return;
+	if (a_chateau && obstacle_bloque(-1))		// obstacle du chateau ($2ef4c)
 		return;
 	if (!a_chateau && !s_rang && a_x < 17)
 	{
@@ -2680,6 +2708,25 @@ static const u16 arbre_script[] = { 30, 0, 3000, J_HAUT, 0 };
 // jeu complet (module de BEASTAM, entree par la porte de l'arbre) : a gauche, jusqu'a la sortie de l'arbre
 static const u16 arbre_script[] = { 30, 0, 3000, J_GAUCHE, 0 };
 #endif
+#if ARBRE_SCRIPT == 32
+// chateau, hydre (script 20 de beast-falcon ; depart -DCHATEAU_ZONE=7 -DCHATEAU_RANG=0x3e -DCHATEAU_X=1888 -DCH_ARME=1) : a droite jusqu'a
+// elle, puis tirs (feu 6 ticks sur 12)
+static const u16 arbre_script[] = { 30, 0, 420, J_DROITE, 426, J_FEU, 432, 0, 438, J_FEU, 444, 0, 450, J_FEU, 456, 0, 462, J_FEU, 468, 0, 474,
+	J_FEU, 480, 0, 486, J_FEU, 492, 0, 498, J_FEU, 504, 0, 510, J_FEU, 516, 0, 522, J_FEU, 528, 0, 534, J_FEU, 540,
+	0, 546, J_FEU, 552, 0, 558, J_FEU, 564, 0, 570, J_FEU, 576, 0, 582, J_FEU, 588, 0, 594, J_FEU, 600, 0, 606,
+	J_FEU, 612, 0, 618, J_FEU, 624, 0, 630, J_FEU, 636, 0, 642, J_FEU, 648, 0, 654, J_FEU, 660, 0, 666, J_FEU, 672,
+	0, 678, J_FEU, 684, 0, 690, J_FEU, 696, 0, 702, J_FEU, 708, 0, 714, J_FEU, 720, 0, 726, J_FEU, 732, 0, 738,
+	J_FEU, 744, 0, 750, J_FEU, 756, 0, 762, J_FEU, 768, 0, 774, J_FEU, 780, 0, 786, J_FEU, 792, 0, 798, J_FEU, 804,
+	0, 810, J_FEU, 816, 0, 822, J_FEU, 828, 0, 834, J_FEU, 840, 0, 846, J_FEU, 852, 0, 858, J_FEU, 864, 0, 870,
+	J_FEU, 876, 0, 882, J_FEU, 888, 0, 894, J_FEU, 900, 0, 1100, J_DROITE, 0 };
+#endif
+#if ARBRE_SCRIPT == 31
+// chateau, obstacle de l'arme (script 19 de beast-falcon ; depart -DCHATEAU_ZONE=6 -DCHATEAU_RANG=0x3e -DCHATEAU_X=640,
+// a droite) : a gauche jusqu'a lui, coups de poing accroupi (le coffre est bas), puis a gauche (l'arme), a droite
+static const u16 arbre_script[] = { 30, 0, 220, J_GAUCHE, 228, J_BAS, 236, J_BAS | J_FEU, 252, 0, 260, J_BAS,
+	268, J_BAS | J_FEU, 284, 0, 292, J_BAS, 300, J_BAS | J_FEU, 316, 0, 324, J_BAS, 332, J_BAS | J_FEU, 348, 0,
+	648, J_GAUCHE, 668, 0, 728, J_DROITE, 0 };
+#endif
 #if ARBRE_SCRIPT == 30
 // chateau : a gauche en permanence depuis la porte (passage en zone 6 a la base $1f64, points de couleurs)
 static const u16 arbre_script[] = { 30, 0, 3000, J_GAUCHE, 0 };
@@ -2736,6 +2783,8 @@ static void arbre_fin()
 {
 #ifdef SOUTER_MODULE
 	souter_sortie = fin_partie ? SORTIE_MORT : a_chateau ? SORTIE_CHATEAU : a_puits ? SORTIE_PUITS : SORTIE_ARBRE;
+	if (a_chateau && arme == 3)					// l'arme reste au chateau (sub_2a944, $28eb0)
+		arme = 0;
 #else
 	arbre_partie();
 	arbre_depart(a_chateau ? ENTREE_CHATEAU : ENTREE_ARBRE);
@@ -2840,6 +2889,11 @@ static void arbre_tick(u8 j)
 	if (a_porte)								// porte du chateau prise ($37c80) : plus de commandes
 	{
 		chateau_porte();
+		goto fin;
+	}
+	if (ch_usage)								// objet de la zone 6 utilise ($382f4, sub_32792)
+	{
+		chateau_usage();
 		goto fin;
 	}
 	if (a_echelle)
@@ -2987,9 +3041,15 @@ fin:
 	u32 t_fin = prof_temps();
 	prof_l[6] += t_fin - t_debut;				// (du debut du tick a fin : le heros)
 #endif
-	if (a_chateau)								// chateau : couleurs (src/chateau.inl) ; creatures, systemes A et B : pas encore
+	if (a_chateau)								// chateau : couleurs (src/chateau.inl), creatures, systeme B ; A : pas encore
 	{
 		chateau_points();
+		PROF_L(5, creatures_logique());
+		PROF_L(4, ennemis_logique());			// systeme B (sub_29544)
+		obstacles_logique();					// systeme A (sub_2bee6)
+		chateau_tirs();							// projectiles de l'arme (VBL $34c3e)
+		hydre_logique();
+		chateau_eclair();						// (sub_3617e)
 		goto fin_ennemis;
 	}
 	PROF_L(1, arbre_points());

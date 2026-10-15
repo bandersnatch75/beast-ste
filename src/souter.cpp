@@ -32,6 +32,7 @@
 #include "agtsys/entity.h"
 
 #include "souter.h"
+#include "chateau.h"						// (constantes du chateau : make_souter.py --chateau)
 #if TOUR || TOUR_SAUTS
 #include "souter_tour.h"
 #endif
@@ -718,10 +719,24 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 			if (hh > 0)
 				dessiner_image(b, cam, y0, (s16)al(en + 8), e.x - arbre_camera() - 239, e.vy, 0, hh);
 		}
+		if (a_chateau)								// systeme A du chateau (obstacles, debris, bonus) : dans le premier plan
+			for (s16 i = 0; i < EA_NB; i++)			//  de l'original, comme le systeme B
+			{
+				const ea_t &o = ena[i];
+				if (!o.etat)
+					continue;
+				const u8 *en = enb_entete(o.img);
+				s16 hh = aw(en + 2);
+				if (o.y + hh > EB_SOL)
+					hh = EB_SOL - o.y;
+				if (hh > 0)
+					dessiner_image(b, cam, y0, (s16)al(en + 8), o.x - arbre_camera() - 239, o.y, 0, hh);
+			}
 		if (mon_vis)								// monstre de la zone 2 (colle en bloc dans le premier plan de l'original,
 			dessiner_image(b, cam, y0, SO_MONSTRE, MON2_X + mon_d, 0);	//  zeros compris ; ici masque), lignes 0-149
 	}
-	if (m_actif && !gouttes && !m_retard && m_y >= 0x3c)	// creature (comme dessiner_monstre de beast-falcon)
+	if (m_actif && !gouttes && !m_retard && m_y >= 0x3c && !m_noir)	// creature (comme dessiner_monstre de beast-falcon ;
+																	//  chateau sans la torche : noire, pas dessinee)
 	{
 		s16 d = m_x - arbre_base();
 		if (d >= -0x4e && d < 0x52)
@@ -748,6 +763,11 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 			if (g.y >= M_VSTART)
 				image_derriere(b, cam, y0, SO_GOUTTE, 2 * g.x - 128, g.y - M_VSTART, heros_derriere, false);
 		}
+	if (a_chateau)								// projectiles de l'arme du chateau (sprites devant tout, avant le heros) :
+		for (s16 k = 0; k < TIR_NB; k++)		//  x = celui du heros + 2 x (HSTART / 2 - celui du heros), y = VSTART
+			if (tirs[k].actif)
+				dessiner_image(b, cam, y0, CH_TIR + (k >= 2), SO_HEROS_X + 2 * (tirs[k].hs - TIR_HS_HEROS),
+					tirs[k].vs - M_VSTART);
 	if (a_puits)								// le puits : marges de 16 px en noir (la fenetre de 288 px de l'original ;
 	{											//  sinon la colonne 80 de la carte se voit a gauche)
 		dessiner_image(b, cam, y0, SO_MARGE, 0, 0, 0, -1, 0);
@@ -757,8 +777,8 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 		return;									//  l'invulnerabilite, apres le flash
 	bool g = direction < 0;
 	s16 c = flash && !mort ? FLASH_COUL : -1;
-	image_derriere(b, cam, y0, heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0), SO_HEROS_X, heros_y,
-		heros_derriere, false, heros_ligne0, heros_haut, c);	// (derriere le premier plan : lignes 0-149, heros_derriere)
+	image_derriere(b, cam, y0, (arme == 3 ? CH_HEROS_A : 0) + heros_img + (g && heros_img < H_ECHELLE ? SO_HEROS_RET : 0),
+		SO_HEROS_X, heros_y, heros_derriere, false, heros_ligne0, heros_haut, c);	// (arme du chateau : $386d0)	// (derriere le premier plan : lignes 0-149, heros_derriere)
 	s16 ext = heros_img == H_POING ? 0 : heros_img == H_PBAS ? 1 : heros_img == H_PIED ? 2 : -1;
 	if (ext >= 0 && ext < 2 && arme == 1)		// objet en main, bras tendu : poing anime (objet 1 : 4 images, 2 : 5)
 		ext = SO_ARME1 + 4 * ext + arme_img + (g ? 8 : 0);
@@ -818,7 +838,9 @@ static void bandeau_dessiner(s16 b)
 	s16 dz = e / 10, u = e % 10;
 	bool c2 = cle2 && !porte_basse;				// (2e cle : effacee a l'ouverture de la porte du bas, $31d7e)
 	s16 ci = COMPTEUR_ANIME ? coeur_img : COMPTEUR_IMAGE;
-	s16 g = (s16)((c2 << 13) | (cle << 12) | (ci << 8) | (dz << 4) | u);
+	bool o6 = ch_obj6 && !ch_objet_servi, tor = !o6 && lumiere;	// (objet de la zone 6 du chateau, efface quand il
+																	//  a servi ; sinon la torche : a la place de la 2e cle)
+	s16 g = (s16)((tor << 15) | (o6 << 14) | (c2 << 13) | (cle << 12) | (ci << 8) | (dz << 4) | u);
 	if (sig[b] == g)
 		return;
 	sig[b] = g;
@@ -834,6 +856,10 @@ static void bandeau_dessiner(s16 b)
 		image_fixe(t, SO_ICONE_CLE2, SO_HUD_CLE2_X, 1);
 	if (cle)
 		image_fixe(t, SO_ICONE_CLE, SO_HUD_CLE_X, 1);
+	if (o6)
+		image_fixe(t, SO_ICONE_OB6, SO_HUD_CLE2_X, 1);
+	else if (tor)
+		image_fixe(t, SO_ICONE_TORCHE, SO_HUD_CLE2_X, 1);
 #else
 	(void)b;
 #endif
@@ -1194,8 +1220,11 @@ static void composer(s16 b, s16 cam, s16 y0, s16 fcol)
 	if (c)
 	{
 		pal_bandeau[b][8] = c[0];
-		pal_bandeau[b][14] = c[1];
+		if (!a_chateau)							// (chateau : place 14 fixe, la couleur claire de l'arme)
+			pal_bandeau[b][14] = c[1];
 	}
+	if (a_chateau)
+		pal_bandeau[b][14] = pal[14];
 	if (flash && !mort)							// heros touche : silhouette blanche (place 14, comme le pagne de la
 		pal_bandeau[b][FLASH_COUL] = 0xfff;		//  plaine) ; la 2e couleur de la creature l'est aussi, 5 ticks
 #endif
