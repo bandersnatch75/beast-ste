@@ -53,6 +53,8 @@ ce qui etait impossible avec le Videl du Falcon.
   `-DSANS_SAUT` pour tout recomposer (verification au pixel : images figees `-DFIGE=n`, avec et sans).
 - Tonneau de la zone 2 (systeme A des souterrains, `SO_EA_NB`, fiches apres celles du chateau) : `SOUTERTO` (script 39),
   `SOUTERTA` (`-DTRACE_EA`), `SOUTERTJ` (joystick) ; voir `docs/ecarts-falcon.md`.
+- Version : `V0.3.3` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`), meme
+  numero que beast-falcon. `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.

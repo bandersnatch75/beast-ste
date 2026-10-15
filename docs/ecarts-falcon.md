@@ -19,7 +19,7 @@ Colonne "Decision" : **STE -> Falcon** = le comportement du STE est retenu, a po
 | Griffon de l'arbre (rangee `$26`, base `$6a4`) | bloque la marche a gauche, comme l'original (`$2ee64`) ; base `$1c2f` rangee 0 aussi (`$2ee78`) | **aligne (V0.3.2)** (`arbre_marche`) | fait (2026-10-16) |
 | Musique de la rangee `$26` de l'arbre (griffon) | apres le bris de la boule, plus de changement de morceau aux bases `$712` / `$7b4` (`$382e8`) ; bruitage `$301` seulement si `$37eac` = 0 | **aligne (V0.3.2)** (`arbre_points`) | fait (2026-10-16) |
 | Couleurs aux points de passage des zones 2-3 | six changements avances de 32 px dans le sens de la marche (`point_t.av`, `arbre.inl`) : l'ecran de 320 px montrait des echelles dans les couleurs d'avant | aux bases de l'original (ecran de 288 px : rien a corriger) | propre (largeur du STE) |
-| Numero de version | V0.3.2 sur l'ecran de titre | V0.3.2 (ecran de titre, ecran du materiel, readme) | **meme numero** depuis la 0.3.2 (choix du proprietaire, 2026-10-16) |
+| Numero de version | V0.3.3 (ecran de titre, ecran du materiel, readme) | V0.3.3 (ecran de titre, ecran du materiel, readme) | **meme numero** depuis la 0.3.2 (choix du proprietaire, 2026-10-16) |
 
 Comportements deja identiques (pour memoire) : Echap en jeu = abandon et ecran de titre ; Echap sur l'ecran de titre
 (relachee depuis l'arrivee) = bureau ; ecran de fin (crane) : bouton/Espace relache d'abord, Echap, ou fin de la
