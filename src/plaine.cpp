@@ -68,8 +68,9 @@ AGT_MAIN;
 #define MODE_B 1
 #endif
 #ifdef PLAINE_1M								// version 1 Mo (essai, docs/version-1mo.md) : reglages de la memoire sans
-#define MUR_FENETRE								//  changement d'image (rendu compare a PLAINER*) ; DOUBLE_TAMPON (-146 Ko) pas
-#endif											//  encore : le rendu differe (images figees), cause non trouvee
+#define MUR_FENETRE								//  changement d'image (rendu compare a PLAINER*)
+#define DOUBLE_TAMPON
+#endif
 #ifdef DOUBLE_TAMPON							// (1 Mo) double tampon : affiche, puis en attente ou en cours de dessin
 #define NB_TAMPONS_N 2
 #define PAR_TAMPON(x) { x, x }
@@ -2375,7 +2376,10 @@ static s16 tampon_libre(s16 b)
 	{
 		b = b + 1 == NB_TAMPONS ? 0 : b + 1;
 		u8 *l = (u8 *)listes[b];
-		if (l != liste_armee && l != liste_attente)
+		// (l'attente d'abord : si le VBL arme l'image en attente entre les deux lectures, ce tampon-la a deja ete ecarte
+		// comme en attente ; dans l'autre ordre, il passait pour libre : dessin dans le tampon affiche, preparer_liste
+		// bloque. Rare en triple tampon, a chaque image en double : DOUBLE_TAMPON)
+		if (l != liste_attente && l != liste_armee)
 			return b;
 	}
 }

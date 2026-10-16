@@ -145,6 +145,12 @@ Mesure : `PLAINEXM` (plaine 1 Mo : sans premier plan sauf la foret de gauche et 
 | enregistrements des tuiles gardees (295 sur 354 : foret, chateau, puits, mur, tuile vide) prepares dans le fichier (`compacte.py plaine1m` : a la place de TTYPES, l'index tuile -> rang ; de TDATA, les enregistrements) : plus de TDATA ni de calcul au chargement | **1 485 Ko** | -215 Ko, identique ; vitesse inchangee |
 | herbe derriere le mur decalee a chaque image par le Blitter (`herbe_blit`, src/compo.s, transferts courts en HOG) dans le ruban du mur, les pierres posees par-dessus (`composer_mur`, vides sautes) : le fichier n'a plus que la version 0 de l'herbe (42 groupes par ligne, 8 Ko au lieu de 128) | 1 368 Ko | -117 Ko, identique ; mais le mur passe de 0.33 a 0.43 VBL par image : zone 0 2.21 VBL, 81 % a 2 VBL (avant 2.14, 87 %) |
 | enregistrements de 28 octets au lieu de 32 (aussi dans la version 4 Mo, identique) | **1 339 Ko** | -29 Ko, identique |
+| double tampon (`DOUBLE_TAMPON`) apres correction d'une course dans `tampon_libre` (voir dessous) | **1 208 Ko** | -131 Ko, identique ; zone 0 2.30 VBL, 73 % a 2 VBL (81 % en triple tampon) |
+Le double tampon se bloquait : `tampon_libre` lisait `liste_armee` puis `liste_attente` ; si le VBL armait l'image en
+attente entre les deux lectures, ce tampon passait pour libre : dessin dans le tampon affiche, puis `preparer_liste`
+bloque (attente qu'il ne soit plus affiche). En triple tampon `tampon_libre` n'attend presque jamais (course rarissime,
+mais possible : blocage du jeu) ; en double, a chaque image. Corrige en lisant l'attente d'abord (trouve par le
+debogueur de Hatari : pile de la VBL, `objdump`). A reporter dans master (jeu 4 Mo).
 Piege : rmac (l'assembleur d'AGT) calcule les expressions de gauche a droite, sans priorite (`A-(B-1)*8` = `(A-(B-1))*8`) :
 parentheser.
 Detail a 1 700 Ko : fichier (version 0 64 Ko, herbe 128, TDATA + TTYPES 230, cartes et palettes 30) et copies du fond (3 x 64)
