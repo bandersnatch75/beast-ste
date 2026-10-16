@@ -181,12 +181,30 @@ def objets1m(d):
             remap[o] = region + len(c)
             c += data[o:o + morceaux[z][o]]
         contenus[z] = c
-    taille = max(len(c) for c in contenus.values())
+    # fichiers de zone compresses (lzm) ; la region doit tenir la decompression sur place (le flux lu a + ecart)
+    comp, taille = {}, 0
+    for z in (0, 4):
+        with tempfile.NamedTemporaryFile(delete=False) as t:
+            t.write(contenus[z])
+        sortie_t = t.name + ".lzm"
+        try:
+            subprocess.run([LZM, t.name, sortie_t], check=True, stdout=subprocess.DEVNULL)
+            comp[z] = open(sortie_t, "rb").read()
+        finally:
+            os.unlink(t.name)
+            if os.path.exists(sortie_t):
+                os.unlink(sortie_t)
+        assert comp[z][:4] == b"LZM1"
+        n_, ecart = struct.unpack(">LL", comp[z][4:12])
+        assert n_ == len(contenus[z])
+        taille = max(taille, n_, ecart + len(comp[z]) - 12)
+    taille = (taille + 3) & ~3
     nouv += contenus[0] + bytes(taille - len(contenus[0]))
     for z in (0, 4):
         with open(os.path.join(SORTIE_DIR, f"OBJZ{z}.BIN"), "wb") as f:
-            f.write(struct.pack(">L", region) + contenus[z])
-    print(f"objets1m : region des zones {region} + {taille} octets (zone 0 {len(contenus[0])}, zone 4 {len(contenus[4])})")
+            f.write(struct.pack(">L", region) + comp[z])
+    print(f"objets1m : region des zones {region} + {taille} octets (zone 0 {len(contenus[0])} -> {len(comp[0])}, "
+          f"zone 4 {len(contenus[4])} -> {len(comp[4])})")
     for i in range(nb):
         if i in sans:
             struct.pack_into(">L4L", rep, 28 * i + 4, 0, 0, 0, 0, 0)

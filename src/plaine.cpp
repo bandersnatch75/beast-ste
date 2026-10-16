@@ -1842,12 +1842,17 @@ static void objets_zone_suivre()
 	}
 	char nom[] = "OBJZ0.BIN";
 	nom[4] = (char)('0' + zone);
-	long f = Fopen(nom, 0);
-	if (f >= 0)
+	long f = Fopen(nom, 0);						// (decalage de la region, puis un flux lzm : decompresse sur place, le flux
+	if (f >= 0)									//  lu a + ecart ; la region en tient compte, compacte.py)
 	{
-		u32 region;
-		if (Fread((short)f, 4, &region) == 4)
-			Fread((short)f, 0x7fffffffL, (u8 *)ob_data + region);
+		u32 tete[4];							// region, "LZM1", taille, ecart
+		if (Fread((short)f, 16, tete) == 16 && tete[1] == 0x4c5a4d31)
+		{
+			u8 *d = (u8 *)ob_data + tete[0];
+			long flux = Fread((short)f, 0x7fffffffL, d + tete[3]);
+			if (flux > 0)
+				lzm_depack(d + tete[3], d, tete[2]);
+		}
 		Fclose((short)f);
 	}
 	zone_objets = zone;
