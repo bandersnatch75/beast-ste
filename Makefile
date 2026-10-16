@@ -33,6 +33,7 @@ PROJECT_SRC_LIST = \
 		src/son.s \
 		src/compo_sout.s \
 		src/lzm.s \
+		src/agt_sans_pf.s \
 
 PROJECT_INC_LIST = \
 
