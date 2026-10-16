@@ -99,3 +99,25 @@ palette du bandeau, deja vue entre deux versions du programme). Profil (`PLAINEM
 | Zone 10 (`BEASTPX`) | 83 %, 2.19 | 88 %, 2.14 |
 
 (En marche continue, la camera avance a chaque image : pas de gain ; le gain vient des coups et des arrets.)
+
+## Mega STE a 16 MHz (2026-10-16)
+AGT (`SYS_Configure`) remet le Mega STE a 8 MHz sans cache : le jeu y allait exactement comme sur un STE. Maintenant
+`liste_mste` (src/liste.s, appelee juste apres) le passe a 16 MHz avec le cache (`$ffff8e21` = 3 ; `-DMSTE16=0` : 8 MHz
+comme avant). Les changements de couleur et de registres video en cours d'image (entrees de la liste du Timer B,
+plaine et souterrains) attendaient le debut de leur ligne sur le compteur d'adresse video, mais a 16 MHz l'attente
+finissait trop tot (la moitie droite de la ligne precedente prenait les nouvelles couleurs : traits dans le ciel) :
+sur Mega STE, chaque entree attend ensuite 43 tours de `dbra` (`_liste_delai` ; images figees identiques au STE de 36 a
+50 tours sous Hatari). L'intro PhotoChrome repasse a 8 MHz (`pcs_ouvrir` / `pcs_fermer`). Images figees (PLAINEW1/W2,
+SOUTERN1/N3/O1) identiques au pixel pres a celles du STE ; STE inchange.
+
+| Parcours (Hatari, a 2 VBL, VBL / image) | STE 8 MHz | Mega STE 16 MHz |
+|---|---|---|
+| Plaine entiere (`PLAINEMS`) | 84 %, 2.20 | **98 %, 2.02** |
+| Plaine, depart (`PLAINEZ1`) | 70 %, 2.37 | **97 %, 2.04** |
+| Arbre : echelle (`SOUTERL1`) | 84 % | **99 %** |
+| Arbre : guerriers (`SOUTERG1`) | 97 % | **100 %** |
+| Arbre : gouttes (`SOUTERD1`) | 82 % | **99 %** |
+| Arbre : boule du griffon (`SOUTERE1`) | 92 % | **98 %** |
+
+Mesures : `MACHINE=megaste HATARI_EXTRA="--cpuclock 16" scripts/bench.sh PROG.PRG VBL`. A confirmer sur un vrai Mega STE
+(fidelite du cache sous Hatari, `docs/tests-materiel.md`).

@@ -252,6 +252,7 @@ extern "C"
 	extern u16 liste_rythme;
 	extern const u16 *liste_pal0;
 	extern u8 * volatile liste_armee;
+	void liste_mste();
 	extern u32 liste_hist[8];
 	void boucle_etalon(long n);
 	void objet_passe(const passe_t *p);
@@ -1467,6 +1468,9 @@ static int souter_principal()
 #ifndef SOUTER_MODULE
 	g_tracked_allocation_ += (int)(&end);
 	machinestate.configure();
+#if !defined(MSTE16) || MSTE16
+	liste_mste();								// Mega STE : 16 MHz et cache (src/liste.s)
+#endif
 	printf("Souterrains (prototype STE) : chargement...\r\n");
 	if (!bSTE)
 		return echec("STE requis");

@@ -95,6 +95,9 @@ AGT_MAIN;
 #ifndef BENCH_TOUR
 #define BENCH_TOUR 0
 #endif
+#ifndef MSTE16
+#define MSTE16 1								// Mega STE a 16 MHz, cache (0 : 8 MHz, comme AGT le laisse)
+#endif
 #ifndef LISTE_DUMP
 #define LISTE_DUMP 0
 #endif
@@ -124,7 +127,7 @@ AGT_MAIN;
 #define COMPTEUR_IMAGE 4						// image du cadran fixe : la trace magenta vive au milieu (choix du proprietaire)
 #endif
 #ifndef ECRANS
-#define ECRANS 0								// jeu complet (BEAST.PRG) : ecran du materiel, intro, ecran de titre, fin de
+#define ECRANS 0								// jeu complet (BEASTSTE.PRG) : ecran du materiel, intro, ecran de titre, fin de
 #endif											//  partie (src/ecrans.inl)
 #ifndef ENERGIE_DEPART
 #define ENERGIE_DEPART 20						// $382d6 ; 8 : mort au premier coup (test)
@@ -214,6 +217,8 @@ extern "C"
 	extern u32 liste_hist[8];
 	extern const u16 *liste_pal0;
 	extern u8 * volatile liste_armee;
+	extern u16 liste_delai;
+	void liste_mste();
 }
 static const int REC = 32;						// enregistrement d'une ligne de tuile (composer_bord)
 static u8 *recs;								// [tuile][ligne 25] enregistrements
@@ -955,6 +960,7 @@ struct code_t
 {
 	u16 *p;
 	u16 *suivant;								// immediat a completer : adresse de l'entree suivante
+	u16 *cible;									// immediat du cmp.w de l'attente de la derniere entree
 	inline void mot(u16 m) { *p++ = m; }
 	inline void octet(u8 v, u16 adr) { mot(0x11FC); mot(v); mot(adr); }			// move.b #v,adr.w
 	inline void long_(u32 v, u16 adr) { mot(0x21FC); mot(v >> 16); mot((u16)v); mot(adr); }	// move.l #v,adr.w
@@ -1059,8 +1065,13 @@ static void entree(code_t &c, u16 *liste, etat_liste &e, s16 y, u16 cible)
 	c.mot(0x41F8); c.mot(0x8207);				// lea $ffff8207.w,a0
 	c.mot(0x7228);								// moveq #40,d1 (au plus ~3 lignes d'attente)
 	c.mot(0x0108); c.mot(0x0000);				// .w: movep.w 0(a0),d0
-	c.mot(0x0C40); c.mot(cible);				// cmp.w #cible,d0
+	c.mot(0x0C40); c.cible = c.p; c.mot(cible);	// cmp.w #cible,d0
 	c.mot(0x57C9); c.mot(0xFFF6);				// dbeq d1,.w
+	if (liste_delai)							// Mega STE a 16 MHz (src/liste.s, liste_mste)
+	{
+		c.mot(0x7200 | liste_delai);			// moveq #delai,d1
+		c.mot(0x51C9); c.mot(0xFFFE);			// .d: dbra d1,.d
+	}
 #if LISTE_DUMP
 	if (dump_n <= 64)
 	{
@@ -1236,12 +1247,8 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			break;
 		entree(c, l, e, y, cible_de(y, b, w0, camera, p0));
 		rt->y = y;
-		rt->cible = c.p - 3;					// cmp.w #cible,d0 ; dbeq d1,.w (2 mots)
+		rt->cible = c.cible;
 		rt->video = 0;
-#if LISTE_DUMP
-		if (dump_n <= 64)
-			rt->cible -= 6;						// (ecritures de mesure apres l'attente)
-#endif
 #if PROFIL
 		prof_entrees++;
 #endif
@@ -2335,6 +2342,9 @@ int AGT_EntryPoint()
 	g_tracked_allocation_ += (int)(&end);
 
 	machinestate.configure();
+#if MSTE16
+	liste_mste();								// Mega STE : 16 MHz et cache (AGT l'a mis a 8 MHz)
+#endif
 #if ECRANS
 	// ecran du materiel (et chargement de l'intro), puis l'intro ; materiel incompatible : retour au bureau
 	if (!ecran_materiel())

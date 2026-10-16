@@ -13,7 +13,7 @@
   versions decalees). Une variante 1 Mo reste possible plus tard (ne pas fermer la porte :
   donnees par niveau).
 - **Verifie** : chaine complete (gcc + RMAC + aglib_ste) ; exemple `parallax` d'AGT et squelette
-  `BEAST.PRG` lances et captures sous Hatari (STE, EmuTOS 256 Ko).
+  `BEASTSTE.PRG` lances et captures sous Hatari (STE, EmuTOS 256 Ko).
 
 ## 2026-10-12 : ennemis et combat de la plaine (a valider par le proprietaire)
 - Objets (heros compris) dessines par le **Blitter, decales au dessin** : pas de versions decalees
@@ -31,7 +31,7 @@
 - 2026-10-13 (plaine) : pas de lune ni de dirigeables (budget, palette du ciel pleine ; a mettre sur l'ecran titre),
   pas d'arbre mort (trop couteux), pas de mode Performance pour le moment (2 VBL deja difficiles a tenir).
 
-## 2026-10-13 : ecrans du jeu complet (BEAST.PRG, a valider par le proprietaire)
+## 2026-10-13 : ecrans du jeu complet (BEASTSTE.PRG, a valider par le proprietaire)
 - Ecran du materiel avant l'intro (machine, TOS, ecran, memoire, Blitter ; message et retour au bureau si
   incompatible : STF, monochrome, moins de 4 Mo).
 - Intro en **PhotoChrome** (affichage de dml repris d'AGT dans `src/pcs.s`, 416 x 226, ~52 couleurs par

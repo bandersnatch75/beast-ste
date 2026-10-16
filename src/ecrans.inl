@@ -1,5 +1,5 @@
 //======================================================================================================================
-//	Ecrans du jeu complet (BEAST.PRG, -DECRANS=1 ; inclus par plaine.cpp), d'apres beast-falcon :
+//	Ecrans du jeu complet (BEASTSTE.PRG, -DECRANS=1 ; inclus par plaine.cpp), d'apres beast-falcon :
 //	- ecran du materiel (ajout du portage, avant l'intro) : machine, processeur, TOS, moniteur, memoire, Blitter, en
 //	  texte du TOS sur l'ecran du bureau (comme beast-falcon src/materiel.i) ; materiel incompatible (STF, TT, Falcon,
 //	  moniteur monochrome, moins de 4 Mo) : message, une touche, retour au bureau. Avant qu'AGT ne prenne la machine ;
@@ -28,7 +28,7 @@ extern "C"
 	extern volatile u16 son_fini;
 }
 
-static const char VERSION_STE[] = "V0.3.3";	// (meme numero que beast-falcon depuis la 0.3.2)
+static const char VERSION_STE[] = "V0.4";	// (meme numero que beast-falcon depuis la 0.3.2)
 
 // XBIOS 5 (Setscreen du ST ; le 4e mot ne sert qu'au Falcon avec rez = 3)
 static inline void Setscreen(void *log, void *phys, s16 rez) { VsetScreen(log, phys, rez, 0); }
@@ -91,6 +91,7 @@ struct materiel_t
 	u32 memoire;
 	bool blitter;
 	u16 cpu;									// 0 (68000), 10, 20, 30...
+	s16 mhz;									// frequence (0 : inconnue)
 };
 
 static bool cookie(u32 id, u32 *v)
@@ -131,6 +132,12 @@ static void detecter(materiel_t &m)
 	m.blitter = (Blitmode(-1) & 2) != 0;
 	u32 c;
 	m.cpu = cookie(0x5f435055, &c) ? (u16)c : 0;	// '_CPU' (absent : 68000)
+	// frequence, par le materiel : ST, STE 8 ; Mega STE 16 si le jeu l'y a mis (liste_mste, avant cet ecran) ; TT 32 ;
+	// Falcon $ffff8007 bit 0 (16 / 8) ; 68040, 68060 : inconnue (comme beast-falcon)
+	m.mhz = m.machine <= M_STE ? 8 : m.machine == M_MEGASTE ? (liste_delai ? 16 : 8) : m.machine == M_TT ? 32 :
+		m.machine == M_FALCON ? ((*(volatile u8 *)0xffff8007 & 1) ? 16 : 8) : 0;
+	if (m.cpu >= 40)
+		m.mhz = 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -361,7 +368,13 @@ static bool ecran_materiel()
 	d = ec_copie(t, "680");
 	if (m.cpu < 10)								// (68000 : _CPU = 0)
 		*d++ = '0';
-	ec_nombre(d, m.cpu);
+	d = ec_nombre(d, m.cpu);
+	if (m.mhz)
+	{
+		d = ec_copie(d, ", ");
+		d = ec_nombre(d, m.mhz);
+		ec_copie(d, " MHZ");
+	}
 	mt_ligne(y++, "CPU", t);
 	if (m.emutos)								// "1.62 (1992)" ou "EMUTOS 1.4 (2.06, 2025)"
 	{

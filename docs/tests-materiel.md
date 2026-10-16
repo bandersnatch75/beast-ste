@@ -1,6 +1,6 @@
 # Tests sur vrai materiel (a faire ; Hatari ne garantit pas tout)
 
-## Ecrans du jeu complet (BEAST.PRG, docs/ecrans-ste.md)
+## Ecrans du jeu complet (BEASTSTE.PRG, docs/ecrans-ste.md)
 - **PhotoChrome (intro)** : bordures haute, gauche et droite ouvertes (module de dml, code au cycle pres),
   sur STE et Mega STE (routine a part pour le Mega STE : un nop de moins avant le depart du Blitter, `pc6_timera_mste` ;
   sous Hatari, sans elle, l'intro du Mega STE etait brouillee). Image stable, pas de lignes decalees, y compris pendant
@@ -14,7 +14,7 @@
 - Ecran du materiel : TOS 1.62 / 2.06 (version, annee), Mega STE, STF (message), moniteur monochrome
   (message en haute resolution, texte du TOS : brouille sous Hatari, a voir sur vraie machine), 1 / 2 Mo (message),
   retour au bureau dans la bonne resolution ; bureau en basse resolution (40 colonnes : bloc de 38).
-- **Ecran de chargement** (`BEASTL.PRG`, ou BEAST.PRG : bouton sur l'ecran de titre) : passage en moyenne
+- **Ecran de chargement** (`BEASTL.PRG`, ou BEASTSTE.PRG : bouton sur l'ecran de titre) : passage en moyenne
   resolution a la ligne 175 et retour en basse a la ligne 192 (sous Hatari, effet des la ligne precedente ; sur vrai
   STE, a confirmer : la queue des f, g, y doit etre entiere sur la ligne 190) (ecriture de `$ff8260` par la liste, dans la bordure
   droite, des que le compteur d'adresse video atteint la ligne) : texte net, sans ligne decalee ni parasite au bord
@@ -25,6 +25,11 @@
   decompression + 0,65 s de fond sous Hatari) en passant l'ecran tout de suite (bouton) : temps sur l'image figee ;
   chateau -> jetpack (sans ecran : noir de ~7,4 s sous Hatari) ; premier chargement apres l'intro. Fond recalcule au
   Blitter (`fond_versions`) : decor des souterrains et de la plaine sans colonnes fausses (Mega STE : cache 16 MHz).
+- **Mega STE a 16 MHz** (`liste_mste`, docs/mesures-niveaux.md) : le jeu passe le Mega STE a 16 MHz avec le cache.
+  Pas de traits ni de lignes coupees aux changements de couleur (ciel de la plaine, bas de l'ecran : mur, herbe ;
+  souterrains ; texte des ecrans de chargement) ; sinon ajuster `LISTE_DELAI_MSTE` (src/liste.s : 36 a 50 sous Hatari,
+  plage etroite) ou revenir a 8 MHz (`-DMSTE16=0`). Intro PhotoChrome (repassee a 8 MHz) intacte. Fluidite (25 img/s
+  presque partout sous Hatari).
 - **Memoire libre** (`BEASTMJ.PRG`, message a l'ecran, une touche pour continuer) : taille du tas (toute la memoire
   libre) et marge quand la plaine est chargee. Sous Hatari (EmuTOS 256 Ko, 4 Mo) : tas 3 698 120, marge 64 Ko ; les
   souterrains prennent ~32 Ko de moins que la plaine. A relever sur un STE de 4 Mo avec TOS 1.62 / 2.06, avec et sans

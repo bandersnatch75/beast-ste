@@ -4,7 +4,7 @@ But : reduire la taille du jeu sur le disque (11,8 Mo) sans allonger les chargem
 (`docs/optimisation.md` de beast-falcon : compression lzb, versions decalees recalculees au chargement).
 
 ## Resultat
-| | taille du jeu (36 fichiers lus par BEAST.PRG) |
+| | taille du jeu (36 fichiers lus par BEASTSTE.PRG) |
 |---|---|
 | avant | 11,82 Mo |
 | apres | **3,42 Mo** |
@@ -21,7 +21,7 @@ But : reduire la taille du jeu sur le disque (11,8 Mo) sans allonger les chargem
 | TITREL.BIN | 29 512 | 9 760 |
 
 Restent tels quels : banques son (les echantillons ne se compressent pas : 124 -> 118 Ko), ecrans de chargement
-(~18 Ko), CRANE / FELIC (lus par `lire_dans`), BEAST.PRG, et les fichiers des variantes de test (PLAINE.BIN,
+(~18 Ko), CRANE / FELIC (lus par `lire_dans`), BEASTSTE.PRG, et les fichiers des variantes de test (PLAINE.BIN,
 SOUTER*.BIN...). Rendu identique au pixel pres (PLAINEW1, PLAINEW2, SOUTERO1, SOUTERN1, SOUTERN3 : captures avec les
 fichiers compresses et non compresses) ; donnees identiques octet par octet (sommes, `-DVERIF_LECTURE`).
 

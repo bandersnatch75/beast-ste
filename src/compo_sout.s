@@ -18,6 +18,7 @@
 *-------------------------------------------------------*
 
 	.globl	_souter_composer
+	.globl	_liste_delai
 	.globl	_souter_fin_segment
 
 ARGS	=	4+44
@@ -483,6 +484,12 @@ sl_ev:
 	move.w	#$0C40,(a0)+			; cmp.w #cible,d0
 	move.w	d1,(a0)+
 	move.l	#$57C9FFF6,(a0)+		; dbeq d1,.w
+	move.w	_liste_delai,d1			; Mega STE a 16 MHz (src/liste.s, liste_mste) : attente de plus
+	beq.s	.sd
+	or.w	#$7200,d1
+	move.w	d1,(a0)+			; moveq #delai,d1
+	move.l	#$51C9FFFE,(a0)+		; .d: dbra d1,.d
+.sd:
 	btst	#0,2(a1)
 	beq.s	.pal1
 	move.l	4(a1),d1			; adresse video (et nouvelle source)

@@ -120,6 +120,8 @@ _pcs_ouvrir:
 	tst.b	_bMegaSTE
 	beq.s	.ste
 	move.l	#pc6_timera_mste,$134.w
+	move.b	$ffff8e21.w,pc6_vitesse		; affichage au cycle pres : Mega STE a 8 MHz, sans cache
+	clr.b	$ffff8e21.w			;  (le jeu le met a 16 MHz : liste_mste)
 .ste:
 	bset	#5,$fffffa07.w
 	bset	#5,$fffffa13.w
@@ -134,6 +136,10 @@ _pcs_ouvrir:
 _pcs_fermer:
 	movem.l	d2-d7/a2-a6,-(sp)
 	move	#$2700,sr
+	tst.b	_bMegaSTE
+	beq.s	.ste
+	move.b	pc6_vitesse,$ffff8e21.w		; vitesse du Mega STE d'avant pcs_ouvrir
+.ste:
 	clr.b	$fffffa19.w
 	bclr	#5,$fffffa0f.w
 	lea	pc6_etat,a0
@@ -457,6 +463,8 @@ pc6_son_occupe:	ds.w	1
 pc6_retard:	ds.w	1			; ticks du son a rattraper
 pc6_actif:	ds.l	1			; image de la trame en cours : Timer A a lancer a la VBL			; octet suivant = etat du joystick 1
 pc6_etat:	ds.b	128
+pc6_vitesse:	ds.b	1			; Mega STE : $ffff8e21 avant pcs_ouvrir
+	.even
 	.text
 
 ; --------------------------------------------------------------

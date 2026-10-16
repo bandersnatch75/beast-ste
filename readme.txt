@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                              version 0.3.3
+                              version 0.4
 ==============================================================================
 
 A personal, non-distributed port of Shadow of the Beast (Amiga, Psygnosis /
@@ -35,20 +35,22 @@ Between levels: loading screens with the original scrolling texts.
 2. REQUIREMENTS
 ------------------------------------------------------------------------------
 
-  - Atari STE or Mega STE (8 MHz), with its Blitter;
+  - Atari STE (8 MHz) or Mega STE (switched to 16 MHz with its cache by
+    the game: smoother), with its Blitter;
   - 4 MB of memory;
   - colour monitor or TV (RGB, PAL 50 Hz);
-  - hard disk or memory card (about 12 MB of data).
+  - hard disk or memory card (about 3.5 MB of data).
 
-Installation: copy BEAST.PRG and the data files (.BIN, .COR, .PCS) into
-the same folder (any folder), then run BEAST.PRG from the desktop.
+Installation: copy BEASTSTE.PRG and the data files (.BIN, .COR, .PCS) into
+the same folder (any folder), then run BEASTSTE.PRG from the desktop.
 
-At startup, a text screen shows the machine found (computer, processor,
-TOS, monitor, memory, Blitter). If the machine is not suitable (not an STE
-or Mega STE, monochrome monitor, less than 4 MB, no Blitter), it says what
-is missing and returns to the desktop after a key press.
+At startup, a text screen shows the machine found (computer, processor and
+its frequency, TOS, monitor, memory, Blitter). If the machine is not
+suitable (not an STE or Mega STE, monochrome monitor, less than 4 MB, no
+Blitter), it says what is missing and returns to the desktop after a key
+press.
 
-  BEAST.PRG                the program
+  BEASTSTE.PRG             the program
   PSY, REFL, TITRE,
   TABLEAU .PCS             introduction screens (PhotoChrome images)
   TITREL.BIN               title screen logo
@@ -117,7 +119,12 @@ Below the BEAST logo, the DIFFICULTY selector:
     (6258 Hz stereo).
   - Introduction in PhotoChrome images (many colours per line), with the
     original fades.
-  - Data loaded per level, like the original, to fit in 4 MB.
+  - Data loaded per level, like the original, to fit in 4 MB; compressed
+    files (3.4 MB instead of 11.8), read while the loading screen text
+    scrolls.
+  - Mega STE: run at 16 MHz with its cache (25 frames/s almost
+    everywhere); the PhotoChrome introduction has its own Mega STE
+    timing.
   - Clean return to the desktop (video, palette, sound and keyboard
     restored).
 

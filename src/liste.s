@@ -36,6 +36,9 @@
 	.globl	_liste_pal0
 	.globl	_vbl_suite
 	.globl	_vbl_texte
+	.globl	_liste_delai
+	.globl	_liste_mste
+	.globl	_bMegaSTE			; (AGT, sys.s : cookie _MCH = $00010010)
 
 tbcr	=	$fffffa1b
 tbdr	=	$fffffa21
@@ -106,6 +109,18 @@ _liste_rien:
 	bclr	#0,$fffffa0f.w
 	rte
 
+; Mega STE (appelee apres SYS_Configure d'AGT, qui le met a 8 MHz) : 16 MHz et cache ; l'attente des entrees de
+; liste se termine alors trop tot (moitie droite de la ligne precedente aux nouvelles couleurs) : chaque entree attend
+; ensuite LISTE_DELAI_MSTE tours de dbra (_liste_delai : immediat du moveq, 0 = pas d'attente).
+; Images figees identiques au STE pour 36 a 50 tours sous Hatari (Mega STE 16 MHz) : 43 au milieu.
+LISTE_DELAI_MSTE	=	43
+_liste_mste:
+	tst.b	_bMegaSTE
+	beq.s	.f
+	move.b	#3,$ffff8e21.w			; bit 0 : 16 MHz, bit 1 : cache
+	move.w	#LISTE_DELAI_MSTE,_liste_delai
+.f:	rts
+
 ; arret (avant de rendre la machine)
 _liste_arret:
 	clr.b	tbcr.w
@@ -124,6 +139,7 @@ _liste_pal0:	ds.l	1			; palette de la ligne 0 (16 mots)
 _vbl_suite:	ds.l	1			; appelee apres liste_vbl (son_vbl)
 _vbl_texte:	ds.l	1			; appelee avant (fonction C : registres sauves par AGT)
 depuis:		ds.w	1
+_liste_delai:	ds.w	1			; tours d'attente apres celle du compteur video (Mega STE a 16 MHz)
 _liste_hist:	ds.l	8			; mesure : images par duree d'affichage (VBL, 7 = 7 ou plus)
 
 	.text

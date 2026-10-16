@@ -12,9 +12,9 @@ ce qui etait impossible avec le Videl du Falcon.
 
 ## Commandes
 - `make` : compile `src/beast.cpp` (+ `PROJECT_SRC_LIST`) avec AGT -> `build/src/beast.prg`,
-  copie dans `emu/hd/BEAST.PRG` (`emu/hd` = disque C: de Hatari).
-- **Jeu complet `BEAST.PRG`** (`src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1`, `src/ecrans.inl`,
-  `docs/ecrans-ste.md`) : ecran du materiel (texte du TOS, comme beast-falcon ; STF, monochrome, < 4 Mo : message et retour au bureau), intro
+  copie dans `emu/hd/BEASTSTE.PRG` (`emu/hd` = disque C: de Hatari).
+- **Jeu complet `BEASTSTE.PRG`** (`src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1`, `src/ecrans.inl`,
+  `docs/ecrans-ste.md`) : ecran du materiel (texte du TOS, comme beast-falcon ; processeur et sa frequence : STE 8, Mega STE 16 MHz ; STF, monochrome, < 4 Mo : message et retour au bureau), intro
   en images PhotoChrome (`src/pcs.s`, d'apres le module de dml ; `tools-py/make_pcs.py` sur une table
   mesuree : `PCSCAL.PRG`, `PCSCALM.PRG`), ecran de titre (plaine qui defile, bandeau fixe avec logo et menu
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
@@ -62,7 +62,11 @@ ce qui etait impossible avec le Videl du Falcon.
   `-DSANS_SAUT` pour tout recomposer (verification au pixel : images figees `-DFIGE=n`, avec et sans).
 - Tonneau de la zone 2 (systeme A des souterrains, `SO_EA_NB`, fiches apres celles du chateau) : `SOUTERTO` (script 39),
   `SOUTERTA` (`-DTRACE_EA`), `SOUTERTJ` (joystick) ; voir `docs/ecarts-falcon.md`.
-- Version : `V0.3.3` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`), meme
+- **Mega STE** : intro PhotoChrome par une routine a part (`pc6_timera_mste`, src/pcs.s, a 8 MHz) ; le jeu passe le
+  Mega STE a 16 MHz avec le cache (`liste_mste`, src/liste.s ; AGT le mettait a 8 MHz) et les entrees de liste attendent
+  `LISTE_DELAI_MSTE` tours de plus (`-DMSTE16=0` : 8 MHz) ; tests : `MACHINE=megaste HATARI_EXTRA="--cpuclock 16"`
+  (docs/mesures-niveaux.md).
+- Version : `V0.4` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`), meme
   numero que beast-falcon. `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).

@@ -1,4 +1,4 @@
-# Ecrans du jeu complet (BEAST.PRG, 2026-10-13)
+# Ecrans du jeu complet (BEASTSTE.PRG, 2026-10-13)
 
 `src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1` : ecran du materiel, intro, ecran de titre, partie,
 fin de partie, retour a l'ecran de titre (comme beast-falcon). Code : `src/ecrans.inl` ; affichage

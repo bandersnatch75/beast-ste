@@ -444,7 +444,7 @@ ce qui gonflait la logique mesuree). Traces toutes identiques a beast-falcon. Af
 4 VBL) : guerriers 463 / 55 -> 518 / 18 ; gouttes 292 / 150 / 14 -> 340 / 134 / 2 ; script 1 344 / 51 -> 355 / 44.
 
 ### Dans le jeu complet (2026-10-15)
-Un seul programme (`BEAST.PRG`) : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE` : sans
+Un seul programme (`BEASTSTE.PRG`) : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE` : sans
 programme principal ni reglage de la machine ; `souterrain(souter_param_t &)` : entree arbre / puits, energie ; retour :
 sortie arbre / puits / mort / Echap, energie). Comme l'original, la plaine et les souterrains ne cohabitent pas : tas a
 marque (`mem_alloc`, `src/plaine.cpp`), la plaine est liberee en entrant, le souterrain s'installe a sa place, puis la

@@ -1,6 +1,6 @@
 //======================================================================================================================
 //	Moteur des souterrains dans le jeu complet : src/souter.cpp compile avec -DSOUTER_MODULE (src/souter_mod.cpp), lie
-//	a BEAST.PRG. Le jeu libere la plaine (tas a marque : mem_alloc), appelle souterrain(), puis recharge la plaine.
+//	a BEASTSTE.PRG. Le jeu libere la plaine (tas a marque : mem_alloc), appelle souterrain(), puis recharge la plaine.
 //======================================================================================================================
 #pragma once
 
