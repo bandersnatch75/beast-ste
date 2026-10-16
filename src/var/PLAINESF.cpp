@@ -3,4 +3,5 @@
 #define ANCRES { { -32000, 3203, 3203 }, { 13632, 32767, 13632 } }
 #define AUTOTEST 1
 #define FIGE 150
+#define PLAINE_1M
 #include "../plaine.cpp"

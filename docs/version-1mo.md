@@ -129,3 +129,14 @@ groupes (`composer_bord`, 9e argument `tous` : vides = le fond, melanges = comme
 - Foret de gauche (cameras 640-3200, `PLAINEXF` / `PLAINEXL`) : **2.47 -> 2.03 VBL** en moyenne, images a 2 VBL
   63 % -> **98 %**. Zone 0 (`PLAINEXZ`) : 2.19 -> **2.08**, 92 % a 2 VBL (plaine actuelle avec tous les arbres :
   2.24 / 68 %).
+
+## Gains de memoire sans changement d'image (2026-10-16, `-DPLAINE_1M`)
+Mesure : `PLAINEXM` (plaine 1 Mo : sans premier plan sauf la foret de gauche et le chateau, puits en objet, fond ancre ;
+`MEM_ATTENTE`), memoire prise par la plaine. Exactitude : images figees `PLAINESA`-`SI` (avec `PLAINE_1M`) = `PLAINERA`-`RI`.
+| etape | memoire de la plaine | |
+|---|---|---|
+| depart (fichier + copies du fond 1 822 Ko, images et son 597, preparations 462, tampons 340) | 3 222 Ko | |
+| `MUR_FENETRE` : le ruban du mur ne tient que la fenetre (recompose en entier, sans objets) | **3 090 Ko** | -131 Ko, identique |
+| `DOUBLE_TAMPON` : 2 tampons au lieu de 3 | (2 944 Ko) | -146 Ko, mais le rendu differe (images figees, et deja dans la plaine normale : `PLAINEW1` en double tampon) : cause non trouvee, pas retenu |
+Prochaine etape : un fichier de la plaine pour 1 Mo (fond en une version + les lignes du mur en 16, pas de code compile ni de
+CTAB, enregistrements des tuiles gardees calcules a l'avance, sans TDATA/TTYPES) : ~-1,5 Mo estimes.

@@ -4,4 +4,5 @@
 #define AUTOTEST 2
 #define CAMERA 1200
 #define FIGE 60
+#define PLAINE_1M
 #include "../plaine.cpp"

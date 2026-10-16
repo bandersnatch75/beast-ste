@@ -64,6 +64,16 @@ AGT_MAIN;
 #ifndef MODE_B
 #define MODE_B 1
 #endif
+#ifdef PLAINE_1M								// version 1 Mo (essai, docs/version-1mo.md) : reglages de la memoire sans
+#define MUR_FENETRE								//  changement d'image (rendu compare a PLAINER*) ; DOUBLE_TAMPON (-146 Ko) pas
+#endif											//  encore : le rendu differe (images figees), cause non trouvee
+#ifdef DOUBLE_TAMPON							// (1 Mo) double tampon : affiche, puis en attente ou en cours de dessin
+#define NB_TAMPONS_N 2
+#define PAR_TAMPON(x) { x, x }
+#else
+#define NB_TAMPONS_N 3							// triple tampon : affiche, en attente, en cours de dessin
+#define PAR_TAMPON(x) { x, x, x }
+#endif
 #ifndef FOND_V
 #define FOND_V 16							// versions decalees du fond en memoire (16 : exact ; 4 : fond reduit, essai de
 #endif										//  la version 1 Mo : le fond suit les arbres par pas de 16 / FOND_V px)
@@ -183,12 +193,12 @@ static const u32 *tdata;
 static const u16 *pal;
 static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
-static u8 *fond0b[3];							// sa copie pour chaque tampon (le heros y est dessine, puis efface)
-static u8 *fond0b_bloc;							// les 3 copies, d'un bloc (ECRANS : crane et musique de fin a la mort)
+static u8 *fond0b[NB_TAMPONS_N];				// sa copie pour chaque tampon (le heros y est dessine, puis efface)
+static u8 *fond0b_bloc;							// les copies, d'un bloc (ECRANS : crane et musique de fin a la mort)
 
 static void recopier_fond0b()
 {
-	for (s16 b = 0; b < 3; b++)
+	for (s16 b = 0; b < NB_TAMPONS_N; b++)
 	{
 		u32 *d = (u32 *)fond0b[b];
 		const u32 *sr = (const u32 *)fond0;
@@ -200,15 +210,21 @@ static const u8 *ob_img, *ob_data;				// objets (OBJETS.BIN, make_objets.py) : r
 static const u16 *ob_pals;						// couleurs 9-15 de l'eclair, puis de l'explosion
 
 // deux rubans (double tampon) et la fenetre (premier groupe) de leur derniere image
-static const int NB_TAMPONS = 3;				// triple tampon : affiche, en attente, en cours de dessin
+static const int NB_TAMPONS = NB_TAMPONS_N;	// tampons d'image (voir PLAINE_1M)
 static u8 *ruban[NB_TAMPONS];
-static s16 fenetre_prec[NB_TAMPONS] = { -1000, -1000, -1000 };
+static s16 fenetre_prec[NB_TAMPONS] = PAR_TAMPON(-1000);
 
 static shifter_ste shift;
 
 // ruban du mur (lignes 179-199) : defile en materiel avec le mur ; groupe du monde w a mur_ruban + 168 y + 8 w
 static const int MUR_W_MAX = (PL_MUR_NUM * 12400L + PL_MUR_P + 320) / 16 + 32;
+#ifdef MUR_FENETRE								// (1 Mo) le ruban du mur ne tient que la fenetre : il est recompose en entier a
+static const int MUR_TAILLE = RUBAN_LIGNE * PL_MUR_H + 256;	//  chaque fenetre nouvelle et aucun objet n'y va
+#define MUR_DEC(w) 0
+#else
 static const int MUR_TAILLE = RUBAN_LIGNE * PL_MUR_H + 8 * MUR_W_MAX + 256;
+#define MUR_DEC(w) (w)
+#endif
 static u8 *mur_ruban[NB_TAMPONS];
 static s16 mur_w0, mur_hs;						// fenetre et decalage fin du mur de l'image en cours
 
@@ -1087,7 +1103,7 @@ static inline void registres(affichage_t &a, s16 y, s16 b, s16 w0, s32 camera, c
 	}
 	else if (mode_l[y] == LIGNE_M)
 	{
-		a.adr = (u32)mur_ruban[b] + (u16)(off_ruban[y] - off_ruban[PL_MUR_Y]) + 8 * (u32)(u16)mur_w0;
+		a.adr = (u32)mur_ruban[b] + (u16)(off_ruban[y] - off_ruban[PL_MUR_Y]) + 8 * (u32)(u16)MUR_DEC(mur_w0);
 		a.hs = mur_hs;
 		a.lw = a.hs ? 0 : 4;
 	}
@@ -1672,7 +1688,7 @@ static void remplir_bandeau(u8 *d, s16 n)
 // de ce tampon (zones remises a la couleur du fond : groupes 1-4 et 17-18, lignes 0-15)
 static void dessiner_bandeau(s16 b, s16 coeur, s16 dz, s16 u, bool torche)
 {
-	static s16 sig[NB_TAMPONS] = { -1, -1, -1 };
+	static s16 sig[NB_TAMPONS] = PAR_TAMPON(-1);
 	s16 g = (s16)((torche ? 0x1000 : 0) | (coeur << 8) | (dz << 4) | u);
 	if (sig[b] == g)
 		return;
@@ -1857,7 +1873,7 @@ static void composer(s16 b, s32 camera_jeu)
 	// encore justes (le fond, le mur et leurs decalages ne dependent que de la camera ; les objets y sont effaces par
 	// leur sauvegarde) : ni lignes en mode A, ni bord, ni mur a recomposer (comme les souterrains, souter.cpp) ;
 	// sauf ruban neuf (fenetre_prec), modes des lignes a refaire, ecran de titre. -DSANS_SAUT : tout recomposer.
-	static s32 cam_prec[NB_TAMPONS] = { -1, -1, -1 };
+	static s32 cam_prec[NB_TAMPONS] = PAR_TAMPON(-1);
 #ifdef SANS_SAUT
 	bool meme = false;
 #else
@@ -2008,7 +2024,7 @@ static void composer(s16 b, s32 camera_jeu)
 				break;
 			}
 #endif
-	static s16 anc_prec[NB_TAMPONS] = { -1, -1, -1 };
+	static s16 anc_prec[NB_TAMPONS] = PAR_TAMPON(-1);
 	if (anc_i >= 0 && !en_titre && !meme)
 	{
 		s16 pa = anc_prec[b] == anc_i ? pw0 : -1000;
@@ -2067,7 +2083,7 @@ static void composer(s16 b, s32 camera_jeu)
 
 	// mur (lignes 179-199) : ruban qui defile avec le mur, entierement recompose a chaque image (herbe dans ses trous,
 	// groupes pleins ecrits par le code de ses tuiles : pas de passe du bord)
-	static s16 mur_prec[NB_TAMPONS] = { -1000, -1000, -1000 };	// (fenetre du mur composee dans chaque ruban du mur)
+	static s16 mur_prec[NB_TAMPONS] = PAR_TAMPON(-1000);	// (fenetre du mur composee dans chaque ruban du mur)
 	if (!mur_visible)
 		for (s16 k = 0; k < NB_TAMPONS; k++)
 			mur_prec[k] = -1000;
@@ -2086,7 +2102,7 @@ static void composer(s16 b, s32 camera_jeu)
 		}
 		static compo_t cm;
 		u8 *rm = mur_ruban[b];
-		cm.dst = rm + 8 * (s32)mur_w0;
+		cm.dst = rm + 8 * (s32)MUR_DEC(mur_w0);
 		cm.lignes = plans_mur_lignes;
 		cm.tuiles = tuile_recs;
 		cm.nb = 0;
