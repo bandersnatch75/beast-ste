@@ -4,9 +4,9 @@
 *	Ruban : lignes de 21 groupes de 16 px (168 octets) qui se suivent ; un groupe du monde w de la
 *	ligne y est a ruban + 168 y + 8 w. Fond : lignes de 40 groupes par version decalee (5120 octets
 *	entre deux lignes de fond de meme version : 16 versions x 40 groupes x 8 octets).
-*	Enregistrement d'une ligne de tuile (32 octets, prepare par plaine.cpp) :
+*	Enregistrement d'une ligne de tuile (28 octets, prepare par plaine.cpp) :
 *	  +0 mot : (type0 * 4 + type1) * 4 (table des paires) ; +2 octet : type0 * 4 ; +3 : type1 * 4
-*	  +4 groupe 0 : masque.l (1 = fond garde), plans 0-1.l, plans 2-3.l ; +16 groupe 1 ; +28 libre
+*	  +4 groupe 0 : masque.l (1 = fond garde), plans 0-1.l, plans 2-3.l ; +16 groupe 1
 *	  types : 0 vide (fond recopie), 1 melange (fond masque + arbre), 2 plein, 3 fige (melange aux
 *	  petits trous) : 2 et 3 ne coutent rien, ils sont deja dans le ruban (voir _composer_bord).
 *-------------------------------------------------------*
@@ -21,7 +21,7 @@
 RUBAN_LIGNE	=	168
 NG_FEN		=	21	; groupes de la fenetre d un ruban
 FOND_LIGNE	=	16*40*8
-REC		=	32
+REC		=	28		; (enregistrement d'une ligne de tuile, plaine.cpp)
 TUILE_H		=	25
 
 ; structure passee par plaine.cpp (compo_t)
@@ -246,7 +246,8 @@ _composer_bord:
 ; void composer_mur(const mur_t *m) : (1 Mo, plaine.cpp PLAINE_1M) le ruban du mur sans code compile, ligne par
 ; ligne, les 21 groupes de la fenetre ; mur_t : +0 l destination (ligne 0, groupe 0 : lignes de 168 octets), +4 w lignes,
 ; +8 l -> [lignes] fond de la ligne au groupe 0, +12 l -> [21] donnees du groupe a la ligne 0 de sa tuile (masque),
-; +16 l -> [21] octet de type du groupe a la ligne 0, ou 0 : trou du mur (le fond) ; lignes de tuile : REC octets
+; +16 l -> [21] octet de type du groupe a la ligne 0, ou 0 : trou du mur (le fond) ; lignes de tuile : REC octets ;
+; +6 w : 1 = le fond est deja dans la destination (herbe_blit) : vides et trous sautes
 ; --------------------------------------------------------------
 	.globl	_composer_mur
 _composer_mur:
@@ -273,8 +274,14 @@ _composer_mur:
 	bhi.s	.mm
 	tst.b	d2
 	bne.s	.mm
-.mv:	move.l	(a0)+,(a1)+			; vide : le fond
+.mv:	tst.w	6(a6)
+	bne.s	.ms
+	move.l	(a0)+,(a1)+			; vide : le fond
 	move.l	(a0)+,(a1)+
+	dbra	d5,.mg
+	bra.s	.mf
+.ms:	addq.l	#8,a0				; (deja la)
+	addq.l	#8,a1
 	dbra	d5,.mg
 	bra.s	.mf
 .mp:	move.l	4(a5),(a1)+			; plein
@@ -295,6 +302,60 @@ _composer_mur:
 .mf:	add.w	#REC,d6				; (a1 : 21 groupes = une ligne du ruban plus loin)
 	dbra	d7,.ml
 	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void herbe_blit(u8 *dst, const u8 *src, long lignes, long s) : (1 Mo, plaine.cpp PLAINE_1M) herbe derriere le mur,
+; decalee de s (0-15) par le Blitter : 21 groupes par ligne (ruban du mur : 168 octets) depuis src (lignes de 42 groupes,
+; 336 octets : la version 0, le motif repete) ; groupe j = (w[j] << s) | (w[j + 1] >> (16 - s)), comme fond_versions ;
+; sans HOG (relance jusqu'a la fin : la liste d'affichage n'est pas retardee). (rmac calcule les expressions de gauche a
+; droite, sans priorite : parentheses)
+; --------------------------------------------------------------
+HB_SRC_PAS	=	42*8
+	.globl	_herbe_blit
+_herbe_blit:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a1			; a1 = destination
+	move.l	ARGS+4(sp),a0			; a0 = source
+	move.l	ARGS+8(sp),d5			; d5 = lignes
+	beq	.hfin
+	move.l	ARGS+12(sp),d4			; d4 = s
+	lea	$ffff8a20.w,a6
+	move.w	#8,(a6)				; $8a20 : pas source (un groupe)
+	moveq	#-1,d0
+	move.w	d0,8(a6)			; $8a28-$8a2c : masques de fin
+	move.w	d0,10(a6)
+	move.w	d0,12(a6)
+	move.w	#8,14(a6)			; $8a2e : pas destination
+	move.w	#RUBAN_LIGNE-((NG_FEN-1)*8),16(a6)	; $8a30 : ligne suivante
+	move.w	#$0203,26(a6)			; $8a3a : HOP source, OP source
+	tst.w	d4
+	bne.s	.hd
+	move.w	#HB_SRC_PAS-((NG_FEN-1)*8),2(a6)	; s = 0 : 21 lectures par ligne
+	moveq	#0,d1
+	bra.s	.hg
+.hd:	move.w	#HB_SRC_PAS-(NG_FEN*8),2(a6)	; lecture d'avance (FXSR) : 22 lectures
+	moveq	#16,d1
+	sub.w	d4,d1
+	or.w	#$80,d1				; FXSR + decalage 16 - s
+.hg:	move.b	d1,29(a6)			; $8a3d : decalage
+	move.w	#NG_FEN,22(a6)			; $8a36 : mots par ligne
+	lea	4(a6),a4			; $8a24 : source (puis $8a32 : destination, $8a38 : lignes, $8a3c)
+	subq.w	#1,d5
+.hl:	moveq	#0,d3				; une ligne, les 4 plans : 4 transferts courts en HOG (~200 cycles :
+.hp:	lea	(a0,d3.w),a3			;  la liste d'affichage n'est pas retardee, comme les objets)
+	move.l	a3,(a4)
+	lea	(a1,d3.w),a3
+	move.l	a3,18(a6)
+	move.w	#1,24(a6)
+	move.b	#$c0,28(a6)			; HOG
+	addq.w	#2,d3
+	cmp.w	#8,d3
+	bne.s	.hp
+	lea	HB_SRC_PAS(a0),a0
+	lea	RUBAN_LIGNE(a1),a1
+	dbra	d5,.hl
+.hfin:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
 ; void boucle_etalon(long n) : n x dbra (12 cycles par tour sur le bus du ST) : mesure de la part

@@ -9,8 +9,8 @@ compression par lzm (tools-c/lzm.c, qui verifie la decompression sur place), lue
 
 Usage : compacte.py plaine|plaine4|plaine1m|souter|brut entree sortie
   plaine1m : version 1 Mo (plaine.cpp -DPLAINE_1M) : FOND = la version 0 seule ([ligne 200][groupe 40]), CODE et CTAB
-    vides, un bloc de plus a la fin : les lignes 175-199 (herbe) en 16 versions ([ligne 25][version 16][groupe 40],
-    versions 1-15 a zero : recalculees au chargement) ;
+    vides, un bloc de plus a la fin : les lignes 175-199 (herbe), version 0, 42 groupes par ligne (decalee par le
+    Blitter a chaque image : herbe_blit) ;
   plaine4 : comme plaine, fond reduit a 4 versions (decalages 0, 4, 8, 12 : [ligne 200][version 4][groupe 40]) ; essai
     de la version 1 Mo (plaine.cpp -DFOND_V=4) ;
   plaine : fond = bloc 0, [ligne 200][version 16][groupe 40] ;
@@ -104,7 +104,7 @@ def plaine1m(d):
     blocs[0] = f[:, 0].tobytes()
     blocs[6] = b""                       # CODE
     blocs[7] = b""                       # CTAB
-    # enregistrements des lignes de tuiles (plaine.cpp, preparer : REC = 32 octets) des seules tuiles gardees (SANS_ARBRES
+    # enregistrements des lignes de tuiles (plaine.cpp, preparer : REC = 28 octets) des seules tuiles gardees (SANS_ARBRES
     # = 3 : colonnes 0-99, la foret de gauche ; 436-473, le chateau ; 109-111, le puits, construit en objet ; les 10 tuiles
     # du mur ; la tuile vide) a la place de TTYPES (-> index : tuile -> rang de l'enregistrement, $ffff : absente) et de
     # TDATA (-> les enregistrements)
@@ -122,11 +122,12 @@ def plaine1m(d):
         idx[t] = k
         for ly in range(25):
             t0, t1 = int(ttypes[t, ly, 0]), int(ttypes[t, ly, 1])
-            recs += struct.pack(">HBB6L4x", (t0 * 4 + t1) * 4, t0 * 4, t1 * 4, *[int(v) for v in tdata[t, ly]])
+            recs += struct.pack(">HBB6L", (t0 * 4 + t1) * 4, t0 * 4, t1 * 4, *[int(v) for v in tdata[t, ly]])
     blocs[3] = idx.tobytes()
     blocs[4] = bytes(recs)
     print(f"plaine1m : {len(gardees)} tuiles gardees sur {nt} ({len(recs)} octets d'enregistrements)")
-    blocs.append(f[175:].tobytes())      # herbe : 16 versions
+    h = f[175:, 0].reshape(25, 40, 8)    # herbe (lignes 175-199) : la version 0, 42 groupes par ligne (le motif de 20
+    blocs.append(np.concatenate([h, h[:, 20:22]], 1).tobytes())  # groupes repete : lecture d'avance du Blitter)
     n2 = len(blocs)
     off, res = 4 * n2, []
     for b in blocs:

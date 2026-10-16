@@ -197,7 +197,8 @@ static const u16 *pal;
 static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
 #ifdef PLAINE_1M
-static const u8 *fondh;							// (1 Mo) l'herbe, lignes 175-199, en 16 versions (le reste du fond : FOND, en une)
+static const u8 *fondh;							// (1 Mo) l'herbe, lignes 175-199 : version 0, 42 groupes par ligne
+static const int HERBE_PAS = 42 * 8;
 static u8 *anc_buf;								// (1 Mo) fond ancre : lignes 0-174, chaque bande a la version de son decalage
 static const int ANC_PAS = NG_SRC * 8;			//  dans l'intervalle en cours (calcule en y entrant)
 #endif
@@ -259,6 +260,7 @@ extern "C"
 	void objet_passe(const passe_t *p);
 	struct mur_t { u8 *dst; s16 n, libre; const u8 **fond; const u8 **grp; const u8 **typ; };
 	void composer_mur(const mur_t *m);
+	void herbe_blit(u8 *dst, const u8 *src, long lignes, long s);
 	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
 	void liste_vbl();
 	void liste_arret();
@@ -278,7 +280,7 @@ extern "C"
 	extern u16 liste_delai;
 	void liste_mste();
 }
-static const int REC = 32;						// enregistrement d'une ligne de tuile (composer_bord)
+static const int REC = 28;						// enregistrement d'une ligne de tuile (composer_bord)
 static u8 *recs;								// [tuile][ligne 25] enregistrements
 static u32 tuile_recs[PL_NTUILES];				// tuile -> ses enregistrements
 static const u16 *carte_r;						// carte de rendu (PLAINE.BIN) : tuile de rendu (tuile, rangee), 0 = vide
@@ -405,8 +407,8 @@ static bool charger(const char *nom)
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
 #ifdef PLAINE_1M
-	fondh = dat + offs[PL_NBLOCS];				// (FOND : la version 0 seule ; l'herbe, lignes 175-199, en 16 versions)
-	fond_regenerer((u8 *)fondh, H - AP_H, 16 * NG_SRC * 8, NG_SRC * 8);
+	fondh = dat + offs[PL_NBLOCS];				// (FOND : la version 0 seule ; l'herbe, lignes 175-199 : la version 0 en 42
+												//  groupes par ligne, decalee par le Blitter : herbe_blit)
 #elif FOND_V == 16
 	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
 #else
@@ -574,8 +576,7 @@ static bool preparer()
 	bandes_y0[nb_bandes] = H;
 #ifdef PLAINE_1M
 	for (s16 k = 0; k < nb_bandes; k++)			// (lignes 0-174 : le fond ancre, voir composer ; herbe : fondh)
-		fond_bandes[k] = bandes_y0[k] < AP_H ? fond + (s32)bandes_y0[k] * FOND0_LIGNE
-			: fondh + (s32)(bandes_y0[k] - AP_H) * FOND_PAS;
+		fond_bandes[k] = fond + (s32)bandes_y0[k] * FOND0_LIGNE;
 #else
 	for (s16 k = 0; k < nb_bandes; k++)
 		fond_bandes[k] = fond + (s32)bandes_y0[k] * FOND_PAS;
@@ -2193,6 +2194,9 @@ static void composer(s16 b, s32 camera_jeu)
 			plan_mur_w0 = mur_w0;
 		}
 		static compo_t cm;
+#ifdef PLAINE_1M
+		static s16 hb_y[16], hb_j0[16], hb_s[16];
+#endif
 		u8 *rm = mur_ruban[b];
 		cm.dst = rm + 8 * (s32)MUR_DEC(mur_w0);
 		cm.lignes = plans_mur_lignes;
@@ -2211,6 +2215,11 @@ static void composer(s16 b, s32 camera_jeu)
 			if (j0 >= 20)
 				j0 -= 20;
 			s16 saut = y0 < PL_MUR_Y ? PL_MUR_Y - y0 : 0;
+#ifdef PLAINE_1M
+			hb_y[cm.nb] = y0 + saut;			// (1 Mo : herbe decalee par le Blitter, voir plus bas)
+			hb_j0[cm.nb] = j0;
+			hb_s[cm.nb] = u & 15;
+#endif
 			cm.b[cm.nb].n = y1 - y0 - saut;
 			cm.b[cm.nb].src = fond_bandes[k] + (((u & 15) >> FOND_Q) * NG_SRC + j0) * 8 + (s32)saut * FOND_PAS;
 			cm.nb++;
@@ -2222,11 +2231,26 @@ static void composer(s16 b, s32 camera_jeu)
 #ifdef PLAINE_1M
 			// (1 Mo : sans code compile) composer_mur (src/compo.s) : ligne par ligne, les 21 groupes de la fenetre ; tuile
 			// du mur PL_MUR0 + colonne mod 10, ou trou (le fond : l'herbe) ; fond de chaque ligne : celui de cm
+			// herbe : chaque bande decalee par le Blitter dans le ruban du mur (herbe_blit), puis les pierres par-dessus
+			// (composer_mur avec le ruban lui-meme comme fond)
 			static const u8 *fl[PL_MUR_H], *grp[NG], *typ[NG];
-			s16 i = 0;
-			for (s16 k = 0; k < cm.nb && i < PL_MUR_H; k++)
-				for (s16 j = 0; j < cm.b[k].n && i < PL_MUR_H; j++, i++)
-					fl[i] = cm.b[k].src + (s32)j * FOND_PAS;
+			for (s16 k = 0; k < cm.nb; k++)
+#ifdef HERBE_C									// (verification : le decalage par le 68000)
+				for (s16 l = 0; l < cm.b[k].n; l++)
+				{
+					const u16 *sr = (const u16 *)(fondh + (s32)(hb_y[k] - AP_H + l) * HERBE_PAS + 8 * hb_j0[k]);
+					u16 *d = (u16 *)(rm + (s32)(hb_y[k] - PL_MUR_Y + l) * RUBAN_LIGNE);
+					s16 sv = hb_s[k];
+					for (s16 g = 0; g < NG; g++)
+						for (s16 pp = 0; pp < 4; pp++)
+							d[4 * g + pp] = sv ? (u16)((sr[4 * g + pp] << sv) | (sr[4 * g + 4 + pp] >> (16 - sv))) : sr[4 * g + pp];
+				}
+#else
+				herbe_blit(rm + (s32)(hb_y[k] - PL_MUR_Y) * RUBAN_LIGNE, fondh + (s32)(hb_y[k] - AP_H) * HERBE_PAS + 8 * hb_j0[k],
+					cm.b[k].n, hb_s[k]);
+#endif
+			for (s16 i = 0; i < PL_MUR_H; i++)
+				fl[i] = rm + (s32)i * RUBAN_LIGNE;
 			u16 c10;
 			divu16((u32)(mur_w0 >> 1), 10, &c10);
 			for (s16 w = mur_w0; w < mur_w0 + NG; w++)
@@ -2246,6 +2270,7 @@ static void composer(s16 b, s32 camera_jeu)
 			static mur_t mt;
 			mt.dst = rm;
 			mt.n = PL_MUR_H;
+			mt.libre = 1;						// (l'herbe est deja dans le ruban : vides et trous sautes)
 			mt.fond = fl;
 			mt.grp = grp;
 			mt.typ = typ;
@@ -2484,6 +2509,51 @@ static const char *plaine_charger(const char *ecran = 0)
 			return "memoire insuffisante";
 	}
 	MEM_TRACE("tampons alloues");
+#if defined(PLAINE_1M) && defined(HERBE_TEST)
+	{											// (verification de herbe_blit contre le calcul du 68000, s = 0-15, 21 lignes)
+		u8 *ta = mur_ruban[0], *tb = mur_ruban[1];
+		for (s16 sv = 0; sv < 16; sv++)
+		{
+			herbe_blit(ta, fondh + 8 * 3, PL_MUR_H, sv);
+			for (s16 l = 0; l < PL_MUR_H; l++)
+			{
+				const u16 *sr = (const u16 *)(fondh + (s32)l * HERBE_PAS + 8 * 3);
+				u16 *d = (u16 *)(tb + (s32)l * RUBAN_LIGNE);
+				for (s16 g = 0; g < NG; g++)
+					for (s16 pp = 0; pp < 4; pp++)
+						d[4 * g + pp] = sv ? (u16)((sr[4 * g + pp] << sv) | (sr[4 * g + 4 + pp] >> (16 - sv))) : sr[4 * g + pp];
+			}
+			s16 err = 0, l0 = -1;
+			for (s16 i = 0; i < PL_MUR_H * NG * 4; i++)
+				if (((u16 *)ta)[i] != ((u16 *)tb)[i] && err++ == 0)
+					l0 = i;
+			printf("BENCH herbe s %d : %d mots differents (premier %d)\r\n", sv, err, l0);
+			if (sv == 0)
+			{
+				const u16 *A = (const u16 *)ta, *B = (const u16 *)tb;
+				{
+					s16 ou = -1;
+					for (s16 i = 0; i < 4000; i++)
+						if (A[i] == B[84] && A[i + 4] == B[88])
+						{
+							ou = i;
+							break;
+						}
+					printf("BENCH ligne 1 trouvee au mot %d du tampon ; YC apres : %d\r\n", ou, *(volatile u16 *)0xffff8a38);
+					volatile u16 *bl = (volatile u16 *)0xffff8a20;
+					printf("BENCH blitter : SXI %d SYI %d DXI %d DYI %d XC %d src %08lx dst %08lx (ta %08lx fondh %08lx)\r\n",
+						(s16)bl[0], (s16)bl[1], (s16)bl[7], (s16)bl[8], bl[11], *(volatile u32 *)0xffff8a24, *(volatile u32 *)0xffff8a32,
+						(u32)ta, (u32)fondh);
+				}
+				printf("BENCH ligne 1 blit : %04x %04x %04x %04x %04x %04x %04x %04x\r\n", A[84], A[85], A[86], A[87], A[88], A[89], A[90], A[91]);
+				printf("BENCH ligne 1 C    : %04x %04x %04x %04x %04x %04x %04x %04x\r\n", B[84], B[85], B[86], B[87], B[88], B[89], B[90], B[91]);
+				const u16 *F = (const u16 *)fondh;
+				for (s16 l = 0; l < 3; l++)
+					printf("BENCH fondh ligne %d grp 3-4 : %04x %04x %04x %04x %04x %04x %04x %04x\r\n", l, F[l * 168 + 12], F[l * 168 + 13], F[l * 168 + 14], F[l * 168 + 15], F[l * 168 + 16], F[l * 168 + 17], F[l * 168 + 18], F[l * 168 + 19]);
+			}
+		}
+	}
+#endif
 	if (!ecran)
 		recopier_fond0b();
 #ifdef MEM_TAS

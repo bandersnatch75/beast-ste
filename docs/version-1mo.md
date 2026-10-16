@@ -143,6 +143,10 @@ Mesure : `PLAINEXM` (plaine 1 Mo : sans premier plan sauf la foret de gauche et 
 | mur compose par `composer_bord` (groupe par groupe, trous = tuile vide : l'herbe), sans code compile | 2 908 Ko | identique |
 | fichier `PLAIN1M.BIN` (`compacte.py plaine1m`) : FOND en une version (fond0 = le fichier), herbe (lignes 175-199) en 16 versions dans un bloc de plus, ni CODE ni CTAB ; fond ancre calcule par le Blitter a l'entree de chaque intervalle (`fond_version_une`, tampon de 56 Ko : chaque bande a la version de son decalage) | **1 700 Ko** | -1 208 Ko, identique |
 | enregistrements des tuiles gardees (295 sur 354 : foret, chateau, puits, mur, tuile vide) prepares dans le fichier (`compacte.py plaine1m` : a la place de TTYPES, l'index tuile -> rang ; de TDATA, les enregistrements) : plus de TDATA ni de calcul au chargement | **1 485 Ko** | -215 Ko, identique ; vitesse inchangee |
+| herbe derriere le mur decalee a chaque image par le Blitter (`herbe_blit`, src/compo.s, transferts courts en HOG) dans le ruban du mur, les pierres posees par-dessus (`composer_mur`, vides sautes) : le fichier n'a plus que la version 0 de l'herbe (42 groupes par ligne, 8 Ko au lieu de 128) | 1 368 Ko | -117 Ko, identique ; mais le mur passe de 0.33 a 0.43 VBL par image : zone 0 2.21 VBL, 81 % a 2 VBL (avant 2.14, 87 %) |
+| enregistrements de 28 octets au lieu de 32 (aussi dans la version 4 Mo, identique) | **1 339 Ko** | -29 Ko, identique |
+Piege : rmac (l'assembleur d'AGT) calcule les expressions de gauche a droite, sans priorite (`A-(B-1)*8` = `(A-(B-1))*8`) :
+parentheser.
 Detail a 1 700 Ko : fichier (version 0 64 Ko, herbe 128, TDATA + TTYPES 230, cartes et palettes 30) et copies du fond (3 x 64)
 650 Ko ; images et son 597 ; enregistrements des tuiles et fond ancre 282 ; tampons 211.
 Vitesse (`PLAINEXV` : profil de la zone 0 avec `PLAINE_1M`) : le mur sans code compile coutait 0.49 VBL par image avec
