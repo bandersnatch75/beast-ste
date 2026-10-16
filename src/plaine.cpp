@@ -377,7 +377,12 @@ static void puits_construire()
 			u16 t = carte_r[(s32)(g >> 1) * RANGEES + r];
 			if (!t)
 				continue;
+#ifdef PLAINE_1M								// (1 Mo : TDATA n'est plus dans le fichier : les enregistrements, voir preparer)
+			const u16 *ix = (const u16 *)ttypes;
+			const u32 *td = (const u32 *)((const u8 *)tdata + ((s32)ix[t] * 25 + ly) * REC + ((g & 1) ? 16 : 4));
+#else
 			const u32 *td = tdata + ((s32)(t * 25 + ly) * 2 + (g & 1)) * 3;
+#endif
 			u32 *pl = (u32 *)(puits_e + o_plans + 8L * (PUITS_W * y + i));
 			pl[0] = td[1];
 			pl[1] = td[2];
@@ -477,44 +482,45 @@ static inline s16 nb_bits(u32 m)
 static bool preparer()
 {
 #ifdef PLAINE_1M
-	// (1 Mo : enregistrements des seules tuiles de la carte, et du mur ; les autres : 0)
-	static u8 utile[PL_NTUILES];
+	// (1 Mo : les enregistrements des tuiles gardees sont dans le fichier, a la place de TDATA ; TTYPES : l'index, tuile ->
+	// rang, $ffff : absente ; compacte.py plaine1m)
+	const u16 *ix = (const u16 *)ttypes;
+	recs = (u8 *)tdata;
+	anc_buf = (u8 *)alloc((s32)AP_H * ANC_PAS);
+	if (!anc_buf)
+		return false;
+	fond0 = (u8 *)fond;							// (le fichier n'a que la version 0)
 	for (s16 t = 0; t < PL_NTUILES; t++)
-		utile[t] = t >= PL_MUR0;
-	for (s32 i = 0; i < (s32)PL_CARTE_COLS * RANGEES; i++)
-		utile[carte_r[i]] = 1;
-	s16 nu = 0;
-	for (s16 t = 0; t < PL_NTUILES; t++)
-		nu += utile[t];
-	recs = (u8 *)alloc((s32)nu * 25 * REC);
+	{
+		lignes_arbre[t][0] = lignes_arbre[t][1] = 0;
+		if (ix[t] == 0xffff)
+		{
+			tuile_recs[t] = 0;
+			continue;
+		}
+		const u8 *r = recs + (s32)ix[t] * 25 * REC;
+		tuile_recs[t] = (u32)r;
+		for (s16 ly = 0; ly < 25; ly++, r += REC)
+		{
+			if (r[2])
+				lignes_arbre[t][0] |= 1UL << ly;
+			if (r[3])
+				lignes_arbre[t][1] |= 1UL << ly;
+		}
+	}
+	if (false)
 #else
 	recs = (u8 *)alloc((s32)PL_NTUILES * 25 * REC);
-#endif
-#ifdef PLAINE_1M
-	fond0 = (u8 *)fond;							// (le fichier n'a que la version 0)
-	anc_buf = (u8 *)alloc((s32)AP_H * ANC_PAS);
-	if (!recs || !anc_buf)
-		return false;
-#else
 	fond0 = (u8 *)alloc((s32)H * FOND0_LIGNE);
 	if (!recs || !fond0)
 		return false;
 #endif
+	{
 	const u8 *ty = ttypes;
 	const u32 *td = tdata;
 	u8 *r = recs;
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{
-#ifdef PLAINE_1M
-		if (!utile[t])
-		{
-			tuile_recs[t] = 0;
-			lignes_arbre[t][0] = lignes_arbre[t][1] = 0;
-			ty += 50;
-			td += 6 * 25;
-			continue;
-		}
-#endif
 		tuile_recs[t] = (u32)r;
 		u32 a0 = 0, a1 = 0, m = 1;
 		for (s16 ly = 0; ly < 25; ly++, m += m)
@@ -534,6 +540,7 @@ static bool preparer()
 		}
 		lignes_arbre[t][0] = a0;
 		lignes_arbre[t][1] = a1;
+	}
 	}
 	// densite d'arbres par groupe du monde (mur cache en foret) : lignes avec un pixel d'arbre, sous le bandeau ;
 	// nombre de lignes de chaque demi-tuile d'abord (brouillon dans masques : [tuile][groupe][toutes, sous le bandeau])

@@ -104,6 +104,28 @@ def plaine1m(d):
     blocs[0] = f[:, 0].tobytes()
     blocs[6] = b""                       # CODE
     blocs[7] = b""                       # CTAB
+    # enregistrements des lignes de tuiles (plaine.cpp, preparer : REC = 32 octets) des seules tuiles gardees (SANS_ARBRES
+    # = 3 : colonnes 0-99, la foret de gauche ; 436-473, le chateau ; 109-111, le puits, construit en objet ; les 10 tuiles
+    # du mur ; la tuile vide) a la place de TTYPES (-> index : tuile -> rang de l'enregistrement, $ffff : absente) et de
+    # TDATA (-> les enregistrements)
+    ttypes = np.frombuffer(blocs[3], np.uint8)
+    nt = len(ttypes) // 50
+    ttypes = ttypes.reshape(nt, 25, 2)
+    tdata = np.frombuffer(blocs[4], ">u4").reshape(nt, 25, 6)
+    carte_r = np.frombuffer(blocs[8], ">u2").reshape(-1, 7)
+    gardees = {0} | set(range(nt - 10, nt))
+    for c0, c1 in ((0, 100), (109, 112), (436, 474)):
+        gardees |= {int(t) for t in carte_r[c0:c1].flat}
+    idx = np.full(nt, 0xFFFF, ">u2")
+    recs = bytearray()
+    for k, t in enumerate(sorted(gardees)):
+        idx[t] = k
+        for ly in range(25):
+            t0, t1 = int(ttypes[t, ly, 0]), int(ttypes[t, ly, 1])
+            recs += struct.pack(">HBB6L4x", (t0 * 4 + t1) * 4, t0 * 4, t1 * 4, *[int(v) for v in tdata[t, ly]])
+    blocs[3] = idx.tobytes()
+    blocs[4] = bytes(recs)
+    print(f"plaine1m : {len(gardees)} tuiles gardees sur {nt} ({len(recs)} octets d'enregistrements)")
     blocs.append(f[175:].tobytes())      # herbe : 16 versions
     n2 = len(blocs)
     off, res = 4 * n2, []
