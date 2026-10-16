@@ -7,7 +7,9 @@ recalcule au chargement depuis la version 0 (src/lzm.s, fond_versions : version 
 compression par lzm (tools-c/lzm.c, qui verifie la decompression sur place), lue par lire_fichier
 (src/fichier.h).
 
-Usage : compacte.py plaine|souter|brut entree sortie
+Usage : compacte.py plaine|plaine4|souter|brut entree sortie
+  plaine4 : comme plaine, fond reduit a 4 versions (decalages 0, 4, 8, 12 : [ligne 200][version 4][groupe 40]) ; essai
+    de la version 1 Mo (plaine.cpp -DFOND_V=4) ;
   plaine : fond = bloc 0, [ligne 200][version 16][groupe 40] ;
   souter : fond = bloc 7 (SOUTERR6.BIN, CHATEAU.BIN, JETPACK.BIN), 25 lignes de marge, [version 16][ligne 184][groupe 40] ;
   brut : compression seule.
@@ -72,10 +74,29 @@ def compacter(genre, d):
     return bytes(z)
 
 
+def reduire(d, nv):
+    """Fichier de la plaine compacte (versions 1-15 a zero) -> bloc FOND de nv versions (la version 0, le reste a zero :
+    fond_versions_pas les calcule), offsets des blocs suivants recalcules."""
+    n = struct.unpack(">L", d[:4])[0] // 4
+    offs = list(struct.unpack(f">{n}L", d[:4 * n])) + [len(d)]
+    lignes = 200
+    v0 = np.frombuffer(d[offs[0]:offs[1]], np.uint8).reshape(lignes, 16, LIGNE)[:, 0]
+    fond = np.zeros((lignes, nv, LIGNE), np.uint8)
+    fond[:, 0] = v0
+    blocs = [fond.tobytes()] + [d[offs[k]:offs[k + 1]] for k in range(1, n)]
+    off, res = 4 * n, []
+    for b in blocs:
+        res.append(off)
+        off += len(b)                    # (blocs deja arrondis a 4 octets)
+    return struct.pack(f">{n}L", *res) + b"".join(blocs)
+
+
 def main():
     genre, entree, sortie = sys.argv[1:4]
     d = open(entree, "rb").read()
-    if genre != "brut":
+    if genre == "plaine4":
+        d = reduire(compacter("plaine", d), 4)
+    elif genre != "brut":
         d = compacter(genre, d)
     with tempfile.NamedTemporaryFile(delete=False) as t:
         t.write(d)

@@ -15,6 +15,8 @@
 	.globl	_code_copie
 	.globl	_code_fin_ligne
 	.globl	_composer_bord
+	.globl	_fond_pas_code
+	.globl	_fond_pas_lignes
 
 RUBAN_LIGNE	=	168
 NG_FEN		=	21	; groupes de la fenetre d un ruban
@@ -75,6 +77,7 @@ _code_copie:
 	suite
 
 _code_fin_ligne:
+_fond_pas_code:					; (deplacement modifie par plaine.cpp si FOND_V < 16 : fond reduit)
 	lea	FOND_LIGNE(a4),a4
 	lea	RUBAN_LIGNE(a3),a3
 	addq.w	#4,d6
@@ -131,6 +134,7 @@ _code_copie2:
 	suite2
 
 _code_fin_ligne2:
+_fond_pas_lignes:				; (idem)
 	lea	FOND_LIGNE(a4),a4
 	lea	RUBAN_LIGNE(a3),a3
 	dbra	d7,cl_ligne

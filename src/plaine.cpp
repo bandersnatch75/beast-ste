@@ -64,6 +64,29 @@ AGT_MAIN;
 #ifndef MODE_B
 #define MODE_B 1
 #endif
+#ifndef FOND_V
+#define FOND_V 16							// versions decalees du fond en memoire (16 : exact ; 4 : fond reduit, essai de
+#endif										//  la version 1 Mo : le fond suit les arbres par pas de 16 / FOND_V px)
+#if FOND_V == 16
+#define FOND_Q 0							// (log2 de 16 / FOND_V)
+#elif FOND_V == 8
+#define FOND_Q 1
+#elif FOND_V == 4
+#define FOND_Q 2
+#elif FOND_V == 2
+#define FOND_Q 3
+#else
+#error "FOND_V : 16, 8, 4 ou 2"
+#endif
+#ifndef QUANT_PAS								// arrondi de la position des bandes par rapport aux arbres (px) : celui du
+#define QUANT_PAS (16 / FOND_V)				//  fond reduit ; QUANT_Y0-Y1 : seulement les bandes qui commencent dans ces
+#endif										//  lignes (ex. 97-170 : les montagnes ; essai, docs/plaine-ste.md)
+#ifndef QUANT_Y0
+#define QUANT_Y0 0
+#endif
+#ifndef QUANT_Y1
+#define QUANT_Y1 200
+#endif
 #ifndef LISTE_TEST
 #define LISTE_TEST 0
 #endif
@@ -138,7 +161,8 @@ static const int AP_H = 175;					// lignes du premier plan (7 rangees de 25)
 static const int NG = 21;						// groupes par ligne du ruban (320 px + 1 pour le defilement fin)
 static const int RUBAN_LIGNE = NG * 8;			// 168 octets
 static const int NG_SRC = 40;					// groupes par ligne de fond (2 motifs de 320 px)
-static const int FOND0_LIGNE = NG_SRC * 8;		// 320 octets (fond0)
+static const int FOND0_LIGNE = NG_SRC * 8;
+static const s32 FOND_PAS = (s32)FOND_V * NG_SRC * 8;	// entre deux lignes du fond (toutes ses versions)		// 320 octets (fond0)
 static const int RANGEES = 7;
 static const int RUBAN_TAILLE = RUBAN_LIGNE * H + 8 * (PL_CARTE_COLS * 2 + NG) + 256;
 
@@ -299,10 +323,20 @@ static bool charger(const char *nom)
 	carte = dat + offs[PL_CARTE];
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
+#if FOND_V == 16
 	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
+#else
+	fond_versions_pas((u8 *)fond, H, FOND_PAS, NG_SRC * 8, 16 / FOND_V);	// (versions 16 / FOND_V, 2 x 16 / FOND_V...)
+	extern u16 fond_pas_code[], fond_pas_lignes[];
+	fond_pas_code[1] = (u16)FOND_PAS;			// src/compo.s : lea FOND_LIGNE(a4),a4 (deplacement)
+	fond_pas_lignes[1] = (u16)FOND_PAS;
+#endif
 	CHRONO_ECRIRE(nom);
 	pal = (const u16 *)(dat + offs[finale ? PL_PALPF : PL_PAL]);	// (zone 10 : sa palette)
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
+#ifdef SANS_ARBRES
+	memset((u16 *)carte_r, 0, 2L * PL_CARTE_COLS * RANGEES);	// essai : plus de premier plan (arbres, piliers, chateau)
+#endif
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
 	u32 code = (u32)(dat + offs[PL_CODE]);
 	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
@@ -412,10 +446,10 @@ static bool preparer()
 	}
 	bandes_y0[nb_bandes] = H;
 	for (s16 k = 0; k < nb_bandes; k++)
-		fond_bandes[k] = fond + (s32)bandes_y0[k] * 16 * NG_SRC * 8;
+		fond_bandes[k] = fond + (s32)bandes_y0[k] * FOND_PAS;
 	for (s16 y = 0; y < H; y++)
 	{
-		const u32 *s = (const u32 *)(fond + (s32)y * 16 * NG_SRC * 8);	// version 0
+		const u32 *s = (const u32 *)(fond + (s32)y * FOND_PAS);	// version 0
 		u32 *d = (u32 *)(fond0 + (s32)y * FOND0_LIGNE);
 		for (s16 k = 0; k < FOND0_LIGNE / 4; k++)
 			*d++ = *s++;
@@ -1812,12 +1846,29 @@ static void composer(s16 b, s32 camera_jeu)
 	u16 c, w0m;
 	divu16((u32)(camera + 19), 320, &c);		// (camera + 19) mod 320
 	divu16((u32)w0, 20, &w0m);					// w0 mod 20
+#if QUANT_PAS > 1
+	u16 om_herbe;								// position du mur (comme plus bas) : reference de l'herbe
+	divu16((u32)base * PL_MUR_NUM + PL_MUR_P + 304 + 16, 320, &om_herbe);
+#endif
 	s16 p0[16];									// mode B : premier pixel du fond affiche, par bande
 	s16 dec_bande[16];							// decalage de chaque bande (une fois par image)
 	for (s16 k = 0; k < nb_bandes; k++)
 	{
 		s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
 		s16 o = (s16)decalage16(k, base);
+#if QUANT_PAS > 1
+		// fond reduit : decalage de la bande arrondi pour que sa position par rapport aux arbres (lignes 0-174) ou au mur
+		// (herbe) soit un multiple de 16 / FOND_V ; les lignes en mode B (fond0) prennent le meme : pas de dechirure
+		if (y0 >= QUANT_Y0 && y0 < QUANT_Y1)
+		{
+			s16 q = o - (s16)(y0 < AP_H ? c : om_herbe);
+			if (q < 0)
+				q += 320;
+			o -= q & (QUANT_PAS - 1);
+			if (o < 0)
+				o += 320;
+		}
+#endif
 		dec_bande[k] = o;
 		p0[k] = o >= 16 ? o - 16 : o + 304;		// (o - 16) mod 320
 		if (y0 >= AP_H)
@@ -1829,7 +1880,7 @@ static void composer(s16 b, s32 camera_jeu)
 		if (j0 >= 20)
 			j0 -= 20;
 		cfg.b[cfg.nb].n = y1 - y0;
-		cfg.b[cfg.nb].src = fond_bandes[k] + ((u & 15) * NG_SRC + j0) * 8;
+		cfg.b[cfg.nb].src = fond_bandes[k] + (((u & 15) >> FOND_Q) * NG_SRC + j0) * 8;
 		cfg.nb++;
 	}
 	PROF(1);
@@ -1851,7 +1902,7 @@ static void composer(s16 b, s32 camera_jeu)
 		for (s16 k = 0; k < cfg.nb; k++)
 			for (s16 i = 0; i < cfg.b[k].n && y < AP_H; i++, y++)
 			{
-				bord_lignes[y].decalage = (u32)i * 16 * NG_SRC * 8;
+				bord_lignes[y].decalage = (u32)i * FOND_PAS;
 				bord_lignes[y].src = &cfg.b[k].src;
 			}
 		bord_fait = true;
@@ -1909,7 +1960,7 @@ static void composer(s16 b, s32 camera_jeu)
 				j0 -= 20;
 			s16 saut = y0 < PL_MUR_Y ? PL_MUR_Y - y0 : 0;
 			cm.b[cm.nb].n = y1 - y0 - saut;
-			cm.b[cm.nb].src = fond_bandes[k] + ((u & 15) * NG_SRC + j0) * 8 + (s32)saut * 16 * NG_SRC * 8;
+			cm.b[cm.nb].src = fond_bandes[k] + (((u & 15) >> FOND_Q) * NG_SRC + j0) * 8 + (s32)saut * FOND_PAS;
 			cm.nb++;
 		}
 #if BENCH_PARTIE != 9
@@ -2141,6 +2192,7 @@ static const char *plaine_charger(const char *ecran = 0)
 		if (!sauve_pool[b])
 			return "memoire insuffisante";
 	}
+	MEM_TRACE("tampons alloues");
 	if (!ecran)
 		recopier_fond0b();
 #ifdef MEM_TAS

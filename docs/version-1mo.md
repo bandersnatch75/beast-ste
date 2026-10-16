@@ -1,0 +1,97 @@
+# Etude d'une version 1 Mo (2026-10-16, branche `fond-reduit`)
+
+Idee du proprietaire : plus de chargements par niveau (comme l'original). Essais et chiffres ; rien n'est decide.
+
+## Budget
+Memoire libre sur un STE 1 Mo apres le chargement d'un programme (mesure, `PLAINEX6`, 245 668 octets avec la page de
+base) : TOS 1.62 694 246, TOS 2.06 668 906, EmuTOS 680 300 -> le systeme prend 109 a 134 Ko. Avec le programme du jeu
+actuel (327 Ko : texte 165, bss 155) : **~590 Ko de tas** (TOS 1.62 ; ~565 avec le 2.06).
+
+## Plaine (details : docs/plaine-ste.md, dernieres sections)
+- Aujourd'hui 3,6 Mo en memoire (fond decale 1 Mo, tuiles ~0,8 Mo, objets 0,9 Mo, tampons 0,35 Mo).
+- Fond reduit a 4 versions (`PLAINEY*`) : -768 Ko, refuse (saccades desynchronisees) ; montagnes seules : refuse.
+- Fond par segment : inutile en foret (un arbre couvre toutes les lignes).
+- **Sans premier plan** (`PLAINEX*`, `-DSANS_ARBRES`) : "potentiellement viable" (proprietaire) si le puits et
+  l'arbre-maison reviennent (objets au Blitter : ~0,4 et ~0,8-1,2 VBL quand ils sont a l'ecran) ; zone 0 2.04 VBL
+  (90 % a l'heure) ; ~750 Ko estimes avec les objets en une seule variante de couleurs (places 9-15 liberees). Le
+  chateau (porte du niveau suivant) reste a resoudre.
+
+## Souterrains, chateau, jetpack
+En memoire (fichiers non compresses) : SOUTERR6 2,87 Mo, CHATEAU 2,52, JETPACK 2,55 :
+| bloc | arbre + puits | chateau / jetpack |
+|---|---|---|
+| fond (16 versions, 184 lignes) | 935 Ko | 935 Ko |
+| tuiles compilees (CODE, CTAB, CDEB) | 442 + 218 + 306 Ko (2 jeux) | 345 + 153 Ko |
+| tuiles (TDATA) | 2 x 200 Ko | 200 Ko |
+| images | 427 Ko (heros 95, creatures 229, chenilles 20, guerriers 28, monstre 17...) | 756 Ko (communes 120, creatures 529, heros a l'arme / au jetpack 106) |
+
+Pistes chiffrees :
+- **Fond colle au decor** (il defile avec les murs dans les deux sens, plus de parallaxe) : une seule version
+  (20 groupes x 184 lignes : 29 Ko ; noir dans le puits) ; plus rien a recomposer a chaque image, seulement les colonnes
+  et lignes qui entrent : decor ~0,05-0,1 VBL au lieu de 0,7-1,7 ; tuiles non compilees (plus besoin du code
+  compile) : 3 plans + masque, ~100 Ko par jeu. Defaut : l'image du fond ne se raccorde pas verticalement (71 % de
+  pixels differents entre la ligne 183 et la ligne 0 dans l'arbre, 91 % au chateau) : couture toutes les 184 lignes,
+  sauf fond retouche ou en miroir.
+- Variante plus fidele : fond colle horizontalement, fixe verticalement (comme l'original) : gratuit en marchant,
+  tout a recomposer sur les echelles et les chutes, sans code compile (~1,4 fois plus lent qu'aujourd'hui).
+- Estimation par niveau (fond colle, un jeu de tuiles et les creatures d'une zone a la fois, double tampon) :
+  arbre/puits ~750 Ko, chateau ~800 Ko, pour ~590 disponibles. Il resterait ~150-250 Ko a trouver : son (banques de
+  124 Ko par niveau), programme (bss 155 Ko : slab_precalcs d'AGT 32 Ko, listes 24 Ko...), heros retourne au dessin,
+  moins d'images d'animation, pauses de chargement aux passages entre zones.
+
+## Essai : fond colle au decor dans l'arbre (`-DFOND_COLLE=1`, src/souter.cpp)
+Le fond suit le decor dans les deux sens (version 0 seule, recopiee a la place des versions 1-3 pour se repeter
+verticalement ; colonne du fond = camera mod 320) ; lignes deja justes gardees tant que la fenetre reste sur le meme
+groupe de 16 px (comme le puits) ; pas de mode B (le fond y serait a decaler verticalement). Variantes : `SOUTERFC`
+(joystick), `SOUTERFM` (script 1, captures), `SOUTERFP` / `SOUTERFG` (profils, a comparer a `SOUTERP1` / `SOUTERP3`).
+Rendu par defaut inchange (serie de SOUTERL1 identique a master).
+
+| profil (centiemes de VBL par image) | composition | objets | images a 2 / 3 / 4+ VBL |
+|---|---|---|---|
+| script 1, reference (SOUTERP1) | 60 | 29 | 308 / 72 / 5 |
+| script 1, fond colle (SOUTERFP) | 41 | 30 | 298 / 80 / 4 |
+| guerriers, reference (SOUTERP3) | 17 | 55 | 505 / 27 / 3 |
+| guerriers, fond colle (SOUTERFG) | 22 | 87 | 337 / 111 / 23 |
+Gain faible : la fenetre change de groupe une image sur deux en marchant (tout est recompose), et sans mode B les
+objets coutent plus (guerriers). Le gain attendu demanderait de ne composer que la colonne qui entre et de garder le
+mode B (fond decale verticalement dans les lignes B).
+
+### Miroir et "fond qui saute" devant le monstre (2026-10-16)
+- `-DFOND_COLLE=2` : le fond se repete en miroir vertical (periode 368 lignes, marges de 25 lignes remplies) : plus de
+  cassure, des chevrons symetriques ; prefere par le proprietaire (`SOUTERMI`, `SOUTERMJ` devant le monstre ;
+  `SOUTERFJ` : couture simple au meme endroit).
+- `fond_suivre` : decalage du fond garde continu si la camera saute (changement de zone, teleporteur). Le passage de la
+  zone 1 a la zone 2 ne fait en fait pas sauter la camera (series `SOUTERMV` avec et sans : identiques).
+- Le "saut" a l'apparition du monstre (`SOUTERMW`, reference `SOUTERMR`, script 19) : des images de 6-7 VBL (contre
+  5 au plus avec le fond normal) : le monstre (160 x 150) coute plus cher sans le mode B et avec la recomposition
+  complete a chaque groupe ; le fond (colle aux murs) avance alors d'un coup. A regler avec la version rapide
+  (composition de la seule colonne qui entre, mode B garde).
+- Pas encore traite : l'explosion du monstre (lignes 0-149 en mode B, fond du tampon B sans le decalage vertical ni
+  le miroir).
+
+### Version rapide du fond colle (2026-10-16)
+- Chaque groupe (vide, melange, plein) est compose une seule fois, quand il entre dans la fenetre du tampon :
+  `souter_tous` (src/compo_sout.s, variante de `souter_pleins`), appele par `pleins_rect` ; plus aucune composition par
+  image (toutes les lignes "deja justes"). Redessin complet seulement au depart, a un changement de jeu de tuiles
+  (`zone_tuiles`) ou de fond (decalage `fond_suivre`, fond noir) : alors `souter_pleins` + composition par le code
+  compile (plus rapides sur tout l'ecran), lignes B recopiees du fond. Cases changees par `carte_ecrire` : redessinees
+  seules dans chaque tampon (`sale_*`).
+- Mode B garde : le tampon du fond de chaque tampon (`fondb`, rangee dans la place des versions 4-15) repete le motif
+  (`FOND_PERIODE` + 184 lignes) ; une ligne d'ecran montre la rangee `fondb_rangee` ; les objets y sont dessines a
+  partir du debut de leur segment B (comme la liste : un segment ne revient pas en haut du motif). Explosion du monstre
+  (lignes 0-149 en B) correcte.
+- **Exactitude** : 11 images figees (`SOUTERV3`-`V9`, `VA`, `VB`, `VD` : scripts 1, 19, 16, 20 avec explosion) identiques au
+  pixel pres a la reference lente sans mode B (`SOUTERQ*` : `-DFC_LENT -DMODE_B=0`, tout recompose dans le ruban).
+  Rendu par defaut inchange (serie SOUTERL1 identique a master).
+
+| profil (centiemes de VBL par image ; images a 2 / 3 / 4 / 5+ VBL) | composition | objets | images |
+|---|---|---|---|
+| arbre, script 1 : reference `SOUTERP1` | 60 | 29 | 308 / 72 / 2 / 2 |
+| arbre, script 1 : fond colle rapide `SOUTERFP` | **0** | 34 | **420 / 0 / 0** / 2 |
+| guerriers : reference `SOUTERP3` | 17 | 55 | 505 / 27 / 0 / 2 |
+| guerriers : fond colle rapide `SOUTERFG` | **0** | 60 | **527 / 12 / 0** / 2 |
+| monstre zone 2 : reference `SOUTERNM` | 0 | 93 | 76 / 28 / 8 / 5 |
+| monstre zone 2 : fond colle rapide `SOUTERNF` | 0 | 95 | 72 / 30 / 9 / 5 |
+(les 2 dernieres images de chaque ligne : le depart.) Devant le monstre, l'image est faite des objets (le monstre de
+160 x 150) : pas de gain. Reste : au passage dans la zone 2 (`zone_tuiles`), 3 images de ~6 VBL contre ~4,7 avec le
+fond normal (redessin complet des 3 tampons ; diagnostic `-DFC_DIAG`, `SOUTERDF` / `SOUTERDN`).

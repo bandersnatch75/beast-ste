@@ -153,6 +153,79 @@ sp_fin:
 	rts
 
 ; --------------------------------------------------------------
+; void souter_tous(const so_pleins_t *p) : comme souter_pleins, mais tous les groupes (vides : le fond ; melanges et
+; figes : fond masque + tuile ; pleins) : fond colle au decor (souter.cpp, FOND_COLLE), chaque groupe est compose une
+; seule fois, quand il entre dans la fenetre du tampon
+; --------------------------------------------------------------
+	.globl	_souter_tous
+_souter_tous:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	SP_DST(a6),a0
+	move.l	SP_FIN(a6),a4
+	move.l	SP_ANNEAU(a6),d4
+	move.l	SP_COL(a6),a1
+	move.l	SP_FOND(a6),a2
+	move.w	SP_LY(a6),d1
+	move.w	SP_N(a6),d3
+	beq	st_fin
+	move.l	SP_TDATA(a6),d6
+	move.l	SP_TTYPES(a6),d5
+st_tuile:
+	moveq	#0,d0
+	move.b	(a1)+,d0			; tuile
+	mulu	#50,d0				; (t * 25 + ly) * 2
+	move.w	d1,d2
+	add.w	d2,d2
+	add.w	d2,d0
+	move.l	d5,a5
+	add.l	d0,a5				; a5 = type
+	lsl.l	#4,d0
+	move.l	d6,a3
+	add.l	d0,a3				; a3 = masque, plans
+	moveq	#25,d7				; lignes dans cette tuile : min(25 - ly, n)
+	sub.w	d1,d7
+	cmp.w	d3,d7
+	bls.s	.m
+	move.w	d3,d7
+.m:	sub.w	d7,d3
+	subq.w	#1,d7
+.ligne:	move.b	(a5),d0
+	cmp.b	#2,d0
+	bne.s	.fige
+	move.l	4(a3),(a0)			; plein
+	move.l	8(a3),4(a0)
+	bra.s	.pas
+.fige:	tst.b	d0
+	bne.s	.mel
+	move.l	(a2),(a0)			; vide : le fond
+	move.l	4(a2),4(a0)
+	bra.s	.pas
+.mel:	move.l	(a3),d2				; melange, fige : (fond & masque) | tuile
+	move.l	(a2),d0
+	and.l	d2,d0
+	or.l	4(a3),d0
+	move.l	d0,(a0)
+	move.l	4(a2),d0
+	and.l	d2,d0
+	or.l	8(a3),d0
+	move.l	d0,4(a0)
+.pas:	addq.l	#2,a5
+	lea	32(a3),a3
+	lea	320(a2),a2
+	lea	168(a0),a0
+	cmp.l	a4,a0
+	blo.s	.dans
+	sub.l	d4,a0
+.dans:	dbra	d7,.ligne
+	moveq	#0,d1
+	tst.w	d3
+	bne	st_tuile
+st_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
 ; void souter_rangees(const so_rangees_t *p) : tuiles des rangees de la fenetre (11 par rangee : paires, demi-tuile
 ; au bord) : v * 25 et v * 26 (v = variante * 256 + tuile : indices dans ctab et cdeb), plan des lignes 0-24 (entrees
 ; de la ligne 0, puis _souter_fin_segment) et masque des lignes avec des tuiles (OU des lmask). Carte de travail

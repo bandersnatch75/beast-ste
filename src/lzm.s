@@ -11,6 +11,7 @@
 
 	.globl	_lzm_depack
 	.globl	_fond_versions
+	.globl	_fond_versions_pas
 
 	.text
 
@@ -217,7 +218,14 @@ _lzm_depack:
 ; --------------------------------------------------------------
 BLT	=	$ffff8a20
 
+; void fond_versions_pas(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version, u32 pas) : versions de decalage pas,
+; 2 pas, ... < 16 seulement, l'une apres l'autre (pas_version entre deux) : fond reduit (plaine.cpp, FOND_V)
+_fond_versions_pas:
+	move.w	22(sp),fv_pas
+	bra.s	fv_debut
 _fond_versions:
+	move.w	#1,fv_pas
+fv_debut:
 	movem.l	d2-d7/a2-a6,-(sp)
 	move.l	48(sp),a0			; a0 = version 0
 	move.l	52(sp),d5			; d5 = lignes
@@ -237,7 +245,7 @@ _fond_versions:
 	sub.w	#38*8,d0
 	move.w	d0,16(a6)			; $8a30 : de j = 38 a j = 0 de la ligne suivante
 	move.w	#$0203,26(a6)			; $8a3a : HOP source, OP source
-	moveq	#1,d4				; d4 = s
+	move.w	fv_pas,d4			; d4 = s
 	move.l	a0,a2
 .ver:	add.l	d7,a2				; a2 = version s
 	moveq	#0,d3				; d3 = 2 x plan
@@ -276,8 +284,11 @@ _fond_versions:
 	add.l	d6,a3
 	add.l	d6,a4
 	dbra	d2,.l39
-	addq.w	#1,d4
+	add.w	fv_pas,d4
 	cmp.w	#16,d4
-	bne	.ver
+	blo	.ver
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
+
+	.bss
+fv_pas:	ds.w	1

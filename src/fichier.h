@@ -7,6 +7,7 @@
 extern "C" {
 void lzm_depack(const u8 *flux, u8 *dest, u32 taille);
 void fond_versions(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
+void fond_versions_pas(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version, u32 pas);
 }
 
 #ifdef CHRONO_LECTURE
@@ -76,7 +77,7 @@ static u8 *lire_fichier(const char *nom, long *taille)
 
 // versions 1-15 du fond (du fichier, ou a zero dans un fichier compresse) recalculees depuis la version 0 ; VERIF_LECTURE :
 // somme des versions avant et apres (un fichier non compresse doit donner la meme)
-static void fond_regenerer(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version)
+static void __attribute__((unused)) fond_regenerer(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version)
 {
 #ifdef VERIF_LECTURE
 	const u32 *v = (const u32 *)(fond + pas_version), *fin = (const u32 *)(fond + (lignes - 1) * pas_ligne

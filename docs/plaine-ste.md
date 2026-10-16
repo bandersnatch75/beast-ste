@@ -534,3 +534,31 @@ avec les donnees du jeu, foret de gauche et piliers, comparees a la version d'av
 | piliers et ruines (`PLAINEP4`) | 0.31 -> 0.12 | 2.76 -> 2.64 | 50 % -> 55 % |
 | foret de gauche (`PLAINEPL`) | 0.34 -> 0.23 | 3.09 -> 2.93 | 22 % -> 30 % |
 | zone 0 (`PLAINEKZ`) | 0.08 -> 0.04 | 2.39 -> 2.36 | 65.5 % -> 67.8 % |
+
+### Essai de la version 1 Mo : fond reduit a 4 versions (2026-10-16, branche `fond-reduit`)
+But : juger a l'oeil le compromis qui economise le plus de memoire (le fond decale prend 1 Mo sur les ~3,4 Mo de la
+plaine). `-DFOND_V=4` (plaine.cpp) : versions decalees 0, 4, 8, 12 seulement (`PLAINQ8.BIN`, `compacte.py plaine4` ;
+`fond_versions_pas`, src/lzm.s) ; le decalage de chaque bande est arrondi pour que sa position par rapport aux arbres
+(lignes 0-174) ou au mur (herbe) soit un multiple de 4 px, et les lignes en mode B prennent le meme (pas de dechirure
+entre lignes A et B d'une bande). Pas des lignes du fond dans src/compo.s : deplacement des `lea` modifie au chargement.
+Variantes : `PLAINEY1` (jeu), `PLAINEY2`/`PLAINEY3`/`PLAINEY7` (figees, a comparer a `PLAINEW1`/`PLAINEW2`), `PLAINEY4`
+et `PLAINEY5` (memoire, fond reduit / reference), `PLAINEY6` (profil zone 0, comme `PLAINEKZ`).
+- Image figee : une bande sur onze decalee de 2 px (nuages) dans PLAINEY2/Y3, le reste identique ; en mouvement, les
+  bandes lentes avancent par a-coups (position par rapport aux arbres par pas de 4 px) : a juger.
+- Memoire (Hatari, 4 Mo) : plaine 3 600 640 -> **2 832 640 octets** (-768 000 : le fond). Detail (fond reduit) :
+  fichier + fond0b 1 048 Ko, objets + son 924 Ko, preparations 520 Ko, tampons 340 Ko.
+- Vitesse : inchangee (zone 0 : 2.24 VBL en moyenne, comme PLAINEKZ).
+- 21 groupes au lieu de 40 (encore -122 Ko) : pas fait ; le code compile lit le fond d'une traite (`(a0)+`) a partir
+  du groupe j0 (0-19) : il faudrait couper chaque ligne au retour du motif (position variable par bande et par image).
+- Bilan : 2,7 Mo pour un tas d'environ 550-600 Ko sur un STE 1 Mo : le fond n'etait que le premier verrou.
+- Autres essais (meme branche) : `PLAINEY8` (jeu) / `PLAINEY9` (figee) : ciel exact, seule la bande des montagnes
+  arrondie a 4 px (`QUANT_PAS`, `QUANT_Y0`/`QUANT_Y1`) : encore trop saccade (proprietaire). Montagnes ou nuages fixes :
+  aucun gain (le fond est compose par rapport aux arbres, qui defilent : 16 versions quand meme).
+- **Fond par segment** (chargement des versions des seules lignes boisees du segment) : lignes en mode A (un pixel
+  d'arbre dans la fenetre, sous le bandeau) pour chaque fenetre de la zone 0 et 4 (carte de rendu + TTYPES de
+  PLAINM8.BIN) : 0 ligne dans les plaines degagees (cameras 3584-5632, 7168-9728, 10752-12800), **151-153 lignes sur 153**
+  des qu'un arbre est dans la fenetre (un arbre va du sol au haut du ciel). Un segment boise a donc besoin de presque
+  tout le fond : 153 lignes x 5120 octets = 783 Ko (+ 107 Ko pour l'herbe derriere le mur, lignes 179-199, hors des
+  forets) ; un segment degage : 107 Ko. Le decoupage ne regle pas le fond des forets.
+- Conclusion : la version 1 Mo bute sur le fond des forets ; seul un fond decale a chaque image (Blitter, ~3 VBL,
+  etude du 2026-10-15) s'en passe. Arret de la piste propose au proprietaire.

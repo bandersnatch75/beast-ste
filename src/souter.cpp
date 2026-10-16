@@ -109,6 +109,15 @@ AGT_MAIN;
 #define LOGIQUE 1
 #endif
 #endif
+#ifndef FOND_COLLE								// 1 : essai de la version 1 Mo (docs/version-1mo.md) : fond colle au decor (il
+#define FOND_COLLE 0							//  defile avec les murs, dans les deux sens : une seule version decalee ;
+#endif											//  lignes deja justes gardees tant que la fenetre reste sur le meme groupe ;
+												//  2 : idem, le fond se repete en miroir vertical : pas de couture)
+#if FOND_COLLE == 2
+#define FOND_PERIODE (2 * FH)					// (lignes du motif vertical)
+#else
+#define FOND_PERIODE FH
+#endif
 #ifndef MODE_B									// 1 : les lignes sans tuile montrent le fond (rien a composer) ; 0 : toutes en A
 #define MODE_B 1
 #endif
@@ -238,6 +247,7 @@ extern "C"
 {
 	void souter_composer(const so_compo_t *cfg);
 	void souter_pleins(const so_pleins_t *p);
+	void souter_tous(const so_pleins_t *p);
 	struct so_rangees_t;
 	void souter_rangees(const so_rangees_t *p);
 	void souter_segments(const so_segs_t *p);
@@ -262,6 +272,9 @@ extern "C"
 }
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
 static u32 prof[14];
+#ifdef FC_DIAG
+s16 diag_n, diag_img[40], diag[40][14];
+#endif
 static s32 prof_images;							// (PROFIL : images comptees)
 #ifdef TRACE
 static s16 trace[TRACE][13];
@@ -338,6 +351,20 @@ static bool charger(const char *nom)
 	}
 	zone_tuiles(ZONE_DEPART >= 2);
 	fond += (u32)SO_PAD * FOND_LIGNE;			// (marges avant et apres : lignes hors de la fenetre)
+#if FOND_COLLE == 1
+	for (s16 v = 1; v < 4; v++)					// fond colle : version 0 recopiee a la place des versions 1-3 (lignes
+		memcpy((u8 *)fond + (u32)v * FH * FOND_LIGNE, fond, (u32)FH * FOND_LIGNE);	//  0-735 : le fond qui se repete
+												//  verticalement, lu a partir de la ligne FH + y0 mod FH)
+#elif FOND_COLLE == 2
+	{											// miroir : lignes 0-183 le fond, 184-367 retourne, 368-735 encore une fois ;
+		u8 *f = (u8 *)fond;						//  les SO_PAD lignes de marge avant la ligne 0 : la fin du motif (retourne)
+		for (s16 y = 0; y < FH; y++)
+			memcpy(f + (u32)(2 * FH - 1 - y) * FOND_LIGNE, f + (u32)y * FOND_LIGNE, FOND_LIGNE);
+		memcpy(f + (u32)2 * FH * FOND_LIGNE, f, (u32)2 * FH * FOND_LIGNE);
+		for (s16 k = 1; k <= SO_PAD; k++)		// ligne -k = ligne 2 FH - k = le fond, ligne k - 1
+			memcpy(f - (s32)k * FOND_LIGNE, f + (u32)(k - 1) * FOND_LIGNE, FOND_LIGNE);
+	}											//  (lu a partir de la ligne y0 mod 2 FH)
+#endif
 	return true;
 }
 
@@ -354,8 +381,19 @@ static s16 fen_w0, fen_y0;
 
 static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz);
 
+#if FOND_COLLE
+// fond colle : cases de la carte changees, a redessiner dans chaque tampon (bit b de sale_m) quand elles sont visibles
+// (au lieu de tout redessiner) ; liste pleine : tout redessiner
+static const int SALES_MAX = 16;
+static s32 sale_i[SALES_MAX];
+static u8 sale_m[SALES_MAX];
+static s16 sale_n;
+#endif
 static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (groupes pleins compris)
 {
+#if FOND_COLLE
+	sale_n = 0;									// (tout est redessine)
+#endif
 	zone_k = k;
 	const zone_t &z = zones[k];
 	carte = z.carte;
@@ -376,6 +414,22 @@ static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (gro
 static void carte_ecrire(s32 i, u8 t)
 {
 	decor_ver++;
+#if FOND_COLLE
+	{
+		s16 k = 0;
+		while (k < sale_n && sale_i[k] != i)
+			k++;
+		if (k == SALES_MAX)
+			for (s16 b = 0; b < NB_TAMPONS; b++)
+				prec_w[b] = -1000;
+		else
+		{
+			if (k == sale_n)
+				sale_i[sale_n++] = i;
+			sale_m[k] = (1 << NB_TAMPONS) - 1;
+		}
+	}
+#endif
 	((u8 *)carte)[i] = t;
 	cases[3 * i] = 25 * t;
 	cases[3 * i + 1] = 26 * t;
@@ -422,6 +476,9 @@ static void tuiles_animees_dessiner(s16 b, s16 w0, s16 y0)	// cellules visibles 
 }
 #endif
 
+#if FOND_COLLE
+static bool fc_tous = true;						// pleins_rect : tous les groupes (sinon les pleins seuls)
+#endif
 static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 {
 	if (wa >= wz || ya >= yz)
@@ -439,7 +496,14 @@ static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 		p.ttypes = ttypes + (w & 1);
 		p.tdata = (const u8 *)tdata + 16 * (w & 1);
 		p.fond = fond_fen + (s32)FOND_LIGNE * (ya - fen_y0) + 8 * (w - fen_w0);
+#if FOND_COLLE && !defined(FC_LENT)
+		if (fc_tous)
+			souter_tous(&p);					// (fond colle : tous les groupes, une fois quand ils entrent)
+		else
+			souter_pleins(&p);					// (redessin complet : pleins, puis la composition)
+#else
 		souter_pleins(&p);
+#endif
 	}
 }
 
@@ -468,6 +532,17 @@ static void pleins(s16 b, s16 w0, s16 y0)
 static const int B_MAX = 16, B_MIN = 8;		// (un segment B coute ~9000 cycles par image : 2 entrees, 2 segments A)
 static s16 nb_b, b_s[B_MAX], b_e[B_MAX];
 static s16 fen_q;								// colonne du fond au pixel 0 de l'ecran (mode B)
+#if FOND_COLLE
+static s16 fc_dy;
+// mode B, fond colle : rangee du tampon du fond (fondb : le motif repete, FOND_PERIODE + FH lignes) montree a la ligne
+// d'ecran L (les lignes d'un segment B se suivent dans fondb)
+static inline u32 fondb_rangee(s16 y0, s16 L)
+{
+	return (u32)(((y0 + fc_dy + L - Y_DECOR) % FOND_PERIODE + FOND_PERIODE) % FOND_PERIODE);
+}
+#else
+static inline u32 fondb_rangee(s16, s16 L) { return (u32)(L - Y_DECOR); }
+#endif
 
 static void heros_effacer(s16 b)
 {
@@ -541,7 +616,8 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 		{
 			px = qq + x;
 			glo = qq >> 4;
-			ligne = fondb[b] + (u16)(FOND_LIGNE * (L - Y_DECOR));
+			ligne = fondb[b] + FOND_LIGNE * (fondb_rangee(fen_y0, b_s[ib]) + (u32)(L - b_s[ib]));	// (comme la liste :
+																								//  depuis le debut du segment)
 			pas = FOND_LIGNE;
 		}
 		else
@@ -884,17 +960,58 @@ static bool proche(s16 a, s16 b) { return a != b && a - b < 2 && b - a < 2; }
 // Lignes en mode B (lignes d'ecran [s, e) : sans aucun pixel de tuile dans la fenetre, elles montrent le fond, rien a
 // composer) : au moins B_MIN lignes, pas a une ligne d'une autre entree de la liste (ligne 16, bandes de couleurs,
 // autres changements de mode : entrees espacees de 2 lignes au moins)
+#if FOND_COLLE
+// fond colle : decalage du fond (colonne : multiple de 16 ; ligne) garde continu quand la camera saute d'un coup
+// (changement de zone : autre carte, autres coordonnees), sinon le fond sautait au passage de la zone 1 a la zone 2
+static s16 fc_dx, fc_cam, fc_y;
+static u16 fc_complets;							// (mesure : images redessinees en entier)
+static bool fc_complet;							// (image en cours)
+static bool fc_init;
+static void fond_suivre(s16 cam, s16 y0)
+{
+	if (fc_init)
+	{
+		s16 ex = cam - fc_cam, ey = y0 - fc_y;
+		if (ex > 64 || ex < -64 || ey > 64 || ey < -64)
+		{
+			s16 dx = (s16)(((fc_dx - ex) % 320 + 320 + 8) % 320);	// (au groupe de 16 px le plus proche)
+			fc_dx = dx & ~15;
+			fc_dy = (s16)(((fc_dy - ey) % FOND_PERIODE + FOND_PERIODE) % FOND_PERIODE);
+		}
+	}
+	fc_init = true;
+	fc_cam = cam;
+	fc_y = y0;
+}
+#endif
+
 // fcol : colonne du fond au pixel 0 de l'ecran (0-319)
 static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 {
 	s16 w0 = cam >> 4;
 	s16 cf = (s16)((16 * w0 - cam + fcol + 640) % 320);	// colonne du fond au debut du groupe w0
+#if FOND_COLLE
+	s16 yf = (s16)((y0 + fc_dy) % FOND_PERIODE);	// (ligne du fond en haut de la fenetre)
+#if FOND_COLLE == 2
+	const u8 *fv = fond + (u32)FOND_LIGNE * yf + 8 * (cf >> 4);	// (cf : multiple de 16, version 0)
+#else
+	const u8 *fv = fond + (u32)FOND_LIGNE * (FH + yf) + 8 * (cf >> 4);
+#endif
+	const u8 *fv_id = fond + 8 * (cf >> 4) + (s32)FOND_LIGNE * fc_dy;	// (le meme fond pour toute ligne du monde, quel
+																	//  que soit y0 ; fc_dy : apres un saut de camera)
+#else
 	const u8 *fv = fond + (u32)FOND_LIGNE * FH * (cf & 15) + 8 * (cf >> 4);
+	const u8 *fv_id = 0;
+#endif
 #if LOGIQUE
 	if (a_puits || ch_noir)						// le puits : fond noir (couleurs du playfield 2 noires) ; le chateau sans la
-												//  torche (obscurite)
+	{											//  torche (obscurite)
 		fv = fond_noir + (u32)FOND_LIGNE * SO_PAD;
+		fv_id = 0;
+	}
 #endif
+	if (!fv_id)
+		fv_id = fv;
 	// Lignes deja justes dans le ruban de ce tampon (sautees a la composition, comme un segment B) : une ligne de l'anneau
 	// garde le decor de sa ligne du monde tant qu'elle reste visible (les objets y sont effaces par leur sauvegarde) ;
 	// il suffit que le fond derriere elle n'ait pas change : camera, colonne du fond et ligne du haut identiques a la
@@ -911,10 +1028,11 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		#ifdef SANS_SAUT
 		bool ok = false;						// (verification : tout recomposer a chaque image)
 #else
-		bool ok = pu_ok[b] && pu_v[b] == decor_ver && pu_fv[b] == fv && !t_bord && !g_expl && !cles_invalides;
+		bool ok = pu_ok[b] && pu_v[b] == decor_ver && pu_fv[b] == fv_id && !t_bord && !g_expl && !cles_invalides;
 #endif
 		s16 ca = 0, cz = 0;						// lignes du monde communes
-		if (ok && a_puits && pu_cam[b] == cam && y0 - pu_y[b] < FH && pu_y[b] - y0 < FH)
+		if (ok && (a_puits || FOND_COLLE) && (FOND_COLLE ? (pu_cam[b] >> 4) == (cam >> 4) : pu_cam[b] == cam)
+			&& y0 - pu_y[b] < FH && pu_y[b] - y0 < FH)
 		{
 			ca = y0 > pu_y[b] ? y0 : pu_y[b];
 			cz = y0 < pu_y[b] ? y0 + FH : pu_y[b] + FH;
@@ -926,7 +1044,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		}
 		pu_ok[b] = !t_bord && !g_expl;
 		pu_v[b] = decor_ver;
-		pu_fv[b] = fv;
+		pu_fv[b] = fv_id;
 		pu_y[b] = y0;
 		pu_cam[b] = cam;
 		pu_f[b] = fcol;
@@ -960,12 +1078,63 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		}
 	}
 #endif
+#if FOND_COLLE && !defined(FC_LENT)			// (FC_LENT : verification, tout recomposer a chaque image)
+	{											// fond colle : tout est compose quand il entre (pleins) ; tout redessiner
+		static const u8 *t_id[NB_TAMPONS];		//  si le fond (decalage, noir) ou la carte ont change
+		bool noir = fv == fond_noir + (u32)FOND_LIGNE * SO_PAD;
+		const u8 *id = noir ? fond_noir : fond + fc_dx + (s32)FOND_LIGNE * fc_dy;
+		if (id != t_id[b])
+			prec_w[b] = -1000;
+		t_id[b] = id;
+		s16 pw = prec_w[b], py = prec_y[b];
+		fc_complet = w0 - pw >= NG || pw - w0 >= NG || y0 - py >= FH || py - y0 >= FH;
+		if (fc_complet)							// redessin complet (depart, autre jeu de tuiles, autre fond) : les pleins
+			fc_complets++;						//  (souter_pleins) puis la composition par le code compile, plus rapides
+		else									//  sur toute la fenetre que souter_tous
+		{
+			deja_n = 1;							// sinon aucune ligne a composer a chaque image
+			deja_s[0] = Y_DECOR;
+			deja_e[0] = Y_DECOR + FH;
+		}
+	}
+#endif
 	fond_fen = fv;
 	fen_w0 = w0;
 	fen_y0 = y0;
 	fen_q = fcol;
 	PROF(13, heros_effacer(b));
+#if FOND_COLLE && !defined(FC_LENT)
+	fc_tous = !fc_complet;
+#endif
 	PROF(0, pleins(b, w0, y0));
+#if FOND_COLLE && !defined(FC_LENT)
+	fc_tous = true;
+	for (s16 k = 0; k < sale_n; )				// cases de la carte changees (carte_ecrire) : dans ce tampon
+	{
+		if (sale_m[k] & (1 << b))
+		{
+			sale_m[k] &= ~(1 << b);
+			s16 c = (s16)(sale_i[k] / SO_RANGEES), r = (s16)(sale_i[k] % SO_RANGEES);
+			s16 wa = 2 * c, wz = wa + 2, ya = 25 * r, yz = ya + 25;
+			if (wa < w0)
+				wa = w0;
+			if (wz > w0 + NG)
+				wz = w0 + NG;
+			if (ya < y0)
+				ya = y0;
+			if (yz > y0 + FH)
+				yz = y0 + FH;
+			pleins_rect(b, wa, wz, ya, yz);
+		}
+		if (!sale_m[k])
+		{
+			sale_i[k] = sale_i[--sale_n];
+			sale_m[k] = sale_m[sale_n];
+		}
+		else
+			k++;
+	}
+#endif
 #if LOGIQUE
 	tuiles_animees_dessiner(b, w0, y0);
 #endif
@@ -1129,6 +1298,22 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		ss.bs = u_s;
 		ss.be = u_e;
 	}
+#if FOND_COLLE && !defined(FC_LENT)
+	if (fc_complet)								// redessin complet : les lignes B aussi (elles peuvent repasser en A ensuite
+		for (s16 i = 0; i < nb_b; i++)			//  sans etre recomposees) : sans tuile, rien que le fond, recopie
+		{
+			s16 L = b_s[i];
+			while (L < b_e[i])
+			{
+				s16 p = (s16)((y0 + L - Y_DECOR) % R), n = b_e[i] - L;
+				if (p + n > R)
+					n = R - p;					// (fin de l'anneau)
+				copie_rect(fond_fen + (s32)FOND_LIGNE * (L - Y_DECOR), FOND_LIGNE,
+					ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0, RUBAN_LIGNE, 2 * NG, n);
+				L += n;
+			}
+		}
+#endif
 	ss.fv = fv;
 	ss.ruban = ruban[b] + 8 * w0;
 	ss.plan0 = &plan0[0][0];
@@ -1207,7 +1392,7 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 		e.f = E_VIDEO;
 		if (mode_b)
 		{
-			e.adr = (u32)fb + (u16)(FOND_LIGNE * (L - Y_DECOR));
+			e.adr = (u32)fb + FOND_LIGNE * fondb_rangee(fen_y0, L);
 			e.pas = FOND_LIGNE;
 			e.hs = hs_b;
 			e.lw = lw_b;
@@ -1301,6 +1486,10 @@ static void composer(s16 b, s16 cam, s16 y0, s16 fcol)
 		y0 = 0;
 	if (y0 > Y_MAX_B)
 		y0 = Y_MAX_B;
+#if FOND_COLLE
+	fond_suivre(cam, y0);
+	fcol = (s16)(((cam + fc_dx) % 320 + 320) % 320);
+#endif
 	for (s16 k = 0; k < 3; k++)					// couleurs des bandes de cette image
 	{
 		u16 *p = pal_b[b][k];
@@ -1371,7 +1560,9 @@ static void heros_tick(s16 dx, s16 dy)
 // camera libre : camera / 2
 static inline s16 fond_col(s16 cam)
 {
-#if LOGIQUE
+#if FOND_COLLE
+	return (s16)(((cam % 320) + 320) % 320);	// (le fond suit le decor : colonne du groupe w0 multiple de 16)
+#elif LOGIQUE
 	(void)cam;
 	return (s16)((s_fond_p + 320 - 16) % 320);
 #else
@@ -1508,10 +1699,16 @@ static int souter_principal()
 				return echec("memoire insuffisante");
 			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
 		}
+#if FOND_COLLE
+		// (dans la place des versions decalees 4-15, inutiles : le motif repete, FOND_PERIODE + FH lignes)
+		fondb[b] = (u8 *)fond + (u32)FOND_LIGNE * (4 * FH + b * (FOND_PERIODE + FH));
+		memcpy(fondb[b], fond, (u32)FOND_LIGNE * (FOND_PERIODE + FH));
+#else
 		fondb[b] = (u8 *)alloc((s32)FOND_LIGNE * FH);
 		if (!fondb[b])
 			return echec("memoire insuffisante");
 		memcpy(fondb[b], fond, (s32)FOND_LIGNE * FH);
+#endif
 	}
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 	{
@@ -1633,6 +1830,10 @@ static int souter_principal()
 			tour_t[k] = prof[1] + prof[4];		// composition et decoupe
 			tour_nb[k] = nb_b;					// segments B (2 entrees de liste chacun)
 		}
+#endif
+#if FOND_COLLE
+		fc_init = false;						// (nouvelle entree : pas de continuite avec la derniere)
+		fc_dx = fc_dy = 0;
 #endif
 		composer(0, cam, y0, fond_col(cam));
 		liste_active = (u8 *)listes[0];
@@ -1801,7 +2002,22 @@ static int souter_principal()
 				heros_tick(cam - cam_av, y0 - y0_av);
 			}
 			b = tampon_libre(b);
+#ifdef FC_DIAG									// (diagnostic : postes des images longues, en centiemes de VBL)
+			static u32 av_[14];
+			extern s16 diag_n, diag_img[40], diag[40][14];
+			for (s16 k_ = 0; k_ < 14; k_++)
+				av_[k_] = prof[k_];
+#endif
 			PROF(12, composer(b, cam, y0, fond_col(cam)));
+#ifdef FC_DIAG
+			if (prof[12] - av_[12] > 120 && diag_n < 40)
+			{
+				diag_img[diag_n] = (s16)image;
+				for (s16 k_ = 0; k_ < 14; k_++)
+					diag[diag_n][k_] = (s16)((prof[k_] - av_[k_]) * 100 / 246);
+				diag_n++;
+			}
+#endif
 			montrer(b);
 			image++;
 			prof_images++;
@@ -1851,6 +2067,18 @@ static int souter_principal()
 		printf("BENCH tour %d %d %ld %d\r\n", tour_pos[k][0], tour_pos[k][1], (long)(tour_t[k] * 651), tour_nb[k]);
 #endif
 #ifdef TRACE
+#if FOND_COLLE
+	printf("BENCH fond colle : %u images redessinees en entier\r\n", fc_complets);
+#endif
+#ifdef FC_DIAG
+	for (s16 i = 0; i < diag_n; i++)
+	{
+		printf("BENCH image %d :", diag_img[i]);
+		for (s16 k = 0; k < 14; k++)
+			printf(" %d:%d", k, diag[i][k]);
+		printf("\r\n");
+	}
+#endif
 	printf("BENCH affichage : images par duree a l'ecran (0-7 VBL) :");
 	for (s16 k = 0; k < 8; k++)
 		printf(" %ld", (long)liste_hist[k]);
