@@ -138,5 +138,14 @@ Mesure : `PLAINEXM` (plaine 1 Mo : sans premier plan sauf la foret de gauche et 
 | depart (fichier + copies du fond 1 822 Ko, images et son 597, preparations 462, tampons 340) | 3 222 Ko | |
 | `MUR_FENETRE` : le ruban du mur ne tient que la fenetre (recompose en entier, sans objets) | **3 090 Ko** | -131 Ko, identique |
 | `DOUBLE_TAMPON` : 2 tampons au lieu de 3 | (2 944 Ko) | -146 Ko, mais le rendu differe (images figees, et deja dans la plaine normale : `PLAINEW1` en double tampon) : cause non trouvee, pas retenu |
-Prochaine etape : un fichier de la plaine pour 1 Mo (fond en une version + les lignes du mur en 16, pas de code compile ni de
-CTAB, enregistrements des tuiles gardees calcules a l'avance, sans TDATA/TTYPES) : ~-1,5 Mo estimes.
+| plans par ligne (`preparer_lignes`, `retoucher_lignes`) sautes : `composer_lignes` ne sert plus (tuiles seulement dans les intervalles ancres) | 2 964 Ko | -126 Ko, identique |
+| enregistrements des seules tuiles de la carte et du mur | 2 908 Ko | -56 Ko, identique |
+| mur compose par `composer_bord` (groupe par groupe, trous = tuile vide : l'herbe), sans code compile | 2 908 Ko | identique |
+| fichier `PLAIN1M.BIN` (`compacte.py plaine1m`) : FOND en une version (fond0 = le fichier), herbe (lignes 175-199) en 16 versions dans un bloc de plus, ni CODE ni CTAB ; fond ancre calcule par le Blitter a l'entree de chaque intervalle (`fond_version_une`, tampon de 56 Ko : chaque bande a la version de son decalage) | **1 700 Ko** | -1 208 Ko, identique |
+Detail a 1 700 Ko : fichier (version 0 64 Ko, herbe 128, TDATA + TTYPES 230, cartes et palettes 30) et copies du fond (3 x 64)
+650 Ko ; images et son 597 ; enregistrements des tuiles et fond ancre 282 ; tampons 211.
+Vitesse (`PLAINEXV` : profil de la zone 0 avec `PLAINE_1M`) : le mur sans code compile coutait 0.49 VBL par image avec
+`composer_bord` (2.29 VBL, 76 % a 2 VBL) ; `composer_mur` (src/compo.s : ligne par ligne, les 21 groupes) : 0.33 VBL
+(code compile : 0.15) ; zone 0 **2.14 VBL, 87 % a 2 VBL** (avant le fichier 1 Mo : 2.08, 92 %).
+Suite possible : enregistrements des tuiles calcules a l'avance dans le fichier (sans TDATA/TTYPES : ~-230 Ko), double tampon
+(~-145 Ko, a corriger), images (une variante : ~-200 Ko), son (124 Ko).

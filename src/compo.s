@@ -242,6 +242,61 @@ _composer_bord:
 	rts
 
 
+; --------------------------------------------------------------
+; void composer_mur(const mur_t *m) : (1 Mo, plaine.cpp PLAINE_1M) le ruban du mur sans code compile, ligne par
+; ligne, les 21 groupes de la fenetre ; mur_t : +0 l destination (ligne 0, groupe 0 : lignes de 168 octets), +4 w lignes,
+; +8 l -> [lignes] fond de la ligne au groupe 0, +12 l -> [21] donnees du groupe a la ligne 0 de sa tuile (masque),
+; +16 l -> [21] octet de type du groupe a la ligne 0, ou 0 : trou du mur (le fond) ; lignes de tuile : REC octets
+; --------------------------------------------------------------
+	.globl	_composer_mur
+_composer_mur:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	(a6),a1				; a1 = destination
+	move.w	4(a6),d7
+	subq.w	#1,d7
+	move.l	8(a6),a4			; a4 -> fond de chaque ligne
+	moveq	#0,d6				; d6 = ligne * REC
+.ml:	move.l	(a4)+,a0			; a0 = fond de la ligne
+	move.l	12(a6),a2
+	move.l	16(a6),a3
+	moveq	#NG_FEN-1,d5
+.mg:	move.l	(a2)+,d0
+	move.l	(a3)+,d1
+	beq.s	.mv				; trou : le fond
+	move.l	d1,a5
+	move.b	(a5,d6.w),d2			; type (x 4)
+	move.l	d0,a5
+	add.w	d6,a5
+	cmp.b	#8,d2
+	beq.s	.mp
+	bhi.s	.mm
+	tst.b	d2
+	bne.s	.mm
+.mv:	move.l	(a0)+,(a1)+			; vide : le fond
+	move.l	(a0)+,(a1)+
+	dbra	d5,.mg
+	bra.s	.mf
+.mp:	move.l	4(a5),(a1)+			; plein
+	move.l	8(a5),(a1)+
+	addq.l	#8,a0
+	dbra	d5,.mg
+	bra.s	.mf
+.mm:	move.l	(a5),d2				; melange, fige : (fond & masque) | tuile
+	move.l	(a0)+,d3
+	and.l	d2,d3
+	or.l	4(a5),d3
+	move.l	d3,(a1)+
+	move.l	(a0)+,d3
+	and.l	d2,d3
+	or.l	8(a5),d3
+	move.l	d3,(a1)+
+	dbra	d5,.mg
+.mf:	add.w	#REC,d6				; (a1 : 21 groupes = une ligne du ruban plus loin)
+	dbra	d7,.ml
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
 ; void boucle_etalon(long n) : n x dbra (12 cycles par tour sur le bus du ST) : mesure de la part
 ; du processeur prise par les interruptions (son, liste d'affichage)
 	.globl	_boucle_etalon

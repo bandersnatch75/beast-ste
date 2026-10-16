@@ -8,6 +8,7 @@ extern "C" {
 void lzm_depack(const u8 *flux, u8 *dest, u32 taille);
 void fond_versions(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
 void fond_versions_pas(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version, u32 pas);
+void fond_version_une(u8 *fond, u32 lignes, u32 pas_ligne, u32 ecart, u32 s);
 }
 
 #ifdef CHRONO_LECTURE

@@ -12,6 +12,7 @@
 	.globl	_lzm_depack
 	.globl	_fond_versions
 	.globl	_fond_versions_pas
+	.globl	_fond_version_une
 
 	.text
 
@@ -222,9 +223,17 @@ BLT	=	$ffff8a20
 ; 2 pas, ... < 16 seulement, l'une apres l'autre (pas_version entre deux) : fond reduit (plaine.cpp, FOND_V)
 _fond_versions_pas:
 	move.w	22(sp),fv_pas
+	clr.w	fv_une
+	bra.s	fv_debut
+; void fond_version_une(u8 *fond, u32 lignes, u32 pas_ligne, u32 ecart, u32 s) : la seule version de decalage s (1-15),
+; ecrite a fond + ecart (memes pas de ligne) : fond ancre (plaine.cpp, PLAINE_1M)
+_fond_version_une:
+	move.w	22(sp),fv_pas
+	move.w	#1,fv_une
 	bra.s	fv_debut
 _fond_versions:
 	move.w	#1,fv_pas
+	clr.w	fv_une
 fv_debut:
 	movem.l	d2-d7/a2-a6,-(sp)
 	move.l	48(sp),a0			; a0 = version 0
@@ -284,11 +293,15 @@ fv_debut:
 	add.l	d6,a3
 	add.l	d6,a4
 	dbra	d2,.l39
+	tst.w	fv_une
+	bne.s	.fini
 	add.w	fv_pas,d4
 	cmp.w	#16,d4
 	blo	.ver
+.fini:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
 	.bss
 fv_pas:	ds.w	1
+fv_une:	ds.w	1

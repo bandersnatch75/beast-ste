@@ -7,7 +7,10 @@ recalcule au chargement depuis la version 0 (src/lzm.s, fond_versions : version 
 compression par lzm (tools-c/lzm.c, qui verifie la decompression sur place), lue par lire_fichier
 (src/fichier.h).
 
-Usage : compacte.py plaine|plaine4|souter|brut entree sortie
+Usage : compacte.py plaine|plaine4|plaine1m|souter|brut entree sortie
+  plaine1m : version 1 Mo (plaine.cpp -DPLAINE_1M) : FOND = la version 0 seule ([ligne 200][groupe 40]), CODE et CTAB
+    vides, un bloc de plus a la fin : les lignes 175-199 (herbe) en 16 versions ([ligne 25][version 16][groupe 40],
+    versions 1-15 a zero : recalculees au chargement) ;
   plaine4 : comme plaine, fond reduit a 4 versions (decalages 0, 4, 8, 12 : [ligne 200][version 4][groupe 40]) ; essai
     de la version 1 Mo (plaine.cpp -DFOND_V=4) ;
   plaine : fond = bloc 0, [ligne 200][version 16][groupe 40] ;
@@ -91,10 +94,31 @@ def reduire(d, nv):
     return struct.pack(f">{n}L", *res) + b"".join(blocs)
 
 
+def plaine1m(d):
+    """Fichier de la plaine compacte (versions 1-15 a zero) -> version 1 Mo (voir l'usage)."""
+    n = struct.unpack(">L", d[:4])[0] // 4
+    offs = list(struct.unpack(f">{n}L", d[:4 * n])) + [len(d)]
+    lignes = 200
+    f = np.frombuffer(d[offs[0]:offs[1]], np.uint8).reshape(lignes, 16, LIGNE)
+    blocs = [d[offs[k]:offs[k + 1]] for k in range(n)]
+    blocs[0] = f[:, 0].tobytes()
+    blocs[6] = b""                       # CODE
+    blocs[7] = b""                       # CTAB
+    blocs.append(f[175:].tobytes())      # herbe : 16 versions
+    n2 = len(blocs)
+    off, res = 4 * n2, []
+    for b in blocs:
+        res.append(off)
+        off += (len(b) + 3) & ~3
+    return struct.pack(f">{n2}L", *res) + b"".join(b + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
+
+
 def main():
     genre, entree, sortie = sys.argv[1:4]
     d = open(entree, "rb").read()
-    if genre == "plaine4":
+    if genre == "plaine1m":
+        d = plaine1m(compacter("plaine", d))
+    elif genre == "plaine4":
         d = reduire(compacter("plaine", d), 4)
     elif genre != "brut":
         d = compacter(genre, d)

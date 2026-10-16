@@ -58,6 +58,9 @@ AGT_MAIN;
 #ifndef FIGE
 #define FIGE 0
 #endif
+#if defined(PLAINE_1M) && !defined(FICHIER)
+#define FICHIER "PLAIN1M.BIN"					// (1 Mo : fond en une version, herbe en 16, sans code compile : compacte.py)
+#endif
 #ifndef FICHIER
 #define FICHIER "PLAINM8.BIN"		// choix du proprietaire (docs/plaine-ste.md) ; PLAINE.BIN : rendu exact
 #endif
@@ -193,6 +196,11 @@ static const u32 *tdata;
 static const u16 *pal;
 static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
+#ifdef PLAINE_1M
+static const u8 *fondh;							// (1 Mo) l'herbe, lignes 175-199, en 16 versions (le reste du fond : FOND, en une)
+static u8 *anc_buf;								// (1 Mo) fond ancre : lignes 0-174, chaque bande a la version de son decalage
+static const int ANC_PAS = NG_SRC * 8;			//  dans l'intervalle en cours (calcule en y entrant)
+#endif
 static u8 *fond0b[NB_TAMPONS_N];				// sa copie pour chaque tampon (le heros y est dessine, puis efface)
 static u8 *fond0b_bloc;							// les copies, d'un bloc (ECRANS : crane et musique de fin a la mort)
 
@@ -219,7 +227,8 @@ static shifter_ste shift;
 // ruban du mur (lignes 179-199) : defile en materiel avec le mur ; groupe du monde w a mur_ruban + 168 y + 8 w
 static const int MUR_W_MAX = (PL_MUR_NUM * 12400L + PL_MUR_P + 320) / 16 + 32;
 #ifdef MUR_FENETRE								// (1 Mo) le ruban du mur ne tient que la fenetre : il est recompose en entier a
-static const int MUR_TAILLE = RUBAN_LIGNE * PL_MUR_H + 256;	//  chaque fenetre nouvelle et aucun objet n'y va
+static const int MUR_TAILLE = RUBAN_LIGNE * 25 + 256;	//  chaque fenetre nouvelle et aucun objet n'y va (25 lignes :
+														//  composer_bord, PLAINE_1M, ecrit les 25 lignes d'une tuile)
 #define MUR_DEC(w) 0
 #else
 static const int MUR_TAILLE = RUBAN_LIGNE * PL_MUR_H + 8 * MUR_W_MAX + 256;
@@ -248,6 +257,8 @@ extern "C"
 		long rangees, long rang0, long tous);
 	struct passe_t;
 	void objet_passe(const passe_t *p);
+	struct mur_t { u8 *dst; s16 n, libre; const u8 **fond; const u8 **grp; const u8 **typ; };
+	void composer_mur(const mur_t *m);
 	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
 	void liste_vbl();
 	void liste_arret();
@@ -388,7 +399,10 @@ static bool charger(const char *nom)
 	carte = dat + offs[PL_CARTE];
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
-#if FOND_V == 16
+#ifdef PLAINE_1M
+	fondh = dat + offs[PL_NBLOCS];				// (FOND : la version 0 seule ; l'herbe, lignes 175-199, en 16 versions)
+	fond_regenerer((u8 *)fondh, H - AP_H, 16 * NG_SRC * 8, NG_SRC * 8);
+#elif FOND_V == 16
 	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
 #else
 	fond_versions_pas((u8 *)fond, H, FOND_PAS, NG_SRC * 8, 16 / FOND_V);	// (versions 16 / FOND_V, 2 x 16 / FOND_V...)
@@ -412,9 +426,11 @@ static bool charger(const char *nom)
 #endif
 #endif
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
+#ifndef PLAINE_1M								// (1 Mo : pas de code compile)
 	u32 code = (u32)(dat + offs[PL_CODE]);
 	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
 		ctab[i] += code;						// offsets -> adresses
+#endif
 	return true;
 }
 
@@ -460,15 +476,45 @@ static inline s16 nb_bits(u32 m)
 // (preparations au chargement : boucles par pointeurs, sans multiplication ni indice 32 bits par element ; 68000)
 static bool preparer()
 {
+#ifdef PLAINE_1M
+	// (1 Mo : enregistrements des seules tuiles de la carte, et du mur ; les autres : 0)
+	static u8 utile[PL_NTUILES];
+	for (s16 t = 0; t < PL_NTUILES; t++)
+		utile[t] = t >= PL_MUR0;
+	for (s32 i = 0; i < (s32)PL_CARTE_COLS * RANGEES; i++)
+		utile[carte_r[i]] = 1;
+	s16 nu = 0;
+	for (s16 t = 0; t < PL_NTUILES; t++)
+		nu += utile[t];
+	recs = (u8 *)alloc((s32)nu * 25 * REC);
+#else
 	recs = (u8 *)alloc((s32)PL_NTUILES * 25 * REC);
+#endif
+#ifdef PLAINE_1M
+	fond0 = (u8 *)fond;							// (le fichier n'a que la version 0)
+	anc_buf = (u8 *)alloc((s32)AP_H * ANC_PAS);
+	if (!recs || !anc_buf)
+		return false;
+#else
 	fond0 = (u8 *)alloc((s32)H * FOND0_LIGNE);
 	if (!recs || !fond0)
 		return false;
+#endif
 	const u8 *ty = ttypes;
 	const u32 *td = tdata;
 	u8 *r = recs;
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{
+#ifdef PLAINE_1M
+		if (!utile[t])
+		{
+			tuile_recs[t] = 0;
+			lignes_arbre[t][0] = lignes_arbre[t][1] = 0;
+			ty += 50;
+			td += 6 * 25;
+			continue;
+		}
+#endif
 		tuile_recs[t] = (u32)r;
 		u32 a0 = 0, a1 = 0, m = 1;
 		for (s16 ly = 0; ly < 25; ly++, m += m)
@@ -519,6 +565,11 @@ static bool preparer()
 		bande_de[y] = nb_bandes - 1;
 	}
 	bandes_y0[nb_bandes] = H;
+#ifdef PLAINE_1M
+	for (s16 k = 0; k < nb_bandes; k++)			// (lignes 0-174 : le fond ancre, voir composer ; herbe : fondh)
+		fond_bandes[k] = bandes_y0[k] < AP_H ? fond + (s32)bandes_y0[k] * FOND0_LIGNE
+			: fondh + (s32)(bandes_y0[k] - AP_H) * FOND_PAS;
+#else
 	for (s16 k = 0; k < nb_bandes; k++)
 		fond_bandes[k] = fond + (s32)bandes_y0[k] * FOND_PAS;
 	for (s16 y = 0; y < H; y++)
@@ -528,6 +579,7 @@ static bool preparer()
 		for (s16 k = 0; k < FOND0_LIGNE / 4; k++)
 			*d++ = *s++;
 	}
+#endif
 	return true;
 }
 
@@ -681,7 +733,7 @@ static void __attribute__((noinline)) entrees_colonne(curseur_t *cur, u32 nv, u3
 
 // Les 25 lignes d'une rangee de la carte (y = 25 rg + ly) sont traitees ensemble : un mot de 32 bits par colonne (bit
 // ly), seules les lignes qui commencent une entree sont visitees (14 400 entrees pour 134 400 couples ligne, colonne).
-static bool preparer_lignes()
+static bool __attribute__((unused)) preparer_lignes()
 {
 	const u8 *ty = ttypes;
 	for (s16 t = 0; t < PL_NTUILES; t++)
@@ -1408,8 +1460,10 @@ static void prof_init()
 	for (s16 y = 0; y < AP_H; y++)
 		mode_l[y] = LIGNE_A;
 	u32 t0 = prof_temps();
+#ifndef PLAINE_1M								// (1 Mo : pas de plans par ligne)
 	for (s16 i = 0; i < 10; i++)
 		retoucher_lignes(40 + i, modes_a, lg, plans_essai, &suites[0][0], plan_vide2, AP_H);
+#endif
 	prof_essai = prof_temps() - t0;
 	t0 = prof_temps();
 	for (s16 i = 0; i < 10; i++)
@@ -1908,7 +1962,9 @@ static void composer(s16 b, s32 camera_jeu)
 		mur_bascule = false;
 		preparer_plans(w0);
 		PROF(8);
+#ifndef PLAINE_1M
 		retoucher_lignes(w0, mode_l, lg, plans_lignes, &suites[0][0], plan_vide2, AP_H);
+#endif
 		PROF(10);
 		plans_w0 = w0;
 #if PROFIL
@@ -1973,6 +2029,24 @@ static void composer(s16 b, s32 camera_jeu)
 				{
 					o = (s16)((c + anc_u[i][k]) % 320);
 					dans = true;
+#ifdef PLAINE_1M
+					static s16 anc_calc = -1;	// (1 Mo) fond ancre de l'intervalle i : chaque bande a sa version (Blitter)
+					if (anc_calc != i)
+					{
+						for (s16 j = 0; j < nb_bandes && bandes_y0[j] < AP_H; j++)
+						{
+							s16 ya = bandes_y0[j], yb = bandes_y0[j + 1] < AP_H ? bandes_y0[j + 1] : AP_H;
+							u8 *src = (u8 *)fond + (s32)ya * FOND0_LIGNE, *dst = anc_buf + (s32)ya * ANC_PAS;
+							s16 sv = anc_u[i][j] & 15;
+							if (sv)
+								fond_version_une(src, (u32)(yb - ya), FOND0_LIGNE, (u32)(dst - src), (u32)sv);
+							else
+								for (s32 q = 0; q < (s32)(yb - ya) * FOND0_LIGNE / 4; q++)
+									((u32 *)dst)[q] = ((const u32 *)src)[q];
+						}
+						anc_calc = i;
+					}
+#endif
 					break;
 				}
 				d = anc_d[i][k];
@@ -2005,7 +2079,11 @@ static void composer(s16 b, s32 camera_jeu)
 		if (j0 >= 20)
 			j0 -= 20;
 		cfg.b[cfg.nb].n = y1 - y0;
+#ifdef PLAINE_1M
+		cfg.b[cfg.nb].src = anc_buf + (s32)y0 * ANC_PAS + j0 * 8;	// (la version est deja celle de la bande)
+#else
 		cfg.b[cfg.nb].src = fond_bandes[k] + (((u & 15) >> FOND_Q) * NG_SRC + j0) * 8;
+#endif
 		cfg.nb++;
 	}
 	PROF(1);
@@ -2033,7 +2111,11 @@ static void composer(s16 b, s32 camera_jeu)
 		for (s16 k = 0; k < cfg.nb; k++)
 			for (s16 i = 0; i < cfg.b[k].n && y < AP_H; i++, y++)
 			{
+#ifdef PLAINE_1M
+				bl[y].decalage = (u32)i * ANC_PAS;
+#else
 				bl[y].decalage = (u32)i * FOND_PAS;
+#endif
 				bl[y].src = &cfg.b[k].src;
 			}
 		for (s16 w = w0; w < w0 + NG; w++)
@@ -2044,6 +2126,9 @@ static void composer(s16 b, s32 camera_jeu)
 	if (!meme)
 		anc_prec[b] = en_titre ? -1 : anc_i;
 	if (anc_i < 0)
+#endif
+#ifdef PLAINE_1M
+	if (false)									// (1 Mo : hors des intervalles ancres, aucune tuile a l'ecran)
 #endif
 	if (!en_titre && !meme)						// (ecran de titre : aucune ligne du ruban affichee ; il est recompose
 	{											//  en entier au debut de la partie : fenetre_prec)
@@ -2126,7 +2211,42 @@ static void composer(s16 b, s32 camera_jeu)
 #if BENCH_PARTIE != 9
 		PROF(4);
 		if (!meme || mur_w0 != mur_prec[b])		// (camera identique : le mur aussi, sauf s'il vient de reapparaitre)
+		{
+#ifdef PLAINE_1M
+			// (1 Mo : sans code compile) composer_mur (src/compo.s) : ligne par ligne, les 21 groupes de la fenetre ; tuile
+			// du mur PL_MUR0 + colonne mod 10, ou trou (le fond : l'herbe) ; fond de chaque ligne : celui de cm
+			static const u8 *fl[PL_MUR_H], *grp[NG], *typ[NG];
+			s16 i = 0;
+			for (s16 k = 0; k < cm.nb && i < PL_MUR_H; k++)
+				for (s16 j = 0; j < cm.b[k].n && i < PL_MUR_H; j++, i++)
+					fl[i] = cm.b[k].src + (s32)j * FOND_PAS;
+			u16 c10;
+			divu16((u32)(mur_w0 >> 1), 10, &c10);
+			for (s16 w = mur_w0; w < mur_w0 + NG; w++)
+			{
+				s16 g = w - mur_w0;
+				if (dans_trou(w))
+					typ[g] = 0;
+				else
+				{
+					const u8 *r = (const u8 *)tuile_recs[PL_MUR0 + c10];
+					grp[g] = r + ((w & 1) ? 16 : 4);
+					typ[g] = r + ((w & 1) ? 3 : 2);
+				}
+				if ((w & 1) && ++c10 == 10)
+					c10 = 0;
+			}
+			static mur_t mt;
+			mt.dst = rm;
+			mt.n = PL_MUR_H;
+			mt.fond = fl;
+			mt.grp = grp;
+			mt.typ = typ;
+			composer_mur(&mt);
+#else
 			composer_code(&cm);
+#endif
+		}
 		mur_prec[b] = mur_w0;
 		PROF(9);
 #endif
@@ -2325,7 +2445,11 @@ static const char *plaine_charger(const char *ecran = 0)
 	CHRONO_PAS("titre charge");
 	preparer_tables_code();
 	preparer_suites();
+#ifdef PLAINE_1M								// (1 Mo : pas de plans par ligne, composer_lignes ne sert pas : les tuiles ne
+	if (!preparer())							//  sont visibles que dans les intervalles ancres, composees par composer_bord)
+#else
 	if (!preparer() || !preparer_lignes())
+#endif
 		return "memoire insuffisante";
 	MEM_TRACE("prepare");
 	CHRONO_PAS("prepare");
