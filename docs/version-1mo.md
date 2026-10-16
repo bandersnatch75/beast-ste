@@ -192,3 +192,18 @@ flux identiques partages (483 sur 568) ; index [tuile][groupe] -> decalage ; les
 decompresse 310 -> 237 Ko ; libre apres le chargement de la plaine sur 1 Mo : 316 -> **385 Ko** (programme +3 Ko).
 Identique : 9 paires `PLAINESA`-`SI` / `PLAINERA`-`RI`, 10 paires `PLAINEHH`-`HQ` / `PLAINEOH`-`OQ` ; vitesse (`PLAINEXV`)
 inchangee : 2.31 VBL. Il manque ~240 Ko.
+
+### Copies du fond de mode B (`fond0b`, 2 x 64 Ko) : etude (2026-10-17)
+Lignes de mode B (sans premier plan : en 1 Mo presque tout l'ecran hors des intervalles ancres) : le Shifter lit le fond
+directement (40 groupes, 2 motifs de 320 px, fenetre de 21 groupes et HSCROLL : toutes les positions servent). Une copie
+par tampon parce que les objets y sont dessines (`objet_e`) puis effaces depuis `fond0` (`objets_effacer`).
+- Les objets ne descendent jamais sous AP_H (`bas`) ni ne montent dans le bandeau (`bandeau_h` >= BANDEAU = 22 ; titre
+  97) : les lignes 0-21 et 175-199 des copies ne servent pas (175 commence toujours une bande : une entree de la liste,
+  qui peut pointer dans `fond0`). Mesure (`PLAINEXV`, tour de la zone 0) : des objets jusqu'a la ligne 22 (camera
+  9206) : le ciel en recoit, rien d'autre a retirer. Gain : 47 lignes x 320 x 2 = **30 Ko**, sans changement d'image.
+- Contrainte : l'ecran de mort (`ecran_fin`) emprunte `fond0b_bloc` : crane 32 000 + SONFIN 78 232 + corrections
+  (~112 Ko) ; le bloc reduit (98 Ko) ne le tient plus : crane ailleurs (un ruban, 46 Ko, ou `anc_buf`, 56 Ko) et ce
+  tampon recompose ensuite. Ecrans de chargement : une image de 32 Ko, tient.
+- Plus loin (non retenu) : ne copier par tampon que les lignes ou il y a des objets, les autres lues dans `fond0`
+  (jusqu'a ~-90 Ko) : des entrees de liste en haut et en bas de chaque objet a chaque image (ecart de 2 lignes,
+  palettes), et ~320 octets recopies par ligne d'objet et par image : complexe et plus lent.
