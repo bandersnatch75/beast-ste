@@ -165,3 +165,15 @@ zone 4 (tuiles pas portees) et l'au-dela du niveau.
   en rouge et jaune devant le chateau (demande du proprietaire). Places : rouge = celle de WELCOME (comme LIGHT!), jaune
   a94 = place 2 (gris clair aaa, que le heros n'utilise pas sur ces lignes), ecrite a la ligne 76 (`TORCHE_LIGNE`) a
   partir de `LIGHT_CAMERA` (le mur du chateau cache les nuages). Manche : bruns violaces (434/323, places stables).
+
+## Images sans groupes de bord dans les plans (2026-10-16)
+Format des images (OBJETS.BIN, OBJFIN.BIN, IMG des souterrains, grand arbre et menu du titre) : le masque garde ses
+lignes de w + 2 mots (mots 0 et w + 1 vides), les plans n'ont plus que les w groupes de l'image. `objet_passe`
+dessine les plans a travers le masque decale (masques de fin) : ce que le Blitter lit avant ou apres l'image (le mot
+lu d'avance, le debordement d'un groupe quand l'image est decalee : une autre ligne) ne se voit pas. Les lecteurs
+(`objet_e`, `objet_fixe`, `dessiner_image`, `image_fixe`) pointent la source un groupe avant (mot lu d'avance).
+- Rendu identique au pixel pres : 16 images figees (PLAINEW1/W2, SOUTERO1-O6, SOUTERL8, C9, CA, CD, B9, JB, N2, N3)
+  identiques a master ; titre et zone 10 verifies a l'oeil.
+- Memoire : OBJETS.BIN 775 -> 448 Ko, OBJFIN.BIN 451 -> 258 Ko, SOUTERR6.BIN 2868 -> 2705 Ko, CHATEAU.BIN 2520 -> 2222 Ko,
+  JETPACK.BIN 2554 -> 2256 Ko. Jeu complet (BEASTMM) : marge du tas avec la plaine 75 -> 403 Ko. Les variantes avec
+  PLAINE.BIN (PLAINEF4, PLAINEF8...) tiennent de nouveau en 4 Mo.

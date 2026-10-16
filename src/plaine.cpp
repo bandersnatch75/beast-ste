@@ -1442,7 +1442,7 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 	if (y0 >= y1 || x <= -16 * (w + 1) || x >= 320)
 		return;
 	const u8 *msk0 = base + ll(e + 4);
-	u16 spas = (u16)(8 * (w + 2)), mpas = (u16)(2 * (w + 2));
+	u16 spas = (u16)(8 * w), mpas = (u16)(2 * (w + 2));	// (plans : w groupes par ligne ; masque : w + 2, les bords vides)
 	trace_t *tr = traces[d_b];
 	s16 &ntr = nb_traces[d_b];
 	const segment_t *sg = segs;
@@ -1486,7 +1486,7 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 			p.dst = ligne + 8 * (s32)(g + i0);
 			p.dpas = pas;
 			p.n = n;
-			p.src = base + ll(e + 8 + 4 * z) + mulu16(l, spas) + 8 * i0;
+			p.src = base + ll(e + 8 + 4 * z) + mulu16(l, spas) + 8 * i0 - 8;	// (groupe du mot lu d'avance : i0 - 1)
 			p.spas = spas;
 			p.mots = i1 - i0;
 			p.msk = msk0 + mulu16(l, mpas) + 2 * i0;
@@ -1555,8 +1555,8 @@ static void objet_fixe(u8 *tampon, s16 pas, s16 img, s16 x, s16 y)
 	p.dst = tampon + mulu16(y, pas) + 8 * (x >> 4);
 	p.dpas = pas;
 	p.n = h;
-	p.src = ob_data + ll(e + 8);
-	p.spas = 8 * (w + 2);
+	p.src = ob_data + ll(e + 8) - 8;			// (groupe du mot lu d'avance : avant l'image)
+	p.spas = 8 * w;
 	p.mots = s ? w + 1 : w;
 	p.msk = ob_data + ll(e + 4);
 	p.mpas = 2 * (w + 2);

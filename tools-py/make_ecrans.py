@@ -315,7 +315,7 @@ def arbre():
     ste3 = [ste([((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17]) for c in coul]
     print(f"arbre : {ww} x {hh}, couleurs {[hex(c) for c in coul]}")
     return (struct.pack(">3H", w, hh, y0) + struct.pack(f">{ARBRE_COUL}H", *ste3)
-            + masque.astype(">u2").tobytes() + plans.astype(">u2").tobytes())
+            + masque.astype(">u2").tobytes() + plans[:, 1:w + 1].astype(">u2").tobytes())
 
 
 def main():

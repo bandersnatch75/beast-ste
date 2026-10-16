@@ -516,7 +516,7 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 		return;
 	s16 w = lw(e);
 	const u8 *plans = img_dat + ll(e + 4), *masque = img_dat + ll(e + 8);
-	s16 spas = 8 * (w + 2), mpas = 2 * (w + 2);
+	s16 spas = 8 * w, mpas = 2 * (w + 2);		// (plans : w groupes par ligne ; masque : w + 2, les bords vides)
 	s16 qq = fen_q;
 	s16 L = Y_DECOR + y, Lf = L + h;
 	if (L < Y_DECOR)							// (saut : coupe en haut de la fenetre)
@@ -570,7 +570,7 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 		pa.dst = ligne + 8 * (g + i0);
 		pa.dpas = pas;
 		pa.n = n;
-		pa.src = plans + spas * l + 8 * i0;
+		pa.src = plans + spas * l + 8 * i0 - 8;	// (groupe du mot lu d'avance : i0 - 1)
 		pa.spas = spas;
 		pa.mots = i1 - i0;
 		pa.msk = masque + mpas * l + 2 * i0;
@@ -820,8 +820,8 @@ static void image_fixe(u8 *tampon, s16 img, s16 x, s16 y)
 	p.dst = tampon + (u16)(BANDEAU_LIGNE * y) + 8 * (x >> 4);
 	p.dpas = BANDEAU_LIGNE;
 	p.n = lw(e + 2);
-	p.src = img_dat + ll(e + 4);
-	p.spas = 8 * (w + 2);
+	p.src = img_dat + ll(e + 4) - 8;			// (groupe du mot lu d'avance : avant l'image)
+	p.spas = 8 * w;
 	p.mots = s ? w + 1 : w;
 	p.msk = img_dat + ll(e + 8);
 	p.mpas = 2 * (w + 2);
