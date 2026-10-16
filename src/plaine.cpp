@@ -2229,6 +2229,8 @@ static void plaine_activer()
 		{
 			for (s16 k = 0; k < 7; k++)
 				pw[y * 16 + 1 + k] = pb[k];
+			if (finale)							// (zone 10, ciel rouge : fond du bandeau noir, comme dans les souterrains)
+				pw[y * 16 + BANDEAU_FOND] = 0;
 			for (s16 k = 0; k < 8; k++)
 				pw[y * 16 + 8 + k] = pd[k];
 		}
