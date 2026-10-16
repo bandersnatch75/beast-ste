@@ -2012,7 +2012,10 @@ static s16 tampon_libre(s16 b)
 	{
 		b = b + 1 == NB_TAMPONS ? 0 : b + 1;
 		u8 *l = (u8 *)listes[b];
-		if (l != liste_armee && l != liste_attente)
+		// (l'attente d'abord : si le VBL arme l'image en attente entre les deux lectures, ce tampon-la a deja ete ecarte
+		// comme en attente ; dans l'autre ordre, il passait pour libre : dessin dans le tampon affiche, puis
+		// preparer_liste bloque en attendant qu'il ne le soit plus. Rare en triple tampon, mais possible : jeu fige)
+		if (l != liste_attente && l != liste_armee)
 			return b;
 	}
 }
