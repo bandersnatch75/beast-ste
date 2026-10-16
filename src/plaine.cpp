@@ -81,6 +81,10 @@ AGT_MAIN;
 #if defined(ANCRE_CAMERA) && !defined(ANCRES)	// (un seul intervalle : de ANCRE_CAMERA a la fin, reference au debut)
 #define ANCRES { { ANCRE_CAMERA, 32767, ANCRE_CAMERA } }
 #endif
+#ifdef ANCRES
+static const s32 ancres[][3] = ANCRES;			// fond ancre : intervalles de cameras { a, b, r } (voir composer)
+static const s16 NA = sizeof(ancres) / sizeof(ancres[0]);
+#endif
 #ifndef QUANT_PAS								// arrondi de la position des bandes par rapport aux arbres (px) : celui du
 #define QUANT_PAS (16 / FOND_V)				//  fond reduit ; QUANT_Y0-Y1 : seulement les bandes qui commencent dans ces
 #endif										//  lignes (ex. 97-170 : les montagnes ; essai, docs/plaine-ste.md)
@@ -225,7 +229,7 @@ extern "C"
 		long n);
 	struct bord_ligne_t;
 	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const bord_ligne_t *lignes, long k8,
-		long rangees, long rang0);
+		long rangees, long rang0, long tous);
 	struct passe_t;
 	void objet_passe(const passe_t *p);
 	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
@@ -1926,8 +1930,6 @@ static void composer(s16 b, s32 camera_jeu)
 		// (le fond n'est plus a la position de l'original apres un intervalle de reference a : invisible)
 		if (zone != 10 && y0 < AP_H)
 		{
-			static const s32 ancres[][3] = ANCRES;	// { a, b, r }
-			static const s16 NA = sizeof(ancres) / sizeof(ancres[0]);
 			static s16 anc_u[NA][16], anc_d[NA][16];	// position par rapport au premier plan ; ecart apres l'intervalle
 			static bool anc_fait;
 			if (!anc_fait)
@@ -1992,6 +1994,41 @@ static void composer(s16 b, s32 camera_jeu)
 	}
 	PROF(1);
 #if BENCH_PARTIE != 9
+#ifdef ANCRES
+	// fond ancre (essai 1 Mo) : le fond ne bouge pas par rapport au premier plan dans l'intervalle ; une image dans le meme
+	// intervalle que la derniere de ce tampon ne compose que les colonnes qui entrent dans sa fenetre, tous les groupes
+	// (composer_bord, tous) ; la premiere de l'intervalle : toute la fenetre de meme
+	s16 anc_i = -1;
+#ifndef ANCRE_LENT								// (ANCRE_LENT : verification, tout recomposer a chaque image)
+	if (zone != 10)
+		for (s16 i = 0; i < NA && camera >= ancres[i][0]; i++)
+			if (camera <= ancres[i][1])
+			{
+				anc_i = i;
+				break;
+			}
+#endif
+	static s16 anc_prec[NB_TAMPONS] = { -1, -1, -1 };
+	if (anc_i >= 0 && !en_titre && !meme)
+	{
+		s16 pa = anc_prec[b] == anc_i ? pw0 : -1000;
+		static bord_ligne_t bl[AP_H];			// (fond de chaque ligne : comme bord_lignes)
+		s16 y = 0;
+		for (s16 k = 0; k < cfg.nb; k++)
+			for (s16 i = 0; i < cfg.b[k].n && y < AP_H; i++, y++)
+			{
+				bl[y].decalage = (u32)i * FOND_PAS;
+				bl[y].src = &cfg.b[k].src;
+			}
+		for (s16 w = w0; w < w0 + NG; w++)
+			if (w < pa || w >= pa + NG)
+				composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bl, 8 * (w - w0),
+					RANGEES, 0, 1);
+	}
+	if (!meme)
+		anc_prec[b] = en_titre ? -1 : anc_i;
+	if (anc_i < 0)
+#endif
 	if (!en_titre && !meme)						// (ecran de titre : aucune ligne du ruban affichee ; il est recompose
 	{											//  en entier au debut de la partie : fenetre_prec)
 	composer_lignes(&cfg);
@@ -2017,9 +2054,9 @@ static void composer(s16 b, s32 camera_jeu)
 	for (s16 w = w0; w < w0 + NG; w++)
 		if (w < pw0 || w >= pw0 + NG)
 		{
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0);
+			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0, 0);
 #if BENCH_PARTIE == 5
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0);
+			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0, 0);
 #endif
 		}
 	}

@@ -118,3 +118,14 @@ ancrage : captures). Prototype visuel : le fond reste en 16 versions en memoire.
   `PLAINEXZ` (profil zone 0 : moyenne 2.19 VBL, 83.5 % d'images a 2 VBL ; avec tous les arbres 2.24 / 68 %, sans premier
   plan 2.04 / 90 %). La foret coute encore sa composition par image (piste : comme les souterrains, ne composer que ce
   qui entre, le fond y etant ancre).
+
+### Foret ancree : ne composer que ce qui entre (2026-10-16)
+Dans un intervalle ancre, le fond ne bouge pas par rapport au premier plan : le ruban d'un tampon reste juste. Une image
+dans le meme intervalle que la derniere de son tampon ne compose que les colonnes qui entrent dans sa fenetre, tous les
+groupes (`composer_bord`, 9e argument `tous` : vides = le fond, melanges = comme les figes, tuiles vides = le fond sur
+25 lignes) ; la premiere image de l'intervalle compose toute la fenetre de meme ; plus de `composer_lignes`.
+- Exact : 9 images figees (`PLAINESA`-`SI` : foret, puits, entree du chateau) identiques a la composition complete
+  (`PLAINERA`-`RI`, `-DANCRE_LENT`). Jeu par defaut inchange (PLAINEW1/W2 = master).
+- Foret de gauche (cameras 640-3200, `PLAINEXF` / `PLAINEXL`) : **2.47 -> 2.03 VBL** en moyenne, images a 2 VBL
+  63 % -> **98 %**. Zone 0 (`PLAINEXZ`) : 2.19 -> **2.08**, 92 % a 2 VBL (plaine actuelle avec tous les arbres :
+  2.24 / 68 %).

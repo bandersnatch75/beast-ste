@@ -165,7 +165,8 @@ _composer_bord:
 	beq.s	.g0
 	moveq	#16,d4
 	moveq	#3,d5
-.g0:	move.l	ARGS+24(sp),d6			; rangees
+.g0:	move.l	ARGS+32(sp),d7			; d7 = tous (0 : pleins et figes seulement)
+	move.l	ARGS+24(sp),d6			; rangees
 	subq.w	#1,d6
 	move.l	ARGS+28(sp),d0			; premiere rangee
 	beq.s	.rang
@@ -185,9 +186,20 @@ _composer_bord:
 	moveq	#TUILE_H-1,d3
 .bl:	move.b	(a5,d5.w),d0
 	cmp.b	#8,d0
-	blo.s	.bn				; vide, melange : la boucle principale
-	bne.s	.fige
-	move.l	4(a5,d4.w),(a1)			; plein
+	bhi.s	.fige
+	beq.s	.plein
+	tst.w	d7				; vide, melange : la boucle principale (sauf tous :
+	beq.s	.bn				;  plaine.cpp, fond ancre)
+	tst.b	d0
+	bne.s	.fige				; melange : comme fige
+	move.l	4(a6),a0			; vide : le fond
+	move.l	(a0),a0
+	add.l	(a6),a0
+	add.l	d1,a0
+	move.l	(a0),(a1)
+	move.l	4(a0),4(a1)
+	bra.s	.bn
+.plein:	move.l	4(a5,d4.w),(a1)			; plein
 	move.l	8(a5,d4.w),4(a1)
 .bn:	lea	REC(a5),a5
 	lea	RUBAN_LIGNE(a1),a1
@@ -209,8 +221,22 @@ _composer_bord:
 	or.l	8(a5,d4.w),d0
 	move.l	d0,4(a1)
 	bra.s	.bn
-.rvide:	lea	TUILE_H*RUBAN_LIGNE(a1),a1	; tuile vide : 25 lignes sans rien
+.rvide:	tst.w	d7
+	bne.s	.rvt
+	lea	TUILE_H*RUBAN_LIGNE(a1),a1	; tuile vide : 25 lignes sans rien
 	lea	TUILE_H*8(a6),a6
+	dbra	d6,.rang
+	bra.s	.bfin
+.rvt:	moveq	#TUILE_H-1,d3			; (tous : tuile vide, le fond sur ses 25 lignes)
+.rvl:	move.l	4(a6),a0
+	move.l	(a0),a0
+	add.l	(a6),a0
+	add.l	d1,a0
+	move.l	(a0),(a1)
+	move.l	4(a0),4(a1)
+	lea	RUBAN_LIGNE(a1),a1
+	addq.l	#8,a6
+	dbra	d3,.rvl
 	dbra	d6,.rang
 .bfin:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
