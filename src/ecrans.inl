@@ -623,7 +623,11 @@ static void ecran_fin(bool jingle = true)
 	volatile u16 *l = liste_crane;				// liste sans entree : ecran noir d'abord (les copies du fond
 	l[0] = 0;									//  vont etre ecrasees)
 	l[1] = 0;
+#ifdef FOND0B_REDUIT
+	u8 *crane = ruban[0];						// (copies reduites : la musique de fin seule y tient ; le ruban 0 est
+#else											//  recompose en entier ensuite, fenetre_prec)
 	u8 *crane = fond0b_bloc;
+#endif
 	l[4] = (u16)((u32)crane >> 16);
 	l[5] = (u16)(u32)crane;
 	l[6] = 0;									// HSCROLL, LINEWID
@@ -633,7 +637,13 @@ static void ecran_fin(bool jingle = true)
 	liste_attente = (u8 *)l;
 	while (*(u8 *volatile *)&liste_active != (u8 *)l) { }
 	attendre_vbl(1);
+#ifdef FOND0B_REDUIT
+	u8 *fs = fond0b_bloc, *fc = fs + 80000;
+	static_assert((s32)NB_TAMPONS * (FB_Y1 - FB_Y0) * FOND0_LIGNE >= 80000 + 4096, "ecran_fin : musique de fin");
+	static_assert(RUBAN_TAILLE - 255 >= 32000, "ecran_fin : crane");
+#else
 	u8 *fs = crane + 32000, *fc = fs + 80000;
+#endif
 	long nc = -1;
 	bool ok = lire_dans("CRANE.BIN", (u8 *)crane_pal[0], 32) == 32 && lire_dans("CRANE.BIN", crane, 32032) == 32032;
 	if (ok)
@@ -678,6 +688,11 @@ static void ecran_fin(bool jingle = true)
 	liste_pal0 = noir;							// (reste noire : seule la liste du crane n'a pas sa palette ;
 	attendre_vbl(1);							//  la premiere image de l'ecran de titre la remplace)
 	recopier_fond0b();
+#ifdef FOND0B_REDUIT
+	for (s16 b = 0; b < NB_TAMPONS; b++)		// (le crane etait dans le ruban 0)
+		fenetre_prec[b] = -1000;
+	plans_deja = false;
+#endif
 	son_init(son_image, son_corr, 0, son_tampons, SON_FREQ);	// banque de la plaine (deja corrigee)
 }
 

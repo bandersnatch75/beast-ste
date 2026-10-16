@@ -207,3 +207,10 @@ par tampon parce que les objets y sont dessines (`objet_e`) puis effaces depuis 
 - Plus loin (non retenu) : ne copier par tampon que les lignes ou il y a des objets, les autres lues dans `fond0`
   (jusqu'a ~-90 Ko) : des entrees de liste en haut et en bas de chaque objet a chaque image (ecart de 2 lignes,
   palettes), et ~320 octets recopies par ligne d'objet et par image : complexe et plus lent.
+2026-10-17 : copies du fond reduites (`FOND0B_REDUIT`, avec `PLAINE_1M`) : lignes `BANDEAU`-174 seulement (`FB_Y0`,
+`FB_Y1` ; `fond0b[b]` decale comme si la copie commencait a la ligne 0), les lignes 175-199 de mode B lues dans `fond0`
+(une bande commence a AP_H : son entree de liste pointe dans `fond0`). Ecran de mort : la musique de fin dans
+`fond0b_bloc`, le crane dans le ruban 0 (recompose ensuite : `fenetre_prec`). 2 x 64 -> 2 x 48 Ko ; libre apres la
+plaine sur 1 Mo : 385 -> **415 Ko** ; vitesse inchangee (2.31). Identique : 19 paires S/R et H/O ; `BEASTMR` (jeu complet,
+mort, crane, titre, avec `FOND0B_REDUIT`) = `BEASTM` au pixel pres, en avance de 7 a 24 VBL (recopies plus courtes),
+sauf le texte d'un ecran de chargement (il suit la duree des lectures). Il manque ~205 Ko.

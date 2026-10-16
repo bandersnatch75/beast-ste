@@ -205,14 +205,22 @@ static const int ANC_PAS = NG_SRC * 8;			//  dans l'intervalle en cours (calcule
 #endif
 static u8 *fond0b[NB_TAMPONS_N];				// sa copie pour chaque tampon (le heros y est dessine, puis efface)
 static u8 *fond0b_bloc;							// les copies, d'un bloc (ECRANS : crane et musique de fin a la mort)
+#ifdef PLAINE_1M
+#define FOND0B_REDUIT							// (1 Mo) les copies n'ont que les lignes ou vont les objets : sous le
+#endif											//  bandeau, au-dessus de l'herbe ; les lignes 175-199 lues dans fond0
+#ifdef FOND0B_REDUIT
+static const int FB_Y0 = BANDEAU, FB_Y1 = AP_H;	// (fond0b[b] : comme si la copie commencait a la ligne 0)
+#else
+static const int FB_Y0 = 0, FB_Y1 = H;
+#endif
 
 static void recopier_fond0b()
 {
 	for (s16 b = 0; b < NB_TAMPONS_N; b++)
 	{
-		u32 *d = (u32 *)fond0b[b];
-		const u32 *sr = (const u32 *)fond0;
-		for (s32 k = 0; k < (s32)200 * 320 / 4; k++)
+		u32 *d = (u32 *)(fond0b[b] + (s32)FB_Y0 * FOND0_LIGNE);
+		const u32 *sr = (const u32 *)(fond0 + (s32)FB_Y0 * FOND0_LIGNE);
+		for (s32 k = 0; k < (s32)(FB_Y1 - FB_Y0) * 320 / 4; k++)
 			d[k] = sr[k];
 	}
 }
@@ -1220,7 +1228,8 @@ static inline void registres(affichage_t &a, s16 y, s16 b, s16 w0, s32 camera, c
 	else if (mode_l[y] == LIGNE_B)
 	{
 		s16 p = p0[bande_de[y]];
-		a.adr = (u32)fond0b[b] + off_fond0[y] + 8 * (u32)(u16)(p >> 4);
+		a.adr = (u32)(y >= FB_Y1 ? fond0 : fond0b[b]) + off_fond0[y] + 8 * (u32)(u16)(p >> 4);	// (sous FB_Y1 :
+																	//  aucun objet, une bande commence a AP_H)
 		a.hs = p & 15;
 		a.lw = a.hs ? (FOND0_LIGNE - 168) / 2 : (FOND0_LIGNE - 160) / 2;
 	}
@@ -2709,7 +2718,7 @@ static int echec(const char *m, const char *nom = "")
 // par charg_fin), 0 : ecran noir.
 static const char *plaine_charger(const char *ecran = 0)
 {
-	fond0b_bloc = (u8 *)alloc((s32)NB_TAMPONS * H * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin et les ecrans
+	fond0b_bloc = (u8 *)alloc((s32)NB_TAMPONS * (FB_Y1 - FB_Y0) * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin et les ecrans
 	if (!fond0b_bloc)												//  de chargement s'en servent)
 		return "memoire insuffisante";
 #if ECRANS
@@ -2758,7 +2767,7 @@ static const char *plaine_charger(const char *ecran = 0)
 		if (!mur_ruban[b])
 			return "memoire insuffisante";
 		mur_ruban[b] = (u8 *)(((u32)mur_ruban[b] + 255) & ~255);
-		fond0b[b] = fond0b_bloc + (s32)b * H * FOND0_LIGNE;
+		fond0b[b] = fond0b_bloc + ((s32)b * (FB_Y1 - FB_Y0) - FB_Y0) * FOND0_LIGNE;
 		bandeau[b] = (u8 *)alloc(BANDEAU * BANDEAU_LIGNE + 2);
 		if (!bandeau[b])
 			return "memoire insuffisante";
