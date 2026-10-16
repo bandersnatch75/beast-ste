@@ -16,7 +16,9 @@ Usage : compacte.py plaine|plaine4|plaine1m|objets1m|souter|brut entree sortie
     donnees (retournees au dessin : heros_retourne) ; les images des creatures et ennemis d'une seule zone
     (build/data/objets_zones.bin) sont dans une region commune aux deux zones, apres les autres : celles de la zone 0 y
     sont, OBJZ0.BIN et OBJZ4.BIN (a cote de la sortie : decalage de la region, puis son contenu) la remplissent au
-    passage de zone ;
+    passage de zone ; une seule variante de couleur par image (celle de la zone de palette 2, lignes 97-169 : les
+    montagnes), sauf le heros et ses extensions (quatre : sa tete monte dans la zone 1 au saut) ; objets1m4 : toutes
+    les variantes (OBJ1M4.BIN, OBJW0.BIN, OBJW4.BIN : plaine.cpp -DQUATRE_VARIANTES, comparaisons a la version 4 Mo) ;
   plaine4 : comme plaine, fond reduit a 4 versions (decalages 0, 4, 8, 12 : [ligne 200][version 4][groupe 40]) ; essai
     de la version 1 Mo (plaine.cpp -DFOND_V=4) ;
   plaine : fond = bloc 0, [ligne 200][version 16][groupe 40] ;
@@ -162,8 +164,10 @@ def plaine1m(d):
     return struct.pack(f">{n2}L", *res) + b"".join(b + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
 
 
-def objets1m(d):
-    """OBJETS.BIN -> sans les donnees des images retournees du heros et des extensions (voir l'usage)."""
+def objets1m(d, une=2, prefixe="OBJZ"):
+    """OBJETS.BIN -> sans les donnees des images retournees du heros et des extensions (voir l'usage). une : rang de la
+    zone de palette dont la variante sert pour toutes les images sauf le heros et ses extensions (None : toutes les
+    variantes, objets1m4), prefixe : des fichiers de zone."""
     cst = {}
     for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets.h")):
         p_ = l.split()
@@ -179,6 +183,12 @@ def objets1m(d):
     zones = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets_zones.bin"),
                  "rb").read()
     assert len(zones) == nb
+    heros = set(range(cst["OB_HEROS"], cst["OB_HEROS"] + cst["OB_HEROS_NB"]))
+    heros |= set(range(cst["OB_EXT"], cst["OB_EXT"] + cst["OB_EXT_NB"]))
+    if une is not None:                  # (une variante : celle de la zone une, dans les 4 decalages ; le heros garde les
+        for i in set(range(nb)) - heros:  #  siennes : sa tete, au saut, monte dans la zone 1)
+            ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])
+            struct.pack_into(">4L", rep, 28 * i + 8, *[ov[une]] * 4)
     morceaux = {255: {}, 0: {}, 4: {}}    # zone -> {debut -> longueur} (plans d'une variante, masque) des images gardees
     for i in range(nb):
         w, h, om = struct.unpack(">HHL", rep[28 * i:28 * i + 8])
@@ -221,7 +231,7 @@ def objets1m(d):
     taille = (taille + 3) & ~3
     nouv += contenus[0] + bytes(taille - len(contenus[0]))
     for z in (0, 4):
-        with open(os.path.join(SORTIE_DIR, f"OBJZ{z}.BIN"), "wb") as f:
+        with open(os.path.join(SORTIE_DIR, f"{prefixe}{z}.BIN"), "wb") as f:
             f.write(struct.pack(">L", region) + comp[z])
     print(f"objets1m : region des zones {region} + {taille} octets (zone 0 {len(contenus[0])} -> {len(comp[0])}, "
           f"zone 4 {len(contenus[4])} -> {len(comp[4])})")
@@ -248,6 +258,8 @@ def main():
     d = open(entree, "rb").read()
     if genre == "objets1m":
         d = objets1m(d)
+    elif genre == "objets1m4":
+        d = objets1m(d, None, "OBJW")
     elif genre == "plaine1m":
         d = plaine1m(compacter("plaine", d))
     elif genre == "plaine4":

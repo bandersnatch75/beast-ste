@@ -488,7 +488,11 @@ static bool charger_objets()
 {
 	long t;
 #ifdef PLAINE_1M								// (1 Mo : sans les images retournees du heros, voir heros_retourne)
+#ifdef QUATRE_VARIANTES							// (1 Mo : une variante de couleur par image sauf le heros ; ici toutes,
+	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJ1M4.BIN", &t);	//  comparaisons a la version 4 Mo : compacte.py objets1m4)
+#else
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJ1M.BIN", &t);
+#endif
 	zone_objets = 0;							// (OBJ1M.BIN : les images de la zone 0 dans la region)
 #else
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJETS.BIN", &t);	// (zone 10 : ses objets, src/finale.inl)
@@ -1937,7 +1941,11 @@ static void objets_zone_suivre()
 		if (m_actif && lw(m_fiche + 16) != zone)
 			m_actif = 0;
 	}
+#ifdef QUATRE_VARIANTES
+	char nom[] = "OBJW0.BIN";
+#else
 	char nom[] = "OBJZ0.BIN";
+#endif
 	nom[4] = (char)('0' + zone);
 	long f = Fopen(nom, 0);						// (decalage de la region, puis un flux lzm : decompresse sur place, le flux
 	if (f >= 0)									//  lu a + ecart ; la region en tient compte, compacte.py)

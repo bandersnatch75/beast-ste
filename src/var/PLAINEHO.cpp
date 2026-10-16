@@ -1,4 +1,4 @@
-// variante de plaine.cpp : retour en zone 0 (script 2 depuis 11300), image figee 800 : PLAINE_1M (images de la zone chargees au passage)
+// variante de plaine.cpp : retour en zone 0 (script 2 depuis 11300), image figee 800 : PLAINE_1M (images de la zone chargees au passage) ; toutes les variantes de couleur (QUATRE_VARIANTES)
 #define SANS_ARBRES 3
 #define ENNEMIS 1
 #define INVINCIBLE 1
@@ -7,4 +7,5 @@
 #define CAMERA 11300
 #define FIGE 800
 #define PLAINE_1M
+#define QUATRE_VARIANTES
 #include "../plaine.cpp"

@@ -214,3 +214,14 @@ par tampon parce que les objets y sont dessines (`objet_e`) puis effaces depuis 
 plaine sur 1 Mo : 385 -> **415 Ko** ; vitesse inchangee (2.31). Identique : 19 paires S/R et H/O ; `BEASTMR` (jeu complet,
 mort, crane, titre, avec `FOND0B_REDUIT`) = `BEASTM` au pixel pres, en avance de 7 a 24 VBL (recopies plus courtes),
 sauf le texte d'un ecran de chargement (il suit la duree des lectures). Il manque ~205 Ko.
+
+## Une variante de couleur par image, sauf le heros (2026-10-17)
+Les images en couleurs ont une variante par zone de palette (`OB_ZONES_Y0` : 0, 76, 97, 170), choisie ligne par ligne
+au dessin. `compacte.py objets1m` ne garde que celle de la zone 2 (lignes 97-169, les montagnes) dans les 4 decalages,
+sauf pour le heros et ses extensions : avec une seule variante, sa tete s'eclaircit au saut (zone 1). Essai d'abord sur
+tout (-114 Ko : `variantes` a juger), retenu sans le heros (ses variantes : 34 Ko). Donnees des objets 253 -> 175 Ko
+(region des zones 169 -> 93 Ko). Ecarts restants (`PLAINEUA`-`UQ` : rendu par defaut ; `PLAINEHA`-`HQ` avec
+`-DQUATRE_VARIANTES`, OBJ1M4.BIN / OBJW0.BIN / OBJW4.BIN de `compacte.py objets1m4`, toujours identiques a la version
+4 Mo) : 3 images sur 17, 47 a 65 pixels, des creatures dans l'herbe haute (lignes 170-173 : leur base noire devient
+violette) ou dans la zone 1 (a peine visible) ; les yeux volants du ciel ne changent pas. Sur 1 Mo, les objets tiennent :
+libre apres les preparations 11 Ko ; les tampons d'image (141 Ko) manquent encore : **~129 Ko**.
