@@ -237,3 +237,28 @@ le chateau, 852-912, tiennent dans la marge) ; ailleurs (pas d'arbres : recompos
 Tampons d'image 141 -> 120 Ko ; vitesse inchangee (2.31 VBL, 1 image a 7 VBL comme avant). Identique : 7 images
 figees de la marche dans la foret (temporaires, avant / apres), 9 paires S/R, `PLAINEUA`-`UQ`, `PLAINEHA`-`HQ`.
 Sur 1 Mo : il manque **~108 Ko** (libre apres les preparations 11 Ko, tampons 120 Ko).
+
+## Son de la plaine (SONPLAIN.BIN, 124 Ko) : etude (2026-10-17)
+Image `$500`-`$1e988` du lecteur de David Whittaker (beast-falcon `make_assets.py son`) :
+| partie | octets |
+|---|---|
+| code du lecteur, variables, tables (`$500`-`$1d6c`) | 6 252 |
+| 8 instruments de la musique, table a `$1d6c` (longueur.l, frequence.w, donnees) : 19 900 Hz (un a 10 000) ; puis 64 octets de silence | 77 956 |
+| sequences de la musique (`$14df0`-`$15cac`) | 3 772 |
+| 10 bruitages, table a `$1d6c + $13f40` (meme format) : 23 700, 23 700, 19 900, 9 000, 10 000, 5 400, 7 900, 8 200, 10 800, 4 000 Hz | 36 056 |
+Le lecteur parcourt la table des instruments (adresses calculees : `adda.l d2,a0`), periode de base = 3579545 /
+frequence ; les bruitages par l'ecart `adda.l #$13f40,a0` (seule constante a corriger) ; les sequences : adresse non
+retrouvee dans le code (des pointeurs dans les tables ?) : a laisser en place.
+Le STE mixe a **6258 Hz** (choix du proprietaire) : rien au-dela de 3,1 kHz. Echantillons a 19 900 Hz : la moitie de
+leurs donnees ne s'entend pas.
+- **Instruments a mi-frequence** (filtre puis un octet sur deux, longueur et frequence de l'en-tete divisees par 2 : le
+  lecteur double la periode, meme hauteur) : 78 -> 39 Ko. Perte : seulement pour les notes jouees nettement plus grave
+  que la frequence de l'echantillon (contenu au-dela de 4,9 kHz de l'echantillon, ramene sous 3,1 kHz) ; a 12517 Hz
+  (`SON_FREQ 1`) on perdrait des aigus.
+- **Bruitages** : ceux a 19 900-23 700 Hz (0-2, 8,5 Ko) a mi-frequence (-4 Ko) ; tous places dans le trou laisse par les
+  instruments (`$13f40` corrige) : l'image s'arrete apres les sequences (`$15cac`).
+- Bilan : **124 -> 88,5 Ko (-35,5 Ko)**, sans toucher au code du lecteur ni au mixeur (seulement les donnees et une
+  constante). Plus loin : instruments au tiers (6633 Hz) et sequences deplacees (leurs pointeurs a trouver, par trace
+  du lecteur dans `son.py`) : ~68 Ko (-56 Ko).
+- Verification : rendu de reference `son.py musique 2/3` et bruitages, contre l'image modifiee, filtres a 3,1 kHz
+  (`compare_son.py` : enveloppes, energie par bande) ; puis a l'ecoute (Hatari).
