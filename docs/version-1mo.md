@@ -105,3 +105,16 @@ camera (pas de saut, une seule version decalee par bande, ~56 Ko) ; la parallaxe
 `-DSANS_ARBRES=2` : plus de premier plan sauf le chateau (colonnes 436-473 : escalier, boules, tours, porte).
 Variantes : `PLAINEXC` (joystick, depart 13000), `PLAINEXS` / `PLAINEXN` (marche a droite depuis 13300, avec / sans
 ancrage : captures). Prototype visuel : le fond reste en 16 versions en memoire.
+
+## Foret de gauche ancree, puits en objet (2026-10-16)
+- Le feuillage de l'arbre-maison fait partie du plafond continu de la foret de gauche (groupes 0-199, x 0-3199) : un
+  arbre isole serait coupe net. `-DSANS_ARBRES=3` garde toute cette foret (et le chateau) ; le fond y est ancre
+  (`ANCRES` : intervalles de cameras { a, b, r }, position par rapport au premier plan prise a la camera r ; la foret :
+  { -32000, 3203, 3203 }, ancree jusqu'a sa sortie, sans ecart ensuite ; le chateau : { 13632, 32767, 13632 }).
+  `ANCRE_CAMERA` = un intervalle de cette camera a la fin.
+- Le puits (groupes 218-223, lignes 89-172) : objet construit au chargement depuis ses tuiles (`puits_construire`, format
+  de OBJETS.BIN, ~6 Ko), dessine avant les ennemis et le heros (`objet_e`).
+- Variantes : `PLAINEXP` (joystick, depart normal), `PLAINEXQ` / `PLAINEXG` (marche a droite / a gauche : captures),
+  `PLAINEXZ` (profil zone 0 : moyenne 2.19 VBL, 83.5 % d'images a 2 VBL ; avec tous les arbres 2.24 / 68 %, sans premier
+  plan 2.04 / 90 %). La foret coute encore sa composition par image (piste : comme les souterrains, ne composer que ce
+  qui entre, le fond y etant ancre).

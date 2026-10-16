@@ -78,6 +78,9 @@ AGT_MAIN;
 #else
 #error "FOND_V : 16, 8, 4 ou 2"
 #endif
+#if defined(ANCRE_CAMERA) && !defined(ANCRES)	// (un seul intervalle : de ANCRE_CAMERA a la fin, reference au debut)
+#define ANCRES { { ANCRE_CAMERA, 32767, ANCRE_CAMERA } }
+#endif
 #ifndef QUANT_PAS								// arrondi de la position des bandes par rapport aux arbres (px) : celui du
 #define QUANT_PAS (16 / FOND_V)				//  fond reduit ; QUANT_Y0-Y1 : seulement les bandes qui commencent dans ces
 #endif										//  lignes (ex. 97-170 : les montagnes ; essai, docs/plaine-ste.md)
@@ -311,6 +314,48 @@ static bool __attribute__((unused)) charger_son()
 	return son_image && son_corr && son_tampons;
 }
 
+#if SANS_ARBRES == 3
+// puits en objet (essai 1 Mo, docs/version-1mo.md) : groupes PUITS_G0 a PUITS_G0 + PUITS_W - 1 de la carte de rendu,
+// lignes PUITS_Y0 a PUITS_Y0 + PUITS_H - 1, au format des images de OBJETS.BIN (src/objets.s : lignes de w + 2 groupes,
+// les groupes 0 et w + 1 vides ; masque : lignes de w + 2 mots, 1 = pixel de l'image ; 4 variantes : les memes plans)
+static const s16 PUITS_G0 = 218, PUITS_W = 6, PUITS_Y0 = 89, PUITS_H = 84;
+static u8 *puits_e;								// entree (OB_ENTREE octets), puis les donnees ; 0 : pas construit
+static void *alloc(long n);
+static void puits_construire()
+{
+	const s16 w2 = PUITS_W + 2;
+	u32 o_plans = 32, o_masque = o_plans + 8L * w2 * PUITS_H, taille = o_masque + 2L * w2 * PUITS_H;
+	puits_e = (u8 *)alloc(taille);
+	if (!puits_e)
+		return;
+	memset(puits_e, 0, taille);
+	u16 *e = (u16 *)puits_e;
+	e[0] = PUITS_W;
+	e[1] = PUITS_H;
+	*(u32 *)(puits_e + 4) = o_masque;
+	for (s16 z = 0; z < 4; z++)
+		*(u32 *)(puits_e + 8 + 4 * z) = o_plans;
+	e[12] = 0;									// (dx, dy : pas de recadrage)
+	e[13] = 0;
+	for (s16 y = 0; y < PUITS_H; y++)
+	{
+		s16 yy = PUITS_Y0 + y, r = yy / 25, ly = yy % 25;
+		for (s16 i = 0; i < PUITS_W; i++)
+		{
+			s16 g = PUITS_G0 + i;
+			u16 t = carte_r[(s32)(g >> 1) * RANGEES + r];
+			if (!t)
+				continue;
+			const u32 *td = tdata + ((s32)(t * 25 + ly) * 2 + (g & 1)) * 3;
+			u32 *pl = (u32 *)(puits_e + o_plans + 8L * (w2 * y + i + 1));
+			pl[0] = td[1];
+			pl[1] = td[2];
+			((u16 *)(puits_e + o_masque))[w2 * y + i + 1] = (u16)~(u16)td[0];
+		}
+	}
+}
+#endif
+
 static bool charger(const char *nom)
 {
 	long taille;								// (taille variable : le code des tuiles compilees depend du seuil des
@@ -337,6 +382,10 @@ static bool charger(const char *nom)
 #ifdef SANS_ARBRES
 #if SANS_ARBRES == 2							// essai : plus de premier plan, sauf le chateau (colonnes 436-473 de la
 	memset((u16 *)carte_r, 0, 2L * 436 * RANGEES);	//  carte, x 13952-15167)
+	memset((u16 *)carte_r + 474L * RANGEES, 0, 2L * (PL_CARTE_COLS - 474) * RANGEES);
+#elif SANS_ARBRES == 3							// idem, mais la foret de gauche (colonnes 0-99, x 0-3199 : l'arbre-maison) gardee
+	puits_construire();							//  et le puits en objet (colonnes 109-111, construit depuis ses tuiles)
+	memset((u16 *)carte_r + 100L * RANGEES, 0, 2L * (436 - 100) * RANGEES);
 	memset((u16 *)carte_r + 474L * RANGEES, 0, 2L * (PL_CARTE_COLS - 474) * RANGEES);
 #else
 	memset((u16 *)carte_r, 0, 2L * PL_CARTE_COLS * RANGEES);	// essai : plus de premier plan (arbres, piliers, chateau)
@@ -1658,6 +1707,14 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		titre_dessiner();
 		return;
 	}
+#if SANS_ARBRES == 3
+	if (puits_e && zone != 10)					// puits (objet, avant les ennemis et le heros)
+	{
+		s32 x = 16L * PUITS_G0 - camera - 3;
+		if (x > -16L * (PUITS_W + 1) && x < 320)
+			objet_e(puits_e, puits_e, (s16)x, PUITS_Y0);
+	}
+#endif
 	s16 base = (s16)(camera >> 1);
 	s16 xpp = (s16)camera + OBJ_FENETRE;		// objets A et B : x ecran = x - xpp
 #if ENNEMIS
@@ -1861,26 +1918,49 @@ static void composer(s16 b, s32 camera_jeu)
 	{
 		s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
 		s16 o = (s16)decalage16(k, base);
-#ifdef ANCRE_CAMERA
-		// essai (version 1 Mo, docs/version-1mo.md) : a partir de la camera ANCRE_CAMERA (le chateau entre dans
-		// l'ecran), les bandes des lignes 0-174 ne sont plus en parallaxe : elles avancent avec le premier plan, a leur
-		// position par rapport a lui a cette camera (pas de saut ; une seule version decalee par bande)
-		if (zone != 10 && camera >= ANCRE_CAMERA && y0 < AP_H)
+#ifdef ANCRES
+		// essai (version 1 Mo, docs/version-1mo.md) : dans chaque intervalle de cameras [a, b] (un decor du premier plan
+		// a l'ecran : la foret de gauche, le chateau), les bandes des lignes 0-174 ne sont plus en parallaxe : elles avancent
+		// avec le premier plan, a leur position par rapport a lui a la camera de reference r (a ou b) : une seule version
+		// decalee par bande. Pas de saut a r ; a l'autre bout, la parallaxe reprend avec un ecart (delta) garde ensuite
+		// (le fond n'est plus a la position de l'original apres un intervalle de reference a : invisible)
+		if (zone != 10 && y0 < AP_H)
 		{
-			static s16 ancre_u[16];
-			static bool ancre_fait;
-			if (!ancre_fait)
+			static const s32 ancres[][3] = ANCRES;	// { a, b, r }
+			static const s16 NA = sizeof(ancres) / sizeof(ancres[0]);
+			static s16 anc_u[NA][16], anc_d[NA][16];	// position par rapport au premier plan ; ecart apres l'intervalle
+			static bool anc_fait;
+			if (!anc_fait)
 			{
 				for (s16 j = 0; j < nb_bandes; j++)
 				{
-					s16 u = (s16)decalage16(j, ANCRE_CAMERA >> 1) - (s16)((ANCRE_CAMERA + 19) % 320);
-					ancre_u[j] = u < 0 ? u + 320 : u;
+					s16 d = 0;
+					for (s16 i = 0; i < NA; i++)
+					{
+						s32 r = ancres[i][2], bb = ancres[i][1];
+						s16 u = (s16)((decalage16(j, (u16)(r >> 1)) + d - (r + 19) % 320 + 640) % 320);
+						anc_u[i][j] = u;
+						if (bb < 32000)			// (apres l'intervalle : la parallaxe + l'ecart a la fin de l'intervalle)
+							d = (s16)(((bb + 19) % 320 + u - decalage16(j, (u16)(bb >> 1)) + 640) % 320);
+						anc_d[i][j] = d;
+					}
 				}
-				ancre_fait = true;
+				anc_fait = true;
 			}
-			o = (s16)c + ancre_u[k];
-			if (o >= 320)
-				o -= 320;
+			s16 d = 0;
+			bool dans = false;
+			for (s16 i = 0; i < NA && camera >= ancres[i][0]; i++)
+			{
+				if (camera <= ancres[i][1])
+				{
+					o = (s16)((c + anc_u[i][k]) % 320);
+					dans = true;
+					break;
+				}
+				d = anc_d[i][k];
+			}
+			if (!dans && d)
+				o = (s16)((o + d) % 320);
 		}
 #endif
 #if QUANT_PAS > 1
