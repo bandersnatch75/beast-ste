@@ -225,3 +225,15 @@ tout (-114 Ko : `variantes` a juger), retenu sans le heros (ses variantes : 34 K
 4 Mo) : 3 images sur 17, 47 a 65 pixels, des creatures dans l'herbe haute (lignes 170-173 : leur base noire devient
 violette) ou dans la zone 1 (a peine visible) ; les yeux volants du ciel ne changent pas. Sur 1 Mo, les objets tiennent :
 libre apres les preparations 11 Ko ; les tampons d'image (141 Ko) manquent encore : **~129 Ko**.
+
+## Ruban en anneau (2026-10-17, `RUBAN_ANNEAU`, avec `PLAINE_1M`)
+Le groupe du monde w de la ligne y est a `ruban + 168 y + 8 w` : le tampon tenait toute la largeur de la carte (12 Ko de
+plus que l'ecran, par tampon). Ici `ruban[b]` est une adresse virtuelle, `ruban_phys[b] - 8 ruban_base[b]`, et le tampon
+ne tient que `RUBAN_ANNEAU` = 224 groupes de defilement ; base changee = ruban neuf (`fenetre_prec`, recomposition
+complete). Recentrer des que la fenetre sort de la marge (essai, 64 groupes) : identique, mais en pleine foret la
+recomposition coute 7 VBL et plus (11 images au lieu de 1 dans `PLAINEXV`) ; d'ou : pres d'un intervalle ancre, base
+fixe (son debut - 8 groupes), prise avant d'y entrer et gardee 16 groupes apres (la foret de gauche, groupes 0-200, et
+le chateau, 852-912, tiennent dans la marge) ; ailleurs (pas d'arbres : recomposition presque gratuite), recentree.
+Tampons d'image 141 -> 120 Ko ; vitesse inchangee (2.31 VBL, 1 image a 7 VBL comme avant). Identique : 7 images
+figees de la marche dans la foret (temporaires, avant / apres), 9 paires S/R, `PLAINEUA`-`UQ`, `PLAINEHA`-`HQ`.
+Sur 1 Mo : il manque **~108 Ko** (libre apres les preparations 11 Ko, tampons 120 Ko).

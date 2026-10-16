@@ -624,7 +624,7 @@ static void ecran_fin(bool jingle = true)
 	l[0] = 0;									//  vont etre ecrasees)
 	l[1] = 0;
 #ifdef FOND0B_REDUIT
-	u8 *crane = ruban[0];						// (copies reduites : la musique de fin seule y tient ; le ruban 0 est
+	u8 *crane = ruban_phys[0];						// (copies reduites : la musique de fin seule y tient ; le ruban 0 est
 #else											//  recompose en entier ensuite, fenetre_prec)
 	u8 *crane = fond0b_bloc;
 #endif

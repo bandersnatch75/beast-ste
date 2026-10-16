@@ -185,7 +185,17 @@ static const int NG_SRC = 40;					// groupes par ligne de fond (2 motifs de 320 
 static const int FOND0_LIGNE = NG_SRC * 8;
 static const s32 FOND_PAS = (s32)FOND_V * NG_SRC * 8;	// entre deux lignes du fond (toutes ses versions)		// 320 octets (fond0)
 static const int RANGEES = 7;
+#ifdef PLAINE_1M
+#ifndef RUBAN_ANNEAU
+#define RUBAN_ANNEAU 224						// (1 Mo) ruban en anneau : marge de RUBAN_ANNEAU groupes (voir composer ;
+														//  la foret de gauche, groupes 0-200, y tient entiere)
+#endif
+#endif
+#ifdef RUBAN_ANNEAU
+static const int RUBAN_TAILLE = RUBAN_LIGNE * H + 8 * (RUBAN_ANNEAU + NG) + 256;
+#else
 static const int RUBAN_TAILLE = RUBAN_LIGNE * H + 8 * (PL_CARTE_COLS * 2 + NG) + 256;
+#endif
 
 // donnees (PLAINE.BIN)
 static u8 *dat;
@@ -229,7 +239,11 @@ static const u16 *ob_pals;						// couleurs 9-15 de l'eclair, puis de l'explosio
 
 // deux rubans (double tampon) et la fenetre (premier groupe) de leur derniere image
 static const int NB_TAMPONS = NB_TAMPONS_N;	// tampons d'image (voir PLAINE_1M)
-static u8 *ruban[NB_TAMPONS];
+static u8 *ruban[NB_TAMPONS];					// groupe du monde w de la ligne y : ruban + 168 y + 8 w (adresse virtuelle)
+static u8 *ruban_phys[NB_TAMPONS];				// debut du tampon (RUBAN_ANNEAU : ruban = ruban_phys - 8 ruban_base)
+#ifdef RUBAN_ANNEAU
+static s16 ruban_base[NB_TAMPONS];				// premier groupe du monde au debut du tampon
+#endif
 static s16 fenetre_prec[NB_TAMPONS] = PAR_TAMPON(-1000);
 
 static shifter_ste shift;
@@ -2205,6 +2219,34 @@ static void composer(s16 b, s32 camera_jeu)
 			effacer_premier_plan(camera);
 	}
 	s16 w0 = (s16)((camera + 3) >> 4);
+#ifdef RUBAN_ANNEAU
+	// (1 Mo) le tampon ne tient que RUBAN_ANNEAU groupes de defilement au-dela de la fenetre (au lieu de toute la carte) :
+	// base changee -> ruban neuf (recompose en entier, comme au retour des souterrains ; les objets de l'image precedente
+	// s'effacent a leurs anciennes adresses, dans le tampon, puis recouvertes). Recomposer un intervalle ancre (arbres :
+	// lignes en mode A) coute plusieurs VBL : pres d'un intervalle, la base est fixe (son debut - 8 groupes), choisie
+	// avant d'y entrer et gardee 16 groupes apres en etre sorti, l'intervalle tenant dans la marge ; ailleurs (sans
+	// arbres, recomposition presque gratuite) : recentree quand la fenetre sort de la marge
+	{
+		s16 voulu = -32768;
+		for (s16 i = 0; i < NA; i++)
+		{
+			s32 a = ancres[i][0], bb = ancres[i][1];
+			if (bb > 2L * ZONE4_FIN)
+				bb = 2L * ZONE4_FIN;
+			s16 ga = a <= 0 ? 0 : (s16)((a + 3) >> 4), gb = (s16)((bb + 3) >> 4) + 16, g0 = (s16)(ga - 8);
+			if (gb <= g0 + RUBAN_ANNEAU && w0 >= g0 && w0 <= gb)
+				voulu = g0;
+		}
+		if (voulu == -32768 && (w0 < ruban_base[b] || w0 > ruban_base[b] + RUBAN_ANNEAU))
+			voulu = (s16)(w0 - RUBAN_ANNEAU / 2);
+		if (voulu != -32768 && voulu != ruban_base[b])
+		{
+			ruban_base[b] = voulu;
+			ruban[b] = ruban_phys[b] - 8 * (s32)voulu;
+			fenetre_prec[b] = -1000;
+		}
+	}
+#endif
 	s16 pw0 = fenetre_prec[b];
 	u8 *r = ruban[b];
 	// camera identique a la derniere image de ce tampon (heros immobile : combats) : le ruban et celui du mur sont
@@ -2770,7 +2812,10 @@ static const char *plaine_charger(const char *ecran = 0)
 		ruban[b] = (u8 *)alloc(RUBAN_TAILLE);
 		if (!ruban[b])
 			return "memoire insuffisante";
-		ruban[b] = (u8 *)(((u32)ruban[b] + 255) & ~255);
+		ruban[b] = ruban_phys[b] = (u8 *)(((u32)ruban[b] + 255) & ~255);
+#ifdef RUBAN_ANNEAU
+		ruban_base[b] = 0;
+#endif
 		mur_ruban[b] = (u8 *)alloc(MUR_TAILLE);
 		if (!mur_ruban[b])
 			return "memoire insuffisante";

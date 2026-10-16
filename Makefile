@@ -172,8 +172,9 @@ $(HD)/PLAINQ8.BIN: build/data/PLAINM8.BIN tools-py/compacte.py build/lzm
 $(HD)/OBJ1M.BIN $(HD)/OBJZ0.BIN $(HD)/OBJZ4.BIN &: build/data/OBJETS.BIN tools-py/compacte.py build/lzm
 	$(PY) tools-py/compacte.py objets1m $< $(HD)/OBJ1M.BIN
 # 1 Mo, toutes les variantes de couleur (plaine.cpp -DQUATRE_VARIANTES : comparaisons a la version 4 Mo)
-$(HD)/OBJ1M4.BIN $(HD)/OBJW0.BIN $(HD)/OBJW4.BIN &: build/data/OBJETS.BIN tools-py/compacte.py build/lzm
-	$(PY) tools-py/compacte.py objets1m4 $< $(HD)/OBJ1M4.BIN
+$(HD)/OBJW0.BIN $(HD)/OBJW4.BIN: $(HD)/OBJ1M4.BIN
+$(HD)/OBJ1M4.BIN: build/data/OBJETS.BIN tools-py/compacte.py build/lzm
+	$(PY) tools-py/compacte.py objets1m4 $< $@
 # version 1 Mo (plaine.cpp -DPLAINE_1M) : fond en une version (+ l'herbe en 16), sans code compile
 $(HD)/PLAIN1M.BIN: build/data/PLAINM8.BIN tools-py/compacte.py build/lzm
 	$(PY) tools-py/compacte.py plaine1m $< $@
