@@ -446,7 +446,11 @@ static bool charger(const char *nom)
 static bool charger_objets()
 {
 	long t;
+#ifdef PLAINE_1M								// (1 Mo : sans les images retournees du heros, voir heros_retourne)
+	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJ1M.BIN", &t);
+#else
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJETS.BIN", &t);	// (zone 10 : ses objets, src/finale.inl)
+#endif
 	if (!d)
 		return false;
 	const u32 *offs = (const u32 *)d;
@@ -1710,6 +1714,102 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 	}
 }
 
+#ifdef PLAINE_1M
+// (1 Mo) images retournees du heros et de ses extensions : OBJ1M.BIN n'a que leur entree (w, h, dx, dy) ; elles sont
+// fabriquees depuis l'image normale dans un tampon (refait quand l'image demandee change) : groupes dans l'ordre inverse,
+// bits de chaque mot retournes. L'image retournee du fichier est recadree sur ses pixels ; le bloc retourne commence
+// pad = 16 w - (largeur des pixels) plus a gauche : dx - pad (rendu identique)
+static u8 rev8[256];
+static const u8 *heros_retourne(s16 img, s16 img_n, u8 *buf, s32 taille, s16 &deja)
+{
+	if (deja == img)
+		return buf;
+	if (!rev8[1])
+		for (s16 i = 0; i < 256; i++)
+		{
+			u8 r = 0;
+			for (s16 k = 0; k < 8; k++)
+				if (i & (1 << k))
+					r |= (u8)(0x80 >> k);
+			rev8[i] = r;
+		}
+	const u8 *en = ob_img + OB_ENTREE * img_n, *ef = ob_img + OB_ENTREE * img;
+	s16 w = lw(en), h = lw(en + 2);
+	const u16 *ms = (const u16 *)(ob_data + ll(en + 4));
+	u32 om = 32, ov[4];
+	s32 fin = om + 2L * (w + 2) * h;
+	for (s16 z = 0; z < 4; z++)					// variantes de couleurs : les memes plans partages
+	{
+		ov[z] = 0;
+		for (s16 k = 0; k < z; k++)
+			if (ll(en + 8 + 4 * k) == ll(en + 8 + 4 * z))
+				ov[z] = ov[k];
+		if (!ov[z])
+		{
+			ov[z] = fin;
+			fin += 8L * w * h;
+		}
+	}
+	if (fin > taille)
+		return 0;
+	s16 col = 0;								// colonne a droite du dernier pixel de l'image
+	for (s16 y = 0; y < h; y++)
+		for (s16 g = w; g >= 1; g--)
+		{
+			u16 m = ms[(s32)y * (w + 2) + g];
+			if (m)
+			{
+				s16 c = 16 * g;
+				while (!(m & 1))
+				{
+					m >>= 1;
+					c--;
+				}
+				if (c > col)
+					col = c;
+				break;
+			}
+		}
+	for (s16 k = 0; k < OB_ENTREE; k++)
+		buf[k] = ef[k];
+	*(u32 *)(buf + 4) = om;
+	for (s16 z = 0; z < 4; z++)
+		*(u32 *)(buf + 8 + 4 * z) = ov[z];
+	*(s16 *)(buf + 24) = (s16)(sw(ef + 24) - (16 * w - col));
+	u16 *md = (u16 *)(buf + om);
+	for (s16 y = 0; y < h; y++, ms += w + 2, md += w + 2)
+	{
+		md[0] = md[w + 1] = 0;
+		for (s16 i = 0; i < w; i++)
+		{
+			u16 m = ms[w - i];
+			md[1 + i] = (u16)((rev8[m & 255] << 8) | rev8[m >> 8]);
+		}
+	}
+	for (s16 z = 0; z < 4; z++)
+	{
+		bool fait = false;
+		for (s16 k = 0; k < z; k++)
+			fait |= ov[k] == ov[z];
+		if (fait)
+			continue;
+		const u16 *ps = (const u16 *)(ob_data + ll(en + 8 + 4 * z));
+		u16 *pd = (u16 *)(buf + ov[z]);
+		for (s16 y = 0; y < h; y++, ps += 4 * w, pd += 4 * w)
+			for (s16 i = 0; i < w; i++)
+				for (s16 p_ = 0; p_ < 4; p_++)
+				{
+					u16 v = ps[4 * (w - 1 - i) + p_];
+					pd[4 * i + p_] = (u16)((rev8[v & 255] << 8) | rev8[v >> 8]);
+				}
+	}
+	deja = img;
+	return buf;
+}
+static u8 ret_heros[3072], ret_ext[640];		// (le plus grand : heros 2 944 octets, extension 512 ; trop petit : pas dessinee)
+static s16 ret_heros_img = -1, ret_ext_img = -1;
+#endif
+
 // image fixe img au pixel x de la ligne y d'un tampon lineaire (bandeau : lignes de 160 octets), une variante
 static inline void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H, bool flash = false)
 {
@@ -1848,12 +1948,33 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
 		s16 dg = direction < 0 ? OB_HEROS_NB : 0;
+#ifdef PLAINE_1M
+		if (dg && !finale)						// (1 Mo : image retournee fabriquee au dessin)
+		{
+			const u8 *er = heros_retourne(OB_HEROS + dg + heros_img, OB_HEROS + heros_img, ret_heros, sizeof(ret_heros),
+				ret_heros_img);
+			if (er)
+				objet_e(er, er, HEROS_X, heros_y, heros_ligne0, heros_haut, AP_H, flash && !mort);
+		}
+		else
+#endif
 		objet(OB_HEROS + dg + heros_img, HEROS_X, heros_y, heros_ligne0, heros_haut, AP_H, flash && !mort);
 		s16 ext = heros_img == HEROS_POING ? HEROS_EXT_16 : heros_img == HEROS_PBAS ? HEROS_EXT_21 :
 			heros_img == HEROS_PIED ? HEROS_EXT_23 : -1;
 		if (ext >= 0 && !mort)
+		{
+#ifdef PLAINE_1M
+			if (direction < 0 && !finale)		// (1 Mo : extension retournee fabriquee au dessin)
+			{
+				const u8 *er = heros_retourne(OB_EXT + ext + OB_EXT_NB, OB_EXT + ext, ret_ext, sizeof(ret_ext), ret_ext_img);
+				if (er)
+					objet_e(er, er, HEROS_X - 16, heros_y, heros_ligne0, heros_haut, AP_H, flash != 0);
+			}
+			else
+#endif
 			objet(OB_EXT + ext + (direction < 0 ? OB_EXT_NB : 0), direction < 0 ? HEROS_X - 16 : HEROS_X + 32,
 				heros_y, heros_ligne0, heros_haut, AP_H, flash != 0);
+		}
 	}
 	PROF(12);
 	if (welcome)
@@ -2968,6 +3089,15 @@ int AGT_EntryPoint()
 				j = J_DROITE | (ticks_jeu % FEU_PERIODE < FEU_DUREE ? J_FEU : 0);	// combat : droite et coups de poing
 #elif AUTOTEST == 4
 				j = J_GAUCHE;				// gauche en permanence (fosse de l'extremite gauche)
+#elif AUTOTEST == 7
+				j = J_GAUCHE | (ticks_jeu % FEU_PERIODE < FEU_DUREE ? J_FEU : 0);	// gauche et coups de poing (images retournees)
+#elif AUTOTEST == 8
+				{							// comme 5, tourne a gauche : accroupi + poing, saut + pied, saut en avant
+					u16 t = (u16)(ticks_jeu % 300);
+					j = t < 4 ? J_GAUCHE : t < 70 ? J_BAS | (t >= 30 && t < 40 ? J_FEU : 0) : t >= 100 && t < 102 ? J_HAUT :
+						t >= 104 && t < 108 ? J_FEU : t >= 170 && t < 172 ? J_HAUT | J_GAUCHE : t >= 172 && t < 200 ? J_GAUCHE :
+						t >= 230 && t < 260 ? J_FEU : 0;
+				}
 #elif AUTOTEST == 6
 				// droite jusqu'a la camera AUTOTEST_CIBLE, puis saut sur place toutes les 2 s (torche de la zone 4)
 				j = cam < AUTOTEST_CIBLE ? J_DROITE : ticks_jeu % 100 < 2 ? J_HAUT : 0;

@@ -7,10 +7,13 @@ recalcule au chargement depuis la version 0 (src/lzm.s, fond_versions : version 
 compression par lzm (tools-c/lzm.c, qui verifie la decompression sur place), lue par lire_fichier
 (src/fichier.h).
 
-Usage : compacte.py plaine|plaine4|plaine1m|souter|brut entree sortie
+Usage : compacte.py plaine|plaine4|plaine1m|objets1m|souter|brut entree sortie
   plaine1m : version 1 Mo (plaine.cpp -DPLAINE_1M) : FOND = la version 0 seule ([ligne 200][groupe 40]), CODE et CTAB
     vides, un bloc de plus a la fin : les lignes 175-199 (herbe), version 0, 42 groupes par ligne (decalee par le
     Blitter a chaque image : herbe_blit) ;
+  objets1m : OBJETS.BIN pour la version 1 Mo (plaine.cpp -DPLAINE_1M) : les images retournees du heros et de ses
+    extensions (OB_HEROS + OB_HEROS_NB..., OB_EXT + OB_EXT_NB...) gardent leur entree (w, h, dx, dy) mais plus leurs
+    donnees (retournees au dessin : heros_retourne) ;
   plaine4 : comme plaine, fond reduit a 4 versions (decalages 0, 4, 8, 12 : [ligne 200][version 4][groupe 40]) ; essai
     de la version 1 Mo (plaine.cpp -DFOND_V=4) ;
   plaine : fond = bloc 0, [ligne 200][version 16][groupe 40] ;
@@ -136,10 +139,55 @@ def plaine1m(d):
     return struct.pack(f">{n2}L", *res) + b"".join(b + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
 
 
+def objets1m(d):
+    """OBJETS.BIN -> sans les donnees des images retournees du heros et des extensions (voir l'usage)."""
+    cst = {}
+    for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets.h")):
+        p_ = l.split()
+        if len(p_) >= 3 and p_[0] == "#define" and p_[2].lstrip("-").isdigit():
+            cst[p_[1]] = int(p_[2])
+    n = struct.unpack(">L", d[:4])[0] // 4
+    offs = list(struct.unpack(f">{n}L", d[:4 * n])) + [len(d)]
+    blocs = [bytearray(d[offs[k]:offs[k + 1]]) for k in range(n)]
+    rep, data = blocs[0], bytes(blocs[1])
+    nb = len(rep) // 28
+    sans = set(range(cst["OB_HEROS"] + cst["OB_HEROS_NB"], cst["OB_HEROS"] + 2 * cst["OB_HEROS_NB"]))
+    sans |= set(range(cst["OB_EXT"] + cst["OB_EXT_NB"], cst["OB_EXT"] + 2 * cst["OB_EXT_NB"]))
+    morceaux = {}                         # debut -> longueur (plans d'une variante, masque) des images gardees
+    for i in range(nb):
+        w, h, om = struct.unpack(">HHL", rep[28 * i:28 * i + 8])
+        ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])
+        if i in sans:
+            continue
+        morceaux[om] = (w + 2) * h * 2
+        for o in ov:
+            morceaux[o] = w * h * 8
+    nouv, remap = bytearray(), {}
+    for o in sorted(morceaux):
+        remap[o] = len(nouv)
+        nouv += data[o:o + morceaux[o]]
+    for i in range(nb):
+        if i in sans:
+            struct.pack_into(">L4L", rep, 28 * i + 4, 0, 0, 0, 0, 0)
+            continue
+        om = struct.unpack(">L", rep[28 * i + 4:28 * i + 8])[0]
+        ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])
+        struct.pack_into(">L4L", rep, 28 * i + 4, remap[om], *[remap[o] for o in ov])
+    print(f"objets1m : donnees {len(data)} -> {len(nouv)} octets ({len(sans)} images retournees au dessin)")
+    blocs[0], blocs[1] = rep, nouv
+    off, res = 4 * n, []
+    for b in blocs:
+        res.append(off)
+        off += (len(b) + 3) & ~3
+    return struct.pack(f">{n}L", *res) + b"".join(bytes(b) + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
+
+
 def main():
     genre, entree, sortie = sys.argv[1:4]
     d = open(entree, "rb").read()
-    if genre == "plaine1m":
+    if genre == "objets1m":
+        d = objets1m(d)
+    elif genre == "plaine1m":
         d = plaine1m(compacter("plaine", d))
     elif genre == "plaine4":
         d = reduire(compacter("plaine", d), 4)
