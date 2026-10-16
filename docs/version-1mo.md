@@ -164,3 +164,21 @@ Vitesse (`PLAINEXV` : profil de la zone 0 avec `PLAINE_1M`) : le mur sans code c
 (code compile : 0.15) ; zone 0 **2.14 VBL, 87 % a 2 VBL** (avant le fichier 1 Mo : 2.08, 92 %).
 Suite possible : enregistrements des tuiles calcules a l'avance dans le fichier (sans TDATA/TTYPES : ~-230 Ko), double tampon
 (~-145 Ko, a corriger), images (une variante : ~-200 Ko), son (124 Ko).
+
+## Bilan sur un STE de 1 Mo (2026-10-17, `PLAINEXM`, `MEMSIZE=1`)
+Libre apres le programme (PLAINEXM, sans les ecrans) : **692 Ko** ; la plaine 1 Mo en prend **1 065** : il manque ~375 Ko
+(plus pour le jeu complet : BEASTSTE.PRG fait 329 Ko au lieu de 233, et les ecrans de titre et de fin).
+| poste | Ko | detail |
+|---|---|---|
+| fichier PLAIN1M.BIN decompresse | 303 | enregistrements des tuiles 206 (295 tuiles x 25 lignes x 28), FOND 64, CARTER 11, HERBE 8, PAL 6, PALPF 6 (zone 10 : inutile ici), CARTE 5 |
+| copies du fond par tampon (`fond0b_bloc`, lignes de mode B) | 128 | 2 x 200 x 320 |
+| objets (OBJ1M.BIN) | 276 | communs 83 (dont 38 de 2e-4e variantes de couleur), region de zone 169 (zone 0 : dont 76 de variantes ; zone 4 : 19) |
+| son (SONPLAIN.BIN) | 124 | lecteur et echantillons |
+| fond ancre (`anc_buf`) | 56 | 175 x 320 |
+| tampons par image (x 2) | 140 | ruban 46 (dont 12 pour la largeur de toute la carte : defilement materiel), sauvegardes sous les objets 16, mur 4, bandeau 4 |
+| programme PLAINEXM | 233 | texte 111, BSS 122 ; AGT : pflib 29 + spritelib 4 (texte) et 33 (BSS), jamais utilises : tires seulement par `SYS_MapModInit` (machine::configure) |
+Enregistrements des tuiles : groupes vides 1 545, melanges 3 007, pleins 10 070, figes 128 ; 257 tuiles distinctes sur 295.
+Leviers sans changement d'image : pflib/spritelib hors de l'edition de liens (~67 Ko, toutes versions) ; enregistrements
+de taille variable (pleins sans masque, vides sans donnees : ~141 Ko au lieu de 206) et tuiles en double partagees
+(~-25 Ko) : ~-90 Ko ; ruban en anneau (~-24 Ko) ; sauvegardes a la taille mesuree ; PALPF (-6 Ko). Total ~-200 Ko.
+Avec changement : une variante de couleur par image (~-113 Ko), son (124 Ko), copies du fond de mode B (128 Ko, a etudier).
