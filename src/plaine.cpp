@@ -1416,12 +1416,52 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	{
 		bool video = mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]);
 		s16 z = pal_z[y];
-		if (!video && z < 0)
+		bool pre = BANDEAU && y == bandeau_h - 2 && !en_titre && !video && z < 0 && pal_z[bandeau_h] >= 0;
+		if (!video && z < 0 && !pre)
 			continue;
 		const u16 *p = &pal[y * 16];
 		s16 a = pal_a[y];
 		if (c.p > l + LISTE_MOTS - 80 || n == RETOUCHES)
 			break;
+		// fin du bandeau (jeu) : toute la palette change, trop d'ecritures pour la bordure (les premiers pixels de la ligne
+		// gardaient parfois des couleurs du bandeau) ; ses dernieres lignes n'ont que la couleur BANDEAU_FOND (et 0, la
+		// bordure) : une entree a la ligne y - 2 ecrit deja les autres couleurs de la ligne y (pre), celle de la ligne y
+		// l'adresse video, le decalage et les couleurs 0 et BANDEAU_FOND (coupe)
+		bool coupe = BANDEAU && y == bandeau_h && !en_titre && z >= 0;
+		if (pre)
+		{
+			entree(c, l, e, y, cible_de(y, b, w0, camera, p0));
+			rt->y = y;
+			rt->cible = c.cible;
+			rt->video = 0;
+			const u16 *pb = &pal[bandeau_h * 16];
+			for (s16 i = pal_a[bandeau_h]; i <= pal_z[bandeau_h]; )
+			{
+				if (i == 0 || i == BANDEAU_FOND)
+				{
+					i++;
+					continue;
+				}
+				if (i >= 9)
+					arbres_imm[b][i - 9] = c.p + 1;
+				if (i < pal_z[bandeau_h] && i + 1 != BANDEAU_FOND)
+				{
+					if (i + 1 >= 9)
+						arbres_imm[b][i + 1 - 9] = c.p + 2;
+					c.long_(((u32)pb[i] << 16) | pb[i + 1], (u16)(0x8240 + 2 * i));
+					i += 2;
+				}
+				else
+				{
+					c.mot_(pb[i], (u16)(0x8240 + 2 * i));
+					i++;
+				}
+			}
+			fin_entree(c, e);
+			rt++;
+			n++;
+			continue;
+		}
 		entree(c, l, e, y, cible_de(y, b, w0, camera, p0));
 		rt->y = y;
 		rt->cible = c.cible;
@@ -1440,7 +1480,14 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			c.octet(r.hs, 0x8265);
 			c.octet(r.lw, 0x820F);
 		}
-		if (z >= 0)
+		if (coupe)								// (le reste de la palette : ci-dessus)
+		{
+			if (a == 0)
+				c.mot_(p[0], 0x8240);
+			if (a <= BANDEAU_FOND && BANDEAU_FOND <= z)
+				c.mot_(p[BANDEAU_FOND], (u16)(0x8240 + 2 * BANDEAU_FOND));
+		}
+		else if (z >= 0)
 			couleurs(c, p, a, z,
 					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
 					 bandeau_h && y == bandeau_h && !en_titre ? arbres_imm[b] : 0,
