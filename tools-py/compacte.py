@@ -13,7 +13,10 @@ Usage : compacte.py plaine|plaine4|plaine1m|objets1m|souter|brut entree sortie
     Blitter a chaque image : herbe_blit) ;
   objets1m : OBJETS.BIN pour la version 1 Mo (plaine.cpp -DPLAINE_1M) : les images retournees du heros et de ses
     extensions (OB_HEROS + OB_HEROS_NB..., OB_EXT + OB_EXT_NB...) gardent leur entree (w, h, dx, dy) mais plus leurs
-    donnees (retournees au dessin : heros_retourne) ;
+    donnees (retournees au dessin : heros_retourne) ; les images des creatures et ennemis d'une seule zone
+    (build/data/objets_zones.bin) sont dans une region commune aux deux zones, apres les autres : celles de la zone 0 y
+    sont, OBJZ0.BIN et OBJZ4.BIN (a cote de la sortie : decalage de la region, puis son contenu) la remplissent au
+    passage de zone ;
   plaine4 : comme plaine, fond reduit a 4 versions (decalages 0, 4, 8, 12 : [ligne 200][version 4][groupe 40]) ; essai
     de la version 1 Mo (plaine.cpp -DFOND_V=4) ;
   plaine : fond = bloc 0, [ligne 200][version 16][groupe 40] ;
@@ -153,19 +156,37 @@ def objets1m(d):
     nb = len(rep) // 28
     sans = set(range(cst["OB_HEROS"] + cst["OB_HEROS_NB"], cst["OB_HEROS"] + 2 * cst["OB_HEROS_NB"]))
     sans |= set(range(cst["OB_EXT"] + cst["OB_EXT_NB"], cst["OB_EXT"] + 2 * cst["OB_EXT_NB"]))
-    morceaux = {}                         # debut -> longueur (plans d'une variante, masque) des images gardees
+    zones = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets_zones.bin"),
+                 "rb").read()
+    assert len(zones) == nb
+    morceaux = {255: {}, 0: {}, 4: {}}    # zone -> {debut -> longueur} (plans d'une variante, masque) des images gardees
     for i in range(nb):
         w, h, om = struct.unpack(">HHL", rep[28 * i:28 * i + 8])
         ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])
         if i in sans:
             continue
-        morceaux[om] = (w + 2) * h * 2
+        m = morceaux[zones[i]]
+        m[om] = (w + 2) * h * 2
         for o in ov:
-            morceaux[o] = w * h * 8
+            m[o] = w * h * 8
     nouv, remap = bytearray(), {}
-    for o in sorted(morceaux):
+    for o in sorted(morceaux[255]):
         remap[o] = len(nouv)
-        nouv += data[o:o + morceaux[o]]
+        nouv += data[o:o + morceaux[255][o]]
+    region = len(nouv)
+    contenus = {}
+    for z in (0, 4):
+        c = bytearray()
+        for o in sorted(morceaux[z]):
+            remap[o] = region + len(c)
+            c += data[o:o + morceaux[z][o]]
+        contenus[z] = c
+    taille = max(len(c) for c in contenus.values())
+    nouv += contenus[0] + bytes(taille - len(contenus[0]))
+    for z in (0, 4):
+        with open(os.path.join(SORTIE_DIR, f"OBJZ{z}.BIN"), "wb") as f:
+            f.write(struct.pack(">L", region) + contenus[z])
+    print(f"objets1m : region des zones {region} + {taille} octets (zone 0 {len(contenus[0])}, zone 4 {len(contenus[4])})")
     for i in range(nb):
         if i in sans:
             struct.pack_into(">L4L", rep, 28 * i + 4, 0, 0, 0, 0, 0)
@@ -183,7 +204,9 @@ def objets1m(d):
 
 
 def main():
+    global SORTIE_DIR
     genre, entree, sortie = sys.argv[1:4]
+    SORTIE_DIR = os.path.dirname(os.path.abspath(sortie))
     d = open(entree, "rb").read()
     if genre == "objets1m":
         d = objets1m(d)

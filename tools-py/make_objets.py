@@ -82,10 +82,16 @@ def plans4(idx):
     return (bits << np.arange(15, -1, -1).astype(np.uint16)).sum(-1).astype(">u2")
 
 
+# zone des images ajoutees (version 1 Mo : objets_zones.bin, compacte.py objets1m) : None = toujours en memoire, 0 ou 4 :
+# celles des creatures et ennemis d'une seule zone (chargees au passage de zone)
+ZONE_IMG = None
+
+
 class Images:
     def __init__(self, zones):
         self.zones = zones
         self.dir, self.data = [], bytearray()
+        self.zone_img = []
 
     def ajouter_indices(self, variantes, alpha):
         """variantes : [(h, W) indices STE 0-15] (une, ou une par zone) ; alpha (h, W) : pixels de
@@ -117,6 +123,7 @@ class Images:
         op[:, 16:16 + ww] = alpha
         self.data += plans4(op.reshape(hh, w + 2, 16))[..., 0].tobytes()
         self.dir.append(struct.pack(">HHL4Lhh", w, hh, o_m, *o_var, dx, dy))
+        self.zone_img.append(ZONE_IMG)
         return len(self.dir) - 1
 
     def ajouter_couleurs(self, mots, alpha, places=None, zones=None):
@@ -315,8 +322,11 @@ def ennemis(imgs, cst):
     """enb8 de beast-falcon, images remplacees : couleurs du premier plan 1-7 -> places 9-15."""
     def images_ste(images, mems):
         entetes = bytearray()
+        global ZONE_IMG
         for z, cle in sorted(images):
             mem, adr = mems[z], cle & 0xFFFFFF
+            e = adr - ma.EXPLOSION                # (l'explosion : rangee avec la 1re zone, servie dans toutes)
+            ZONE_IMG = None if FIN or (0 <= e < ma.EXPLOSION_NB * 0x168 and e % 0x168 == 0) else z
             w, hh, plan = images[(z, cle)]
             ind = np.zeros((hh, 16 * w), np.uint8)
             for p_ in range(3):
@@ -324,6 +334,7 @@ def ennemis(imgs, cst):
                 ind |= np.unpackbits(b_, axis=1) << p_
             r = imgs.ajouter_indices([np.where(ind > 0, ind + 8, 0).astype(np.uint8)], ind > 0)
             entetes += struct.pack(">HHLL", w, hh, 0, r)
+        ZONE_IMG = None
         return entetes, b""
     garde = ma.eb_images_bin
     ma.eb_images_bin = images_ste
@@ -474,7 +485,9 @@ def creatures(imgs, cst):
         coul_torche = struct.unpack(">6H", mems[4][f_torche + 0xE:f_torche + 0x1A])
     cst["TORCHE_PLACE"], cst["TORCHE_JAUNE"] = TORCHE_PLACE, f"0x{mp.ste(TORCHE_JAUNE):03x}"
     cst["LIGHT_PLACE"], cst["LIGHT_ROUGE"] = mp.PLACES["welcome"], f"0x{mp.ste(mp.WELCOME_ROUGE):03x}"
+    global ZONE_IMG
     for k_i, (z, adr, hh, coul, att) in enumerate(images):
+        ZONE_IMG = None if FIN else z
         m = mems[z]
         y0, y1 = zones_img[k_i]
         y0, y1 = y0 - LIGNES_MARGE, y1 + LIGNES_MARGE
@@ -516,6 +529,7 @@ def creatures(imgs, cst):
             rangs.append(imgs.ajouter_couleurs(np.array(pal, np.int32)[ind], ind > 0, places))
             continue
         rangs.append(imgs.ajouter_pal(ind, pal, zs))
+    ZONE_IMG = None
     offs = b"".join(struct.pack(">L", r) for r in rangs)
     o_arr = ma.CR_ENTETE + len(d_fiches)
     o_tab = o_arr + len(arrets)
@@ -656,6 +670,8 @@ def ecrire(sortie):
     for _, d in blocs:
         offs.append(off)
         off += (len(d) + 3) & ~3
+    with open(os.path.join(sortie, "objets_zones.bin"), "wb") as f:	# (version 1 Mo : zone de chaque image, 255 :
+        f.write(bytes(255 if z is None else z for z in imgs.zone_img))	#  toutes ; compacte.py objets1m)
     with open(os.path.join(sortie, "OBJETS.BIN"), "wb") as f:
         f.write(struct.pack(f">{len(blocs)}L", *offs))
         for _, d in blocs:

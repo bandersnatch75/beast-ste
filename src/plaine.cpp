@@ -443,11 +443,15 @@ static bool charger(const char *nom)
 }
 
 // objets (make_objets.py) : images, tables des ennemis, des creatures, du heros
+#ifdef PLAINE_1M
+static s16 zone_objets;							// (1 Mo) zone des images de la region (objets_zone_suivre)
+#endif
 static bool charger_objets()
 {
 	long t;
 #ifdef PLAINE_1M								// (1 Mo : sans les images retournees du heros, voir heros_retourne)
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJ1M.BIN", &t);
+	zone_objets = 0;							// (OBJ1M.BIN : les images de la zone 0 dans la region)
 #else
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJETS.BIN", &t);	// (zone 10 : ses objets, src/finale.inl)
 #endif
@@ -1810,6 +1814,46 @@ static u8 ret_heros[3072], ret_ext[640];		// (le plus grand : heros 2 944 octets
 static s16 ret_heros_img = -1, ret_ext_img = -1;
 #endif
 
+#ifdef PLAINE_1M
+// (1 Mo) images des creatures et ennemis d'une seule zone : une region de ob_data, celles de la zone 0 (OBJ1M.BIN) ou de
+// la zone 4 (OBJZ0.BIN, OBJZ4.BIN : decalage de la region, puis son contenu ; compacte.py objets1m), relue au passage
+// de zone (comme l'original, qui charge les ennemis de la zone 4 a la base $13de) ; seulement quand plus rien de
+// l'ancienne zone n'est actif (un groupe d'ennemis, une creature encore la apres le passage) ; si une creature de la
+// nouvelle zone apparait avant : ce qui reste de l'ancienne est retire
+static void objets_zone_suivre()
+{
+	if (finale || zone == zone_objets || (zone != 0 && zone != 4))
+		return;
+	bool vieux = false, neuf = false;
+	for (s16 i = 0; i < EB_NB; i++)
+		if (enb[i].actif)
+			(enb_zone == zone ? neuf : vieux) = true;
+	if (m_actif)
+		(lw(m_fiche + 16) == zone ? neuf : vieux) = true;
+	if (vieux && !neuf)
+		return;
+	if (vieux)
+	{
+		for (s16 i = 0; i < EB_NB; i++)
+			if (enb[i].actif && enb_zone != zone)
+				enb[i].actif = 0;
+		if (m_actif && lw(m_fiche + 16) != zone)
+			m_actif = 0;
+	}
+	char nom[] = "OBJZ0.BIN";
+	nom[4] = (char)('0' + zone);
+	long f = Fopen(nom, 0);
+	if (f >= 0)
+	{
+		u32 region;
+		if (Fread((short)f, 4, &region) == 4)
+			Fread((short)f, 0x7fffffffL, (u8 *)ob_data + region);
+		Fclose((short)f);
+	}
+	zone_objets = zone;
+}
+#endif
+
 // image fixe img au pixel x de la ligne y d'un tampon lineaire (bandeau : lignes de 160 octets), une variante
 static inline void objet(s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 bas = AP_H, bool flash = false)
 {
@@ -3155,6 +3199,9 @@ int AGT_EntryPoint()
 				break;
 #endif
 			camera = cam;
+#ifdef PLAINE_1M
+			objets_zone_suivre();				// (1 Mo : images des creatures et ennemis de la zone)
+#endif
 			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la
 			// suivante ; jamais de dessin dans le tampon affiche : pas de dechirement)
 			b = tampon_libre(b);
