@@ -4,9 +4,11 @@
 *
 *	Une "passe" = des lignes consecutives d'un objet qui vont dans le meme tampon avec le meme
 *	decalage fin (ruban en mode A, copie du fond en mode B : une bande) et la meme variante de
-*	couleurs. Image : lignes de w + 2 groupes (masque + 4 plans entrelaces ; groupes 0 et w + 1
-*	vides). Mot de destination i (0 = groupe de l'objet) = (mot i - 1 : mot i) >> s de la source :
-*	le Blitter lit un mot d'avance (FXSR), on peut donc commencer a n'importe quel mot (decoupe).
+*	couleurs. Image : masque en lignes de w + 2 mots (mots 0 et w + 1 vides), 4 plans entrelaces en
+*	lignes de w groupes. Mot de destination i (0 = groupe de l'objet) = (mot i - 1 : mot i) >> s de
+*	la source : le Blitter lit un mot d'avance (FXSR), on peut donc commencer a n'importe quel mot
+*	(decoupe) ; dans les plans, ce qu'il lit avant ou apres l'image (autre ligne) est coupe par le
+*	masque decale (masques de fin).
 *	1. masque : decale par le Blitter dans un tampon (n mots par ligne) ;
 *	2. plans : par colonne de 3 mots de destination au plus, ligne par ligne, un transfert de
 *	   4 lignes (les 4 plans : increment Y = 2) dont les masques de fin sont les 3 mots du
@@ -39,7 +41,7 @@ P_DST	=	0	; l : destination, premier mot dessine, premiere ligne
 P_DPAS	=	4	; w : octets entre deux lignes de destination
 P_N	=	6	; w : lignes
 P_SRC	=	8	; l : source des plans : groupe du mot lu d'avance, premiere ligne
-P_SPAS	=	12	; w : octets par ligne de l'image (8 (w + 2))
+P_SPAS	=	12	; w : octets par ligne des plans (8 w)
 P_MOTS	=	14	; w : mots de destination par ligne (n)
 P_MSK	=	16	; l : masque : mot lu d'avance, premiere ligne
 P_MPAS	=	20	; w : octets par ligne du masque (2 (w + 2))

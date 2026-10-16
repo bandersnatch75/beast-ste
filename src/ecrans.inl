@@ -1014,7 +1014,7 @@ static bool charger_titre()
 	menu_y = (s16)tl_mot(4);
 	titre_periode();
 	// apres l'arbre (en-tete 6 mots, masque et plans) : lune et dirigeables
-	o += (long)ha * (w + 2) * 10;
+	o += (long)ha * (w + 2) * 2 + (long)ha * w * 8;	// (masque : w + 2 groupes par ligne ; plans : w)
 	const u16 *c = (const u16 *)(titre_logo + o) + 1;
 	{											// (lignes du dirigeable d'abord : place8_libre, couleurs de la lune)
 		const u16 *g = c + 4 + (long)c[0] * c[1];
@@ -1170,8 +1170,9 @@ static void titre_menu()
 								p4[pp] |= bit;
 					}
 				*m++ = mm;
-				for (s16 pp = 0; pp < 4; pp++)
-					*pl++ = p4[pp];
+				if (g > 0 && g <= w)			// (plans : les w groupes de l'image seulement)
+					for (s16 pp = 0; pp < 4; pp++)
+						*pl++ = p4[pp];
 			}
 		entree_objet(menu_e[i], w, MENU_H, 0, 2L * MENU_H * (w + 2));
 		menu_x[i] = (s16)(xs[i] - 1);

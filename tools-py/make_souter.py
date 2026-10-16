@@ -457,8 +457,8 @@ def saut_table():
 
 def images_bloc():
     """IMG : repertoire (par image : mots largeur en groupes w, hauteur h, longs offsets des plans et du masque depuis
-    le debut du bloc, mots dx, dy : coin du recadrage dans l'image d'origine), puis les donnees (format de src/objets.s : lignes de w + 2 groupes, les groupes 0 et w + 1
-    vides ; masque : lignes de w + 2 mots, 1 = pixel de l'image). -> (bloc, constantes)."""
+    le debut du bloc, mots dx, dy : coin du recadrage dans l'image d'origine), puis les donnees (format de src/objets.s : plans : lignes de w groupes ;
+    masque : lignes de w + 2 mots, les mots 0 et w + 1 vides, 1 = pixel de l'image). -> (bloc, constantes)."""
     sys.path.insert(0, os.path.join(FALCON, "tools-py"))
     import heros as h
     import make_assets as ma
@@ -658,8 +658,8 @@ def images_bloc():
         large = np.zeros((hh, 16 * (w + 2)), np.uint8)
         large[:, 16:16 + ww] = f
         o_p = base + len(data)
-        for y in range(hh):
-            for g in range(w + 2):
+        for y in range(hh):						# (plans : les w groupes de l'image ; masque : w + 2)
+            for g in range(1, w + 1):
                 data += struct.pack(">4H", *mp.plans(large[y, 16 * g:16 * g + 16]))
         o_m = base + len(data)
         for y in range(hh):

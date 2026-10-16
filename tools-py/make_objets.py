@@ -89,8 +89,9 @@ class Images:
 
     def ajouter_indices(self, variantes, alpha):
         """variantes : [(h, W) indices STE 0-15] (une, ou une par zone) ; alpha (h, W) : pixels de
-        l'image. -> rang. Lignes de w + 2 groupes : un groupe vide avant (le Blitter lit le mot
-        precedent : FXSR) et apres (decalee, l'image deborde d'un groupe). Variantes identiques
+        l'image. -> rang. Masque : lignes de w + 2 groupes, un groupe vide avant (le Blitter lit le mot
+        precedent : FXSR) et apres (decalee, l'image deborde d'un groupe) ; plans : lignes de w groupes
+        (ce que le Blitter y lit hors de l'image est coupe par le masque decale). Variantes identiques
         partagees."""
         # recadrage sur les pixels de l'image (OBJETS_RECADRE=0 : boites entieres) : coin (dx, dy) dans le repertoire
         dx = dy = 0
@@ -105,7 +106,7 @@ class Images:
         for ind in variantes:
             large = np.zeros((hh, 16 * (w + 2)), np.uint8)
             large[:, 16:16 + ww] = np.where(alpha, ind, 0)
-            b = plans4(large.reshape(hh, w + 2, 16)).tobytes()
+            b = plans4(large.reshape(hh, w + 2, 16))[:, 1:w + 1].tobytes()	# (plans : sans les groupes de bord)
             if b not in faits:
                 faits[b] = len(self.data)
                 self.data += b
