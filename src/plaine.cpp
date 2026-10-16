@@ -335,7 +335,12 @@ static bool charger(const char *nom)
 	pal = (const u16 *)(dat + offs[finale ? PL_PALPF : PL_PAL]);	// (zone 10 : sa palette)
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
 #ifdef SANS_ARBRES
+#if SANS_ARBRES == 2							// essai : plus de premier plan, sauf le chateau (colonnes 436-473 de la
+	memset((u16 *)carte_r, 0, 2L * 436 * RANGEES);	//  carte, x 13952-15167)
+	memset((u16 *)carte_r + 474L * RANGEES, 0, 2L * (PL_CARTE_COLS - 474) * RANGEES);
+#else
 	memset((u16 *)carte_r, 0, 2L * PL_CARTE_COLS * RANGEES);	// essai : plus de premier plan (arbres, piliers, chateau)
+#endif
 #endif
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
 	u32 code = (u32)(dat + offs[PL_CODE]);
@@ -1856,6 +1861,28 @@ static void composer(s16 b, s32 camera_jeu)
 	{
 		s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
 		s16 o = (s16)decalage16(k, base);
+#ifdef ANCRE_CAMERA
+		// essai (version 1 Mo, docs/version-1mo.md) : a partir de la camera ANCRE_CAMERA (le chateau entre dans
+		// l'ecran), les bandes des lignes 0-174 ne sont plus en parallaxe : elles avancent avec le premier plan, a leur
+		// position par rapport a lui a cette camera (pas de saut ; une seule version decalee par bande)
+		if (zone != 10 && camera >= ANCRE_CAMERA && y0 < AP_H)
+		{
+			static s16 ancre_u[16];
+			static bool ancre_fait;
+			if (!ancre_fait)
+			{
+				for (s16 j = 0; j < nb_bandes; j++)
+				{
+					s16 u = (s16)decalage16(j, ANCRE_CAMERA >> 1) - (s16)((ANCRE_CAMERA + 19) % 320);
+					ancre_u[j] = u < 0 ? u + 320 : u;
+				}
+				ancre_fait = true;
+			}
+			o = (s16)c + ancre_u[k];
+			if (o >= 320)
+				o -= 320;
+		}
+#endif
 #if QUANT_PAS > 1
 		// fond reduit : decalage de la bande arrondi pour que sa position par rapport aux arbres (lignes 0-174) ou au mur
 		// (herbe) soit un multiple de 16 / FOND_V ; les lignes en mode B (fond0) prennent le meme : pas de dechirure

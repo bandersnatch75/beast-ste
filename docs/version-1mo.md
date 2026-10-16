@@ -95,3 +95,13 @@ mode B (fond decale verticalement dans les lignes B).
 (les 2 dernieres images de chaque ligne : le depart.) Devant le monstre, l'image est faite des objets (le monstre de
 160 x 150) : pas de gain. Reste : au passage dans la zone 2 (`zone_tuiles`), 3 images de ~6 VBL contre ~4,7 avec le
 fond normal (redessin complet des 3 tampons ; diagnostic `-DFC_DIAG`, `SOUTERDF` / `SOUTERDN`).
+
+## Chateau de la plaine sans premier plan : fond ancre (2026-10-16)
+Le chateau (groupes 872-947 de la carte, x 13952-15167, toutes les lignes, plein a 88 %) entre dans l'ecran a la camera
+13632 et couvre tout l'ecran apres ~14000 : ses groupes pleins ne coutent alors rien. Pendant son entree, les lignes
+melangent le fond en parallaxe et le chateau : il faudrait les 16 versions du fond. `-DANCRE_CAMERA=13632` : a partir de
+cette camera, les bandes des lignes 0-174 avancent avec le premier plan, a leur position par rapport a lui a cette
+camera (pas de saut, une seule version decalee par bande, ~56 Ko) ; la parallaxe reprend en revenant a gauche.
+`-DSANS_ARBRES=2` : plus de premier plan sauf le chateau (colonnes 436-473 : escalier, boules, tours, porte).
+Variantes : `PLAINEXC` (joystick, depart 13000), `PLAINEXS` / `PLAINEXN` (marche a droite depuis 13300, avec / sans
+ancrage : captures). Prototype visuel : le fond reste en 16 versions en memoire.
