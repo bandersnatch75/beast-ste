@@ -257,6 +257,8 @@ extern "C"
 	struct bord_ligne_t;
 	void composer_bord(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const bord_ligne_t *lignes, long k8,
 		long rangees, long rang0, long tous);
+	void composer_bord1m(u8 *dst, const u16 *carte, const u32 *tuiles, long groupe, const bord_ligne_t *lignes, long k8,
+		long rangees, long rang0, long tous);
 	struct passe_t;
 	void objet_passe(const passe_t *p);
 	struct mur_t { u8 *dst; s16 n, libre; const u8 **fond; const u8 **grp; const u8 **typ; };
@@ -284,6 +286,21 @@ extern "C"
 static const int REC = 28;						// enregistrement d'une ligne de tuile (composer_bord)
 static u8 *recs;								// [tuile][ligne 25] enregistrements
 static u32 tuile_recs[PL_NTUILES];				// tuile -> ses enregistrements
+#ifdef PLAINE_1M								// (1 Mo : les tuiles du mur seules ; les autres en flux, un par groupe :
+static u32 tuile_g[PL_NTUILES][2];				//  [tuile][groupe] -> flux, compacte.py plaine1m, composer_bord1m)
+static const u8 *murrec;						// (enregistrements des 10 tuiles du mur, format fixe)
+#define COMPOSER_BORD(d, c, g, l, k, r, r0, t) composer_bord1m(d, c, &tuile_g[0][0], g, l, k, r, r0, t)
+// entree du flux de la tuile t, groupe g, a la ligne ly (+0 type x 4, +1 taille, +2 donnees)
+static const u8 *flux_entree(u16 t, s16 g, s16 ly)
+{
+	const u8 *e = (const u8 *)tdata + ((const u32 *)ttypes)[2 * t + g];	// (index du fichier : utilisable des le chargement)
+	while (ly--)
+		e += e[1];
+	return e;
+}
+#else
+#define COMPOSER_BORD(d, c, g, l, k, r, r0, t) composer_bord(d, c, tuile_recs, g, l, k, r, r0, t)
+#endif
 static const u16 *carte_r;						// carte de rendu (PLAINE.BIN) : tuile de rendu (tuile, rangee), 0 = vide
 static u32 lignes_arbre[PL_NTUILES][2];			// [tuile][groupe] : bit ly = cette ligne a un pixel d'arbre
 static u8 arbre_groupe[2 * PL_CARTE_COLS + NG];	// groupe du monde -> lignes avec un pixel d'arbre (sous le bandeau)
@@ -380,16 +397,28 @@ static void puits_construire()
 			u16 t = carte_r[(s32)(g >> 1) * RANGEES + r];
 			if (!t)
 				continue;
-#ifdef PLAINE_1M								// (1 Mo : TDATA n'est plus dans le fichier : les enregistrements, voir preparer)
-			const u16 *ix = (const u16 *)ttypes;
-			const u32 *td = (const u32 *)((const u8 *)tdata + ((s32)ix[t] * 25 + ly) * REC + ((g & 1) ? 16 : 4));
+			u32 *pl = (u32 *)(puits_e + o_plans + 8L * (PUITS_W * y + i));
+#ifdef PLAINE_1M								// (1 Mo : TDATA n'est plus dans le fichier : les flux, voir preparer)
+			const u8 *fe = flux_entree(t, g & 1, ly);
+			u32 m = 0xffffffff;					// (vide : le fond garde, plans a zero ; plein : masque 0)
+			pl[0] = pl[1] = 0;
+			if (fe[0])
+			{
+				const u32 *td = (const u32 *)(fe + 2);
+				if (fe[0] == 8)
+					m = 0;
+				else
+					m = *td++;
+				pl[0] = td[0];
+				pl[1] = td[1];
+			}
+			((u16 *)(puits_e + o_masque))[w2 * y + i + 1] = (u16)~(u16)m;
 #else
 			const u32 *td = tdata + ((s32)(t * 25 + ly) * 2 + (g & 1)) * 3;
-#endif
-			u32 *pl = (u32 *)(puits_e + o_plans + 8L * (PUITS_W * y + i));
 			pl[0] = td[1];
 			pl[1] = td[2];
 			((u16 *)(puits_e + o_masque))[w2 * y + i + 1] = (u16)~(u16)td[0];
+#endif
 		}
 	}
 }
@@ -408,7 +437,8 @@ static bool charger(const char *nom)
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
 #ifdef PLAINE_1M
-	fondh = dat + offs[PL_NBLOCS];				// (FOND : la version 0 seule ; l'herbe, lignes 175-199 : la version 0 en 42
+	fondh = dat + offs[PL_NBLOCS];
+	murrec = dat + offs[PL_NBLOCS + 1];				// (FOND : la version 0 seule ; l'herbe, lignes 175-199 : la version 0 en 42
 												//  groupes par ligne, decalee par le Blitter : herbe_blit)
 #elif FOND_V == 16
 	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
@@ -493,10 +523,10 @@ static inline s16 nb_bits(u32 m)
 static bool preparer()
 {
 #ifdef PLAINE_1M
-	// (1 Mo : les enregistrements des tuiles gardees sont dans le fichier, a la place de TDATA ; TTYPES : l'index, tuile ->
-	// rang, $ffff : absente ; compacte.py plaine1m)
-	const u16 *ix = (const u16 *)ttypes;
-	recs = (u8 *)tdata;
+	// (1 Mo : les tuiles gardees en flux, un par groupe, dans le fichier a la place de TDATA ; TTYPES : l'index, [tuile]
+	// [groupe] -> decalage du flux, $ffffffff : absente ; les 10 tuiles du mur : enregistrements de format fixe, murrec ;
+	// compacte.py plaine1m)
+	const u32 *ix = (const u32 *)ttypes;
 	anc_buf = (u8 *)alloc((s32)AP_H * ANC_PAS);
 	if (!anc_buf)
 		return false;
@@ -504,19 +534,30 @@ static bool preparer()
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{
 		lignes_arbre[t][0] = lignes_arbre[t][1] = 0;
-		if (ix[t] == 0xffff)
+		tuile_recs[t] = 0;
+		if (t >= PL_MUR0 && t < PL_MUR0 + 10)
 		{
-			tuile_recs[t] = 0;
+			const u8 *r = murrec + (s32)(t - PL_MUR0) * 25 * REC;
+			tuile_recs[t] = (u32)r;
+			for (s16 ly = 0; ly < 25; ly++, r += REC)
+			{
+				if (r[2])
+					lignes_arbre[t][0] |= 1UL << ly;
+				if (r[3])
+					lignes_arbre[t][1] |= 1UL << ly;
+			}
 			continue;
 		}
-		const u8 *r = recs + (s32)ix[t] * 25 * REC;
-		tuile_recs[t] = (u32)r;
-		for (s16 ly = 0; ly < 25; ly++, r += REC)
+		for (s16 g = 0; g < 2; g++)
 		{
-			if (r[2])
-				lignes_arbre[t][0] |= 1UL << ly;
-			if (r[3])
-				lignes_arbre[t][1] |= 1UL << ly;
+			tuile_g[t][g] = 0;
+			if (ix[2 * t + g] == 0xffffffff)
+				continue;
+			const u8 *e = (const u8 *)tdata + ix[2 * t + g];
+			tuile_g[t][g] = (u32)e;
+			for (s16 ly = 0; ly < 25; ly++, e += e[1])
+				if (e[0])
+					lignes_arbre[t][g] |= 1UL << ly;
 		}
 	}
 	if (false)
@@ -2346,7 +2387,7 @@ static void composer(s16 b, s32 camera_jeu)
 			}
 		for (s16 w = w0; w < w0 + NG; w++)
 			if (w < pa || w >= pa + NG)
-				composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bl, 8 * (w - w0),
+				COMPOSER_BORD(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, w & 1, bl, 8 * (w - w0),
 					RANGEES, 0, 1);
 	}
 	if (!meme)
@@ -2381,9 +2422,9 @@ static void composer(s16 b, s32 camera_jeu)
 	for (s16 w = w0; w < w0 + NG; w++)
 		if (w < pw0 || w >= pw0 + NG)
 		{
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0, 0);
+			COMPOSER_BORD(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0, 0);
 #if BENCH_PARTIE == 5
-			composer_bord(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, tuile_recs, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0, 0);
+			COMPOSER_BORD(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, w & 1, bord_lignes, 8 * (w - w0), RANGEES, 0, 0);
 #endif
 		}
 	}

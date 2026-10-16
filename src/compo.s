@@ -241,6 +241,99 @@ _composer_bord:
 .bfin:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
+; --------------------------------------------------------------
+; void composer_bord1m(...) : (1 Mo, plaine.cpp PLAINE_1M) comme composer_bord, enregistrements en flux : tuiles =
+; [tuile][groupe 2] -> flux du groupe (compacte.py plaine1m) : 25 entrees, +0 octet type x 4, +1 octet taille de
+; l'entree, +2 donnees (plein : plans 0-1.l, 2-3.l ; melange, fige : masque.l, puis les plans ; vide : rien)
+; --------------------------------------------------------------
+	.globl	_composer_bord1m
+_composer_bord1m:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a1			; a1 = destination (ligne 0)
+	move.l	ARGS+4(sp),a2			; a2 = carte (colonne)
+	move.l	ARGS+8(sp),a4			; a4 = tuiles (+ 4 : le groupe 1)
+	move.l	ARGS+12(sp),d2
+	beq.s	.v0
+	addq.l	#4,a4
+.v0:	move.l	ARGS+16(sp),a6			; a6 = fond de chaque ligne (table : decalage, adresse de la source)
+	move.l	ARGS+20(sp),d1			; d1 = k8 (colonne dans les sources des bandes)
+	moveq	#0,d4				; d4 = taille de l'entree
+	move.l	ARGS+32(sp),d7			; d7 = tous (0 : pleins et figes seulement)
+	move.l	ARGS+24(sp),d6			; rangees
+	subq.w	#1,d6
+	move.l	ARGS+28(sp),d0			; premiere rangee
+	beq.s	.rang
+	add.w	d0,d0				; carte : mots
+	add.w	d0,a2
+	move.l	ARGS+28(sp),d0
+	mulu	#TUILE_H*RUBAN_LIGNE,d0
+	add.l	d0,a1
+	move.l	ARGS+28(sp),d0
+	mulu	#TUILE_H*8,d0
+	add.l	d0,a6
+.rang:	move.w	(a2)+,d0			; tuile de rendu (0 = vide)
+	beq.s	.rvide
+	lsl.w	#3,d0
+	move.l	(a4,d0.w),a5			; a5 = flux du groupe, ligne 0
+	moveq	#TUILE_H-1,d3
+.bl:	move.b	(a5),d0
+	cmp.b	#8,d0
+	bhi.s	.fige
+	beq.s	.plein
+	tst.w	d7				; vide, melange : la boucle principale (sauf tous :
+	beq.s	.bn				;  plaine.cpp, fond ancre)
+	tst.b	d0
+	bne.s	.fige				; melange : comme fige
+	move.l	4(a6),a0			; vide : le fond
+	move.l	(a0),a0
+	add.l	(a6),a0
+	add.l	d1,a0
+	move.l	(a0),(a1)
+	move.l	4(a0),4(a1)
+	bra.s	.bn
+.plein:	move.l	2(a5),(a1)			; plein
+	move.l	6(a5),4(a1)
+.bn:	move.b	1(a5),d4			; entree suivante
+	add.w	d4,a5
+	lea	RUBAN_LIGNE(a1),a1
+	addq.l	#8,a6
+	dbra	d3,.bl
+	dbra	d6,.rang
+	bra.s	.bfin
+.fige:	move.l	4(a6),a0			; fond de la ligne, a cette colonne : source de la bande
+	move.l	(a0),a0				;  + decalage de la ligne + k8
+	add.l	(a6),a0
+	add.l	d1,a0
+	move.l	2(a5),d2			; masque
+	move.l	(a0),d0
+	and.l	d2,d0
+	or.l	6(a5),d0
+	move.l	d0,(a1)
+	move.l	4(a0),d0
+	and.l	d2,d0
+	or.l	10(a5),d0
+	move.l	d0,4(a1)
+	bra.s	.bn
+.rvide:	tst.w	d7
+	bne.s	.rvt
+	lea	TUILE_H*RUBAN_LIGNE(a1),a1	; tuile vide : 25 lignes sans rien
+	lea	TUILE_H*8(a6),a6
+	dbra	d6,.rang
+	bra.s	.bfin
+.rvt:	moveq	#TUILE_H-1,d3			; (tous : tuile vide, le fond sur ses 25 lignes)
+.rvl:	move.l	4(a6),a0
+	move.l	(a0),a0
+	add.l	(a6),a0
+	add.l	d1,a0
+	move.l	(a0),(a1)
+	move.l	4(a0),4(a1)
+	lea	RUBAN_LIGNE(a1),a1
+	addq.l	#8,a6
+	dbra	d3,.rvl
+	dbra	d6,.rang
+.bfin:	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
 
 ; --------------------------------------------------------------
 ; void composer_mur(const mur_t *m) : (1 Mo, plaine.cpp PLAINE_1M) le ruban du mur sans code compile, ligne par

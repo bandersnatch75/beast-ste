@@ -184,3 +184,11 @@ de taille variable (pleins sans masque, vides sans donnees : ~141 Ko au lieu de 
 Avec changement : une variante de couleur par image (~-113 Ko), son (124 Ko), copies du fond de mode B (128 Ko, a etudier).
 2026-10-17 : pflib/spritelib d'AGT retires de l'edition de liens (master 7b1dbc7, `src/agt_sans_pf.s`) : libre avant la
 plaine sur 1 Mo 692 -> **759 Ko** ; il manque ~308 Ko.
+2026-10-17 : tuiles en flux (`compacte.py plaine1m`, `composer_bord1m` de src/compo.s) : chaque tuile gardee en deux flux,
+un par groupe (composer_bord ne compose qu'une colonne de groupes, ligne apres ligne) : 25 entrees, un mot (type x 4,
+taille) puis les seules donnees utiles (vide : rien ; plein : les plans, 8 octets ; melange, fige : masque.l et plans) ;
+flux identiques partages (483 sur 568) ; index [tuile][groupe] -> decalage ; les 10 tuiles du mur gardent le format fixe
+(composer_mur, a chaque image : `murrec`, 7 Ko). Enregistrements 206 -> 135 Ko (flux 125, mur 7, index 3) ; fichier
+decompresse 310 -> 237 Ko ; libre apres le chargement de la plaine sur 1 Mo : 316 -> **385 Ko** (programme +3 Ko).
+Identique : 9 paires `PLAINESA`-`SI` / `PLAINERA`-`RI`, 10 paires `PLAINEHH`-`HQ` / `PLAINEOH`-`OQ` ; vitesse (`PLAINEXV`)
+inchangee : 2.31 VBL. Il manque ~240 Ko.

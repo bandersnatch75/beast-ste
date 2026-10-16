@@ -110,30 +110,50 @@ def plaine1m(d):
     blocs[0] = f[:, 0].tobytes()
     blocs[6] = b""                       # CODE
     blocs[7] = b""                       # CTAB
-    # enregistrements des lignes de tuiles (plaine.cpp, preparer : REC = 28 octets) des seules tuiles gardees (SANS_ARBRES
-    # = 3 : colonnes 0-99, la foret de gauche ; 436-473, le chateau ; 109-111, le puits, construit en objet ; les 10 tuiles
-    # du mur ; la tuile vide) a la place de TTYPES (-> index : tuile -> rang de l'enregistrement, $ffff : absente) et de
-    # TDATA (-> les enregistrements)
+    # lignes des seules tuiles gardees (SANS_ARBRES = 3 : colonnes 0-99, la foret de gauche ; 436-473, le chateau ;
+    # 109-111, le puits, construit en objet), a la place de TTYPES et de TDATA : chaque tuile en deux flux, un par groupe
+    # (composer_bord1m, src/compo.s : une colonne de groupes, ligne apres ligne) : 25 entrees, un mot (type x 4 << 8 |
+    # taille de l'entree) puis les donnees : vide rien, plein les plans (0-1.l, 2-3.l), melange et fige le masque.l puis
+    # les plans ; flux identiques partages. TTYPES -> l'index : [tuile] (decalage du flux du groupe 0, du groupe 1) dans
+    # le bloc des flux, $ffffffff : absente. Les 10 tuiles du mur (composer_mur, a chaque image) gardent le format fixe
+    # (REC = 28 octets par ligne : +0 mot (type0 x 4 + type1) x 4, +2 type0 x 4, +3 type1 x 4, +4 groupe 0 : masque.l,
+    # plans 0-1.l, 2-3.l ; +16 groupe 1) : un bloc de plus (apres l'herbe)
     ttypes = np.frombuffer(blocs[3], np.uint8)
     nt = len(ttypes) // 50
     ttypes = ttypes.reshape(nt, 25, 2)
     tdata = np.frombuffer(blocs[4], ">u4").reshape(nt, 25, 6)
     carte_r = np.frombuffer(blocs[8], ">u2").reshape(-1, 7)
-    gardees = {0} | set(range(nt - 10, nt))
+    gardees = set()
     for c0, c1 in ((0, 100), (109, 112), (436, 474)):
         gardees |= {int(t) for t in carte_r[c0:c1].flat}
-    idx = np.full(nt, 0xFFFF, ">u2")
-    recs = bytearray()
-    for k, t in enumerate(sorted(gardees)):
-        idx[t] = k
+    gardees -= {0} | set(range(nt - 10, nt))
+    idx = np.full((nt, 2), 0xFFFFFFFF, ">u4")
+    flux, deja = bytearray(), {}
+    for t in sorted(gardees):
+        for g in range(2):
+            f_ = bytearray()
+            for ly in range(25):
+                ty = int(ttypes[t, ly, g])
+                m, p01, p23 = (int(v) for v in tdata[t, ly, 3 * g:3 * g + 3])
+                dn = b"" if ty == 0 else struct.pack(">LL", p01, p23) if ty == 2 else struct.pack(">LLL", m, p01, p23)
+                f_ += struct.pack(">BB", ty * 4, 2 + len(dn)) + dn
+            f_ = bytes(f_)
+            if f_ not in deja:
+                deja[f_] = len(flux)
+                flux += f_
+            idx[t, g] = deja[f_]
+    murrec = bytearray()
+    for t in range(nt - 10, nt):
         for ly in range(25):
             t0, t1 = int(ttypes[t, ly, 0]), int(ttypes[t, ly, 1])
-            recs += struct.pack(">HBB6L", (t0 * 4 + t1) * 4, t0 * 4, t1 * 4, *[int(v) for v in tdata[t, ly]])
+            murrec += struct.pack(">HBB6L", (t0 * 4 + t1) * 4, t0 * 4, t1 * 4, *[int(v) for v in tdata[t, ly]])
     blocs[3] = idx.tobytes()
-    blocs[4] = bytes(recs)
-    print(f"plaine1m : {len(gardees)} tuiles gardees sur {nt} ({len(recs)} octets d'enregistrements)")
+    blocs[4] = bytes(flux)
+    print(f"plaine1m : {len(gardees)} tuiles gardees sur {nt}, {len(deja)} flux distincts sur {2 * len(gardees)} "
+          f"({len(flux)} octets ; mur {len(murrec)})")
     h = f[175:, 0].reshape(25, 40, 8)    # herbe (lignes 175-199) : la version 0, 42 groupes par ligne (le motif de 20
     blocs.append(np.concatenate([h, h[:, 20:22]], 1).tobytes())  # groupes repete : lecture d'avance du Blitter)
+    blocs.append(bytes(murrec))
     n2 = len(blocs)
     off, res = 4 * n2, []
     for b in blocs:
