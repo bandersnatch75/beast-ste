@@ -182,3 +182,5 @@ Leviers sans changement d'image : pflib/spritelib hors de l'edition de liens (~6
 de taille variable (pleins sans masque, vides sans donnees : ~141 Ko au lieu de 206) et tuiles en double partagees
 (~-25 Ko) : ~-90 Ko ; ruban en anneau (~-24 Ko) ; sauvegardes a la taille mesuree ; PALPF (-6 Ko). Total ~-200 Ko.
 Avec changement : une variante de couleur par image (~-113 Ko), son (124 Ko), copies du fond de mode B (128 Ko, a etudier).
+2026-10-17 : pflib/spritelib d'AGT retires de l'edition de liens (master 7b1dbc7, `src/agt_sans_pf.s`) : libre avant la
+plaine sur 1 Mo 692 -> **759 Ko** ; il manque ~308 Ko.
