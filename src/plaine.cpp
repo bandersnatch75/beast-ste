@@ -320,15 +320,15 @@ static bool __attribute__((unused)) charger_son()
 
 #if SANS_ARBRES == 3
 // puits en objet (essai 1 Mo, docs/version-1mo.md) : groupes PUITS_G0 a PUITS_G0 + PUITS_W - 1 de la carte de rendu,
-// lignes PUITS_Y0 a PUITS_Y0 + PUITS_H - 1, au format des images de OBJETS.BIN (src/objets.s : lignes de w + 2 groupes,
-// les groupes 0 et w + 1 vides ; masque : lignes de w + 2 mots, 1 = pixel de l'image ; 4 variantes : les memes plans)
+// lignes PUITS_Y0 a PUITS_Y0 + PUITS_H - 1, au format des images de OBJETS.BIN (src/objets.s : plans en lignes de w
+// groupes ; masque : lignes de w + 2 mots, les mots 0 et w + 1 vides, 1 = pixel de l'image ; 4 variantes : les memes)
 static const s16 PUITS_G0 = 218, PUITS_W = 6, PUITS_Y0 = 89, PUITS_H = 84;
 static u8 *puits_e;								// entree (OB_ENTREE octets), puis les donnees ; 0 : pas construit
 static void *alloc(long n);
 static void puits_construire()
 {
 	const s16 w2 = PUITS_W + 2;
-	u32 o_plans = 32, o_masque = o_plans + 8L * w2 * PUITS_H, taille = o_masque + 2L * w2 * PUITS_H;
+	u32 o_plans = 32, o_masque = o_plans + 8L * PUITS_W * PUITS_H, taille = o_masque + 2L * w2 * PUITS_H;
 	puits_e = (u8 *)alloc(taille);
 	if (!puits_e)
 		return;
@@ -351,7 +351,7 @@ static void puits_construire()
 			if (!t)
 				continue;
 			const u32 *td = tdata + ((s32)(t * 25 + ly) * 2 + (g & 1)) * 3;
-			u32 *pl = (u32 *)(puits_e + o_plans + 8L * (w2 * y + i + 1));
+			u32 *pl = (u32 *)(puits_e + o_plans + 8L * (PUITS_W * y + i));
 			pl[0] = td[1];
 			pl[1] = td[2];
 			((u16 *)(puits_e + o_masque))[w2 * y + i + 1] = (u16)~(u16)td[0];
