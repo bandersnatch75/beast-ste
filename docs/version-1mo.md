@@ -356,3 +356,23 @@ d'au plus 1/64 de volume). `BEAST1MJ` sur 1 Mo, TOS 1.62 : tas 760 006, plaine 7
 (titre, partie, ennemis) tourne ; l'entree dans l'arbre (`BEAST1MD`) : souterrain trop gros, retour devant l'arbre.
 Restent : souterrains, chateau, jetpack, zone 10 et fin en 1 Mo ; intro (1,7 Mo aujourd'hui : passee sur 1 Mo,
 "INTRO FILES MISSING").
+
+## Souterrains en 1 Mo : inventaire et plan (2026-10-17)
+Budget : tas apres la marge (~754 Ko) moins le module (~56 Ko) : **~698 Ko** ; pendant la lecture, l'ecran de chargement
+prend 54,5 Ko en haut du tas : ~644 Ko pour ce qui est lu pendant l'ecran.
+Aujourd'hui (SOUTER.PRG, SOUTERR6.BIN, allocations tracees) : 3,42 Mo :
+| poste | octets |
+|---|---|
+| SOUTERR6.BIN decompresse : FOND 958 080 (16 versions), CODE 595 236 + 414 668, CDEB 2 x 79 872, CTAB 2 x 76 800, TDATA 2 x 204 800, IMG 279 764, cartes, types... | 2 704 948 |
+| cases des deux jeux de tuiles (z.cases) | 2 x 39 294 |
+| son : SONPUITS.BIN, corrections, tampons | 124 040 + 192 + 20 752 |
+| rubans (x 3) | 3 x 40 528 |
+| fond noir (puits) | 74 880 |
+| fond du mode B de chaque tampon (x 3) | 3 x 58 880 |
+| bandeau (x 3), sauvegardes 30 Ko et listes (x 3) | 3 x (2 816 + 30 720 + 6 400) |
+| masque, lignes noires | 7 728 + 15 472 |
+Plan (du plus sur au plus delicat ; chaque etape verifiee) : double tampon (-139 Ko) ; son a mi-frequence et tampons du
+son du jeu (-61 Ko) ; fond colle en miroir (`FOND_COLLE=2`, accepte) en une version, sans le fond noir a part
+(~-800 Ko ; le mode B demanderait par tampon le motif repete, 177 Ko : toutes les lignes depuis le ruban, a mesurer) ;
+tuiles sans code compile, en flux, le jeu de la zone seul (~-1,4 Mo) ; images : heros retourne, une variante, creatures
+par zone.
