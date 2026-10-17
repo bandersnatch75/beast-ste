@@ -35,3 +35,8 @@
   souterrains prennent ~32 Ko de moins que la plaine. A relever sur un STE de 4 Mo avec TOS 1.62 / 2.06, avec et sans
   accessoires et pilote de disque dur : marge negative = la plaine ne se recharge pas en sortant d'un souterrain
   (message "memoire insuffisante"). Decide de la passe d'optimisation de la memoire (apres le chateau).
+- **Version 1 Mo (essai, branche fond-reduit) : pile de 6 Ko** au lieu de 16 (`ZEROBOOT_1M`, variantes avec `PLAINE_1M`) :
+  ~1,4 Ko utilises sous Hatari + EmuTOS, lectures de fichiers et interruptions comprises. Sur un STE avec TOS 1.62 /
+  2.06 et un pilote de disque dur, les appels au GEMDOS peuvent en prendre plus : `PLAINEXP.PRG` doit charger la
+  plaine, la parcourir et passer d'une zone a l'autre (lecture de OBJZ0 / OBJZ4) sans plantage ; sinon remonter
+  `AGT_CONFIG_STACK` (Makefile, 6144).
