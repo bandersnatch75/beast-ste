@@ -300,3 +300,11 @@ peuvent prendre plus de pile que sous EmuTOS) : objet de demarrage a part pour l
 cibles ; le bloc est apres `all:` : place avant, sa regle devenait la cible par defaut). Identique (9 paires S/R,
 `PLAINEUA`-`UQ`, `PLAINEHA`-`HQ`) ; vitesse inchangee (2.31). Sur 1 Mo : libre apres les preparations 52 -> **78 Ko** ;
 tampons d'image 99,6 Ko : il manque **~21 Ko**.
+
+## Donnees de la plaine sans changement d'image (2026-10-17)
+PLAIN1M.BIN : sans PALPF (palette de la zone 10), sans les lignes 0-21 du fond (sous le bandeau : `fond` virtuel,
+`FOND_Y0` = BANDEAU ; les variantes sans bandeau, ENNEMIS 0, lisent PLAIN1MB.BIN, `compacte.py plaine1mb`, avec ces
+lignes), masques des groupes melanges et figes en un mot (`composer_bord1m` le double ; flux 125 -> 119 Ko). Identique :
+9 paires S/R, `PLAINEUA`-`UQ`, `PLAINEHA`-`HQ`, 7 images figees de la marche dans la foret avec le bandeau (avant /
+apres) ; vitesse 2.32 (2.31). Sur 1 Mo : libre apres les preparations 78 -> **98 Ko** ; tampons d'image 99,6 Ko :
+il manque **1,6 Ko**.

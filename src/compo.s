@@ -244,7 +244,7 @@ _composer_bord:
 ; --------------------------------------------------------------
 ; void composer_bord1m(...) : (1 Mo, plaine.cpp PLAINE_1M) comme composer_bord, enregistrements en flux : tuiles =
 ; [tuile][groupe 2] -> flux du groupe (compacte.py plaine1m) : 25 entrees, +0 octet type x 4, +1 octet taille de
-; l'entree, +2 donnees (plein : plans 0-1.l, 2-3.l ; melange, fige : masque.l, puis les plans ; vide : rien)
+; l'entree, +2 donnees (plein : plans 0-1.l, 2-3.l ; melange, fige : masque.w, puis les plans ; vide : rien)
 ; --------------------------------------------------------------
 	.globl	_composer_bord1m
 _composer_bord1m:
@@ -304,14 +304,17 @@ _composer_bord1m:
 	move.l	(a0),a0				;  + decalage de la ligne + k8
 	add.l	(a6),a0
 	add.l	d1,a0
-	move.l	2(a5),d2			; masque
+	move.w	2(a5),d2			; masque (un mot : le meme pour les deux mots longs)
+	move.w	d2,d0
+	swap	d2
+	move.w	d0,d2
 	move.l	(a0),d0
 	and.l	d2,d0
-	or.l	6(a5),d0
+	or.l	4(a5),d0
 	move.l	d0,(a1)
 	move.l	4(a0),d0
 	and.l	d2,d0
-	or.l	10(a5),d0
+	or.l	8(a5),d0
 	move.l	d0,4(a1)
 	bra.s	.bn
 .rvide:	tst.w	d7

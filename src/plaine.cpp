@@ -58,10 +58,7 @@ AGT_MAIN;
 #ifndef FIGE
 #define FIGE 0
 #endif
-#if defined(PLAINE_1M) && !defined(FICHIER)
-#define FICHIER "PLAIN1M.BIN"					// (1 Mo : fond en une version, herbe en 16, sans code compile : compacte.py)
-#endif
-#ifndef FICHIER
+#if !defined(PLAINE_1M) && !defined(FICHIER)
 #define FICHIER "PLAINM8.BIN"		// choix du proprietaire (docs/plaine-ste.md) ; PLAINE.BIN : rendu exact
 #endif
 #ifndef MODE_B
@@ -162,7 +159,14 @@ static const s16 NA = sizeof(ancres) / sizeof(ancres[0]);
 #define FEU_DUREE 10
 #endif
 #ifndef BANDEAU								// lignes 0 a BANDEAU - 1 : bandeau noir fixe avec le compteur d'energie (comme le
-#define BANDEAU (ENNEMIS ? 22 : 0)			//  mode Performance de beast-falcon) ; 0 : ciel et compteur dessine chaque image
+#define BANDEAU (ENNEMIS ? 22 : 0)
+#if defined(PLAINE_1M) && !defined(FICHIER)		// (1 Mo : fond en une version, herbe en 16, sans code compile : compacte.py ;
+#if ENNEMIS										//  sans les lignes 0-21 du fond, sous le bandeau ; sans bandeau, variantes de
+#define FICHIER "PLAIN1M.BIN"					//  mesure : PLAIN1MB.BIN, avec)
+#else
+#define FICHIER "PLAIN1MB.BIN"
+#endif
+#endif			//  mode Performance de beast-falcon) ; 0 : ciel et compteur dessine chaque image
 #endif
 #ifndef COMPTEUR_ANIME
 #define COMPTEUR_ANIME 0						// bandeau : 1 = cadran anime (redessine a chaque image du cadran)
@@ -183,6 +187,9 @@ static const int NG = 21;						// groupes par ligne du ruban (320 px + 1 pour le
 static const int RUBAN_LIGNE = NG * 8;			// 168 octets
 static const int NG_SRC = 40;					// groupes par ligne de fond (2 motifs de 320 px)
 static const int FOND0_LIGNE = NG_SRC * 8;
+#ifdef PLAINE_1M
+static const int FOND_Y0 = BANDEAU;				// (1 Mo) premiere ligne du fond dans le fichier (compacte.py plaine1m)
+#endif
 static const s32 FOND_PAS = (s32)FOND_V * NG_SRC * 8;	// entre deux lignes du fond (toutes ses versions)		// 320 octets (fond0)
 static const int RANGEES = 7;
 #ifdef PLAINE_1M
@@ -434,7 +441,10 @@ static void puits_construire()
 				if (fe[0] == 8)
 					m = 0;
 				else
-					m = *td++;
+				{
+					m = *(const u16 *)td;		// (masque : un mot, compacte.py plaine1m)
+					td = (const u32 *)(fe + 4);
+				}
 				pl[0] = td[0];
 				pl[1] = td[1];
 			}
@@ -458,6 +468,9 @@ static bool charger(const char *nom)
 		return false;
 	const u32 *offs = (const u32 *)dat;
 	fond = dat + offs[PL_FOND];
+#ifdef PLAINE_1M								// (1 Mo : le fichier n'a pas les lignes 0-21 du fond, sous le bandeau, jamais
+	fond -= (s32)FOND_Y0 * FOND0_LIGNE;			//  lues : fond virtuel ; compacte.py plaine1m)
+#endif
 	phases = (const u16 *)(dat + offs[PL_PHASES]);
 	carte = dat + offs[PL_CARTE];
 	ttypes = dat + offs[PL_TTYPES];
