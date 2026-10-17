@@ -93,8 +93,13 @@ AGT_MAIN;
 #define ANCRES { { ANCRE_CAMERA, 32767, ANCRE_CAMERA } }
 #endif
 #ifdef ANCRES
-static const s32 ancres[][3] = ANCRES;			// fond ancre : intervalles de cameras { a, b, r } (voir composer)
-static const s16 NA = sizeof(ancres) / sizeof(ancres[0]);
+static const s32 ancres_p[][3] = ANCRES;		// fond ancre : intervalles de cameras { a, b, r } (voir composer)
+#ifndef ANCRES_FIN								// zone 10 (cameras du premier plan, PF_CARTE_DEC compris) : le chateau du depart
+#define ANCRES_FIN { { -32000, 15200, 14972 }, { 17568, 18464, 17568 }, { 21184, 32767, 21184 } }	//  (colonnes 461-473,
+#endif											//  reference : le depart), le rocher (560-575) et le boss (673-676), references a
+static const s32 ancres_f[][3] = ANCRES_FIN;	//  leur entree ; entre eux, la parallaxe
+static const s16 NA_P = sizeof(ancres_p) / sizeof(ancres_p[0]), NA_F = sizeof(ancres_f) / sizeof(ancres_f[0]);
+static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #endif
 #ifndef QUANT_PAS								// arrondi de la position des bandes par rapport aux arbres (px) : celui du
 #define QUANT_PAS (16 / FOND_V)				//  fond reduit ; QUANT_Y0-Y1 : seulement les bandes qui commencent dans ces
@@ -2321,6 +2326,11 @@ static void effacer_premier_plan(s32 camera);
 static void composer(s16 b, s32 camera_jeu)
 {
 	s32 camera = camera_jeu;
+#ifdef ANCRES
+	const s16 tf = zone == 10;					// (table des intervalles : la plaine, ou la zone 10)
+	const s32 (*ancres)[3] = tf ? ancres_f : ancres_p;
+	const s16 NA = tf ? NA_F : NA_P;
+#endif
 	u16 base = (u16)(camera >> 1);
 	if (zone == 10)
 	{
@@ -2342,8 +2352,9 @@ static void composer(s16 b, s32 camera_jeu)
 		for (s16 i = 0; i < NA; i++)
 		{
 			s32 a = ancres[i][0], bb = ancres[i][1];
-			if (bb > 2L * ZONE4_FIN)
-				bb = 2L * ZONE4_FIN;
+			s32 bmax = tf ? 2L * PF_DROITE + PF_CARTE_DEC : 2L * ZONE4_FIN;	// (camera la plus a droite)
+			if (bb > bmax)
+				bb = bmax;
 			s16 ga = a <= 0 ? 0 : (s16)((a + 3) >> 4), gb = (s16)((bb + 3) >> 4) + 16, g0 = (s16)(ga - 8);
 			if (gb <= g0 + RUBAN_ANNEAU && w0 >= g0 && w0 <= gb)
 				voulu = g0;
@@ -2439,8 +2450,10 @@ static void composer(s16 b, s32 camera_jeu)
 		// (le fond n'est plus a la position de l'original apres un intervalle de reference a : invisible)
 		if (y0 < AP_H)							// (zone 10 aussi : 1 Mo, le premier plan lit le fond ancre)
 		{
-			static s16 anc_u[NA][16], anc_d[NA][16];	// position par rapport au premier plan ; ecart apres l'intervalle
-			static bool anc_fait;
+			static s16 anc_ut[2][NA_MAX][16], anc_dt[2][NA_MAX][16];	// position par rapport au premier plan ; ecart
+			static bool anc_faits[2];									//  apres l'intervalle (par table)
+			s16 (*anc_u)[16] = anc_ut[tf], (*anc_d)[16] = anc_dt[tf];
+			bool &anc_fait = anc_faits[tf];
 			if (!anc_fait)
 			{
 				for (s16 j = 0; j < nb_bandes; j++)
@@ -2449,10 +2462,11 @@ static void composer(s16 b, s32 camera_jeu)
 					for (s16 i = 0; i < NA; i++)
 					{
 						s32 r = ancres[i][2], bb = ancres[i][1];
-						s16 u = (s16)((decalage16(j, (u16)(r >> 1)) + d - (r + 19) % 320 + 640) % 320);
+						s32 fd = tf ? PF_FOND_DEC - (PF_CARTE_DEC >> 1) : 0;	// (base du fond d'une camera du premier
+						s16 u = (s16)((decalage16(j, (u16)((r >> 1) + fd)) + d - (r + 19) % 320 + 640) % 320);	//  plan)
 						anc_u[i][j] = u;
 						if (bb < 32000)			// (apres l'intervalle : la parallaxe + l'ecart a la fin de l'intervalle)
-							d = (s16)(((bb + 19) % 320 + u - decalage16(j, (u16)(bb >> 1)) + 640) % 320);
+							d = (s16)(((bb + 19) % 320 + u - decalage16(j, (u16)((bb >> 1) + fd)) + 640) % 320);
 						anc_d[i][j] = d;
 					}
 				}

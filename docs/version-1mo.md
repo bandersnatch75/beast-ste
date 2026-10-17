@@ -470,9 +470,11 @@ premier plan, que `SANS_ARBRES 3` retirait (le boss aurait ete invisible).
 - `OBJF1M.BIN` (`compacte.py objfin1m`) : OBJFIN.BIN comme OBJ1M (heros et extensions retournes au dessin, une variante
   de couleur ; sans region de zone) ; `OBJF1M4.BIN` : toutes les variantes (comparaisons). Images retournees refaites
   apres chaque lecture des objets (`ret_heros_img`).
-- Fond ancre (`ANCRES`) aussi en zone 10 (sa camera du premier plan : intervalle du chateau, jusqu'au bout) : en 1 Mo
-  le premier plan lit le fond ancre (`anc_buf`), qui n'etait pas calcule en zone 10 (blocs faux sur le chateau du
-  depart). Comme la zone 4 de la plaine 1 Mo : pas de parallaxe.
+- Fond ancre (`ANCRES`) aussi en zone 10 : en 1 Mo le premier plan lit le fond ancre (`anc_buf`), qui n'etait pas
+  calcule en zone 10 (blocs faux sur le chateau du depart). Intervalles propres a la zone 10 (`ANCRES_FIN`, cameras du
+  premier plan) : le chateau du depart (colonnes 461-473, reference : le depart), le rocher (560-575) et le boss
+  (673-676), references a leur entree ; entre eux, la parallaxe (demande du proprietaire). Reference du fond d'un
+  intervalle : la base du fond de la zone 10 (`PF_FOND_DEC`).
 - Verification : 8 cas figes du jeu complet (`BEASTZRx` reference, `BEASTZEx` 1 Mo toutes variantes, `BEASTZUx` 1 Mo :
   depart, combat, squelettes, creature, a gauche, boss, boss abattu) : identiques (les trois).
 - Sur un STE de 1 Mo (TOS 1.62, `BEAST1MP` : a droite en frappant, boss abattu, "Congratulations", ecran de titre) :
