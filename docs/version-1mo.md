@@ -422,3 +422,16 @@ par zone.
 - 2026-10-17 : images retournees du heros (24), des extensions (3) et des objets en main (8 + 10) fabriquees au dessin
   (`img_entree` : deux tampons de 4 Ko, corps et extension ; entree du fichier : plans `$ffffffff`, masque = rang de
   l'image normale ; `compacte.py souter1m`) : -29,6 Ko par fichier. Identique.
+- 2026-10-17 : paquets de zone de l'arbre et du puits (`make_souter.py` : zone de chaque image, souter_zones.bin ;
+  `compacte.py souter1m` / `paquets_zone`) : 0 la zone 1 (jeu de tuiles 0, creatures, systeme B, chenilles,
+  guerriers : 198 Ko), 1 la zone 2 (jeu 1, creatures, systeme B, monstre : 179 Ko), 2 la zone 3 (jeu 1, creatures,
+  systeme B : 213 Ko), SOUTZ0-2.BIN (lzm) dans une region a la fin du bloc IMG (213 Ko) ; bloc CODE : decalage, taille,
+  nombre ; relu au dessin suivant un changement de zone (`paquet_suivre` : zone 1 -> 0, zone 3 -> 2, sinon 1), les
+  objets de l'ancienne zone retires. SOUTR1M 613 -> 365 Ko decompresse (dont la region). Identique : 37 jumelles (dont
+  nouvelles : `WD`-`WG` zone 1, `WH`-`WJ` zone 3 : gardien, levier, porte du bas ; passage zone 1 -> 2 : script 19).
+- Defaut trouve par une variante qui se termine (`TRACE`) : en 1 Mo, `tuiles_animees` ecrivait dans `cases` (nul) :
+  la memoire basse du systeme ecrasee (plantage a la sortie du programme) ; corrige. Aussi : la trace ecrivait avant
+  son tableau au tick 0.
+- **L'arbre tourne dans le jeu complet sur un STE de 1 Mo (TOS 1.62)** (`BEAST1MD` : entree, souterrain, sortie).
+  Vitesse (`SOUT1MFP`, profil du script 1, a comparer a `SOUTERFP`) : 416 images a 2 VBL, 4 a 3 (4 Mo, fond colle :
+  420 a 2 VBL).

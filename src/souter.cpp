@@ -166,6 +166,10 @@ struct zone_t { const u8 *carte, *ttypes; const u32 *tdata; u32 *ctab; const u32
 static const u16 *rang;							// (1 Mo) rang de chaque tuile dans tdata (lignes de 12 octets par groupe)
 static zone_t zones[2];
 static s16 zone_k;								// jeu en cours
+#ifdef SOUTER_1M
+static bool paquets;							// (1 Mo : paquets de zone, paquet_charger ; paquet en place)
+static s16 paquet_charge = -1;
+#endif
 static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
 static u16 decor_ver;							// change avec la carte (composer_fenetre : rubans plus a jour)
 
@@ -415,6 +419,22 @@ static bool charger(const char *nom)
 			}
 #endif
 	}
+#ifdef SOUTER_1M
+	if (offs[SO_CODE + 1] > offs[SO_CODE])		// (paquets de zone : bloc CODE = decalage et taille de la region, depuis
+	{											//  le bloc IMG ; tuiles des deux jeux : dans la region)
+		const u32 *pc = (const u32 *)(dat + offs[SO_CODE]);
+		u8 *region = (u8 *)img_dat + pc[0];
+		paquets = true;
+		paquet_charge = -1;
+		for (s16 k = 0; k < 2; k++)				// (le paquet en place a les tuiles de son jeu au debut de la region)
+		{
+			zones[k].ttypes = region;
+			zones[k].rang = (const u16 *)(region + 12800);
+			zones[k].tdata = (const u32 *)(region + 12800 + 512);
+		}
+	}
+#endif
+	zone_k = -1;
 	zone_tuiles(ZONE_DEPART >= 2);
 	fond += (u32)SO_PAD * FOND_LIGNE;			// (marges avant et apres : lignes hors de la fenetre)
 #if FOND_COLLE == 1
@@ -460,8 +480,59 @@ static s32 sale_i[SALES_MAX];
 static u8 sale_m[SALES_MAX];
 static s16 sale_n;
 #endif
+#ifdef SOUTER_1M
+// (1 Mo, l'arbre et le puits) paquets de zone (compacte.py souter1m, paquets_zone) : 0 la zone 1 (jeu de tuiles 0, ses
+// creatures, son systeme B, chenilles, guerriers), 1 la zone 2 (jeu 1, ses creatures, systeme B, monstre), 2 la zone 3
+// (jeu 1, ses creatures et systeme B), dans une region a la fin du bloc IMG ; relu quand la zone change (au dessin
+// suivant : paquet_suivre), les objets de l'ancienne zone retires (leurs images ne sont plus la)
+static bool paquet_charger(s16 k)
+{
+	char nom[] = "SOUTZ0.BIN";
+	nom[5] = (char)('0' + k);
+	long f = Fopen(nom, 0);
+	if (f < 0)
+		return false;
+	u32 t[4];									// region, "LZM1", taille, ecart
+	bool ok = Fread((short)f, 16, t) == 16 && t[1] == 0x4c5a4d31;
+	if (ok)
+	{
+		u8 *d = (u8 *)img_dat + t[0];
+		long fl = Fread((short)f, 0x7fffffffL, d + t[3]);
+		ok = fl > 0;
+		if (ok)
+			lzm_depack(d + t[3], d, t[2]);
+	}
+	Fclose((short)f);
+	paquet_charge = k;
+	return ok;
+}
+static void paquet_suivre()
+{
+	if (!paquets)
+		return;
+#if LOGIQUE
+	s16 k = zone_k == 0 ? 0 : a_zone == 3 ? 2 : 1;
+#else
+	s16 k = zone_k;
+#endif
+	if (k == paquet_charge)
+		return;
+#if LOGIQUE
+	if (paquet_charge >= 0)						// (pas au premier : le depart du souterrain)
+	{
+		m_actif = 0;
+		eb_vider();
+		chenilles_vider();
+		guerriers_vider();
+		gouttes_vider();
+	}
+#endif
+	paquet_charger(k);
+}
+#endif
 static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (groupes pleins compris)
 {
+
 #if FOND_COLLE
 	sale_n = 0;									// (tout est redessine)
 #endif
@@ -521,9 +592,11 @@ static void tuiles_animees()					// (apres la logique : images du moment dans la
 		if (carte[i] == t)
 			continue;
 		((u8 *)carte)[i] = t;
-		cases[3 * i] = 25 * t;
+#ifndef SOUTER_1M								// (1 Mo : pas de carte de travail ; elle valait 0 : ecrivait dans la memoire
+		cases[3 * i] = 25 * t;					//  basse du systeme)
 		cases[3 * i + 1] = 26 * t;
 		cases[3 * i + 2] = 4 * t;
+#endif
 		anim_sale[k] = (1 << NB_TAMPONS) - 1;
 	}
 }
@@ -1206,6 +1279,9 @@ static void fond_suivre(s16 cam, s16 y0)
 // fcol : colonne du fond au pixel 0 de l'ecran (0-319)
 static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 {
+#ifdef SOUTER_1M
+	paquet_suivre();							// (1 Mo : le paquet de la zone, s'il vient de changer)
+#endif
 	s16 w0 = cam >> 4;
 	s16 cf = (s16)((16 * w0 - cam + fcol + 640) % 320);	// colonne du fond au debut du groupe w0
 #if FOND_COLLE
@@ -2197,7 +2273,8 @@ static int souter_principal()
 					break;
 #endif
 #ifdef TRACE
-				if (a_ticks <= TRACE)			// (essai : positions de chaque tick, comparees a beast-falcon)
+				if (a_ticks >= 1 && a_ticks <= TRACE)	// (essai : positions de chaque tick, comparees a beast-falcon ; a_ticks
+												//  = 0 ecrivait avant le tableau)
 				{
 					s16 *tr = trace[a_ticks - 1];
 					tr[0] = a_x;

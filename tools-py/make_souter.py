@@ -455,6 +455,10 @@ def saut_table():
     return mem[SAUT_TABLE:fin + 1]
 
 
+ZONES_IMG = {}                             # rang d'image -> zone (1-3 ; sinon commune) : build/data/souter_zones.bin
+ZONES_DIR = "build/data"                   # (ecrire : le dossier de sortie)
+
+
 def images_bloc():
     """IMG : repertoire (par image : mots largeur en groupes w, hauteur h, longs offsets des plans et du masque depuis
     le debut du bloc, mots dx, dy : coin du recadrage dans l'image d'origine), puis les donnees (format de src/objets.s : plans : lignes de w groupes ;
@@ -468,6 +472,7 @@ def images_bloc():
     vers = {k: place_fixe(c) for k, c in enumerate(ma.HEROS_PAL)}
     gris = {k: place_fixe(ma.HEROS_MORT.get(c, c)) for k, c in enumerate(ma.HEROS_PAL)}
     imgs, cst = [], {}
+    ZONES_IMG.clear()
 
     def coul(f, tab):
         return np.vectorize(lambda v: tab[v] if v else 0)(f).astype(np.uint8)
@@ -580,6 +585,9 @@ def images_bloc():
     # l'original le colle en bloc (zeros compris) dans le premier plan, lignes 0-149 : ici une image masquee
     m2 = open(os.path.join(mp.ETAT, ETAT_Z2 + ".bin"), "rb").read()
     t_m = ma.MONSTRE2_H * ma.MONSTRE2_L // 8
+    for i in range(cst["SO_CHENILLE"], len(imgs)):  # (chenilles, guerriers : l'arbre, zone 1)
+        ZONES_IMG[i] = 1
+    ZONES_IMG[len(imgs)] = 2
     cst["SO_MONSTRE"] = len(imgs)
     imgs.append(planar.planar_to_indices(m2[ma.MONSTRE2_ADR:ma.MONSTRE2_ADR + 3 * t_m], ma.MONSTRE2_L,
                                          ma.MONSTRE2_H, 3).astype(np.uint8))
@@ -668,6 +676,10 @@ def images_bloc():
         rep += struct.pack(">HHLLhh", w, hh, o_p, o_m, dx, dy)
     cst["SO_IMG_NB"] = len(imgs)
     cst["_CREA"] = crea
+    if not PROFIL_CH:                    # zone de chaque image (version 1 Mo : paquets de zone, compacte.py souter1m)
+        os.makedirs(ZONES_DIR, exist_ok=True)
+        with open(os.path.join(ZONES_DIR, "souter_zones.bin"), "wb") as f:
+            f.write(bytes(ZONES_IMG.get(i, 0) for i in range(len(imgs))))
     return bytes(rep + data), cst
 
 
@@ -774,6 +786,7 @@ def creatures_bloc(imgs, chateau=False):
         for v in set(ind[ind > 0].tolist()):
             tab_c[v] = min(dispo, key=lambda kv: int(((rgb(kv[1]) - rgb(pal[v])) ** 2).sum()))[0]
         rangs.append(len(imgs))
+        ZONES_IMG[len(imgs)] = z
         imgs.append(np.vectorize(lambda v: tab_c[v] if v else 0)(ind).astype(np.uint8))
     offs = b"".join(struct.pack(">L", r) for r in rangs)
     o_arr = CR_ENTETE + len(d_fiches)
@@ -839,6 +852,8 @@ def enb_bloc(imgs, cst):
             b_ = np.frombuffer(mems[zz][adr + p_ * plan:adr + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
             ind |= np.unpackbits(b_, axis=1) << p_
         entetes += struct.pack(">HHLL", w, hh, 0, len(imgs))
+        if (cle & 0xFFFFFF) not in [ma.EXPLOSION + k * 0x168 for k in range(ma.EXPLOSION_NB)]:
+            ZONES_IMG[len(imgs)] = zz    # (explosion : commune)
         imgs.append(ind.astype(np.uint8))
     o_a = 20 + len(d_grp)
     o_scr = o_a + len(d_a)
@@ -991,6 +1006,8 @@ def nom_fichier(seuil, remplir=False):
 
 
 def ecrire(sortie, seuil=0, remplir=False):
+    global ZONES_DIR
+    ZONES_DIR = sortie
     blocs = construire_suite(seuil, remplir)
     _, carte, tuiles = tuiles_arbre()
     if not seuil:                        # (en-tetes : ceux du fichier exact, les blocs sont les memes)

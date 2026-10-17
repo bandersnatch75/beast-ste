@@ -363,6 +363,9 @@ static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de comp
 // ecran du materiel) : Malloc / Mfree.
 static u8 *tas;
 static s32 tas_taille, tas_pos, tas_marque;
+#ifdef MEM_TAS
+static s32 tas_max;								// (mesure : le plus haut atteint)
+#endif
 static s32 tas_limite;							// (tas_taille ; moins l'ecran de chargement pendant la lecture d'un
 												//  souterrain : charg_entree)
 
@@ -370,9 +373,19 @@ void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/sou
 {
 	n = (n + 3) & ~3;
 	if (tas_pos + n > tas_limite)
+	{
+#ifdef MEM_TAS
+		printf("BENCH tas insuffisant : %ld demandes a %ld (limite %ld, taille %ld)\r\n", n, (long)tas_pos, (long)tas_limite,
+			(long)tas_taille);
+#endif
 		return 0;
+	}
 	void *p = tas + tas_pos;
 	tas_pos += n;
+#ifdef MEM_TAS
+	if (tas_pos > tas_max)
+		tas_max = tas_pos;
+#endif
 	return p;
 }
 
@@ -3180,7 +3193,14 @@ bool souterrain(souter_param_t &p)
 		x->nouvelle_partie(ovl_bonus);
 		ovl_nouvelle = false;
 	}
+#ifdef MEM_TAS
+	tas_max = tas_pos;
+#endif
 	bool res = x->souterrain(p);
+#ifdef MEM_TAS
+	printf("BENCH souterrain : tas %ld au plus (marque %ld, taille %ld), sortie %d\r\n", (long)tas_max, (long)tas_marque,
+		(long)tas_taille, p.sortie);
+#endif
 	ovl_cle2 = x->cle2();
 	if (dl + bl == ovl_etat_n)
 	{
