@@ -558,3 +558,12 @@ Memoire libre au lancement (1 Mo, programme charge, `BEAST1MJ`) : TOS 1.62 765 3
   | jetpack | 74,9 Ko | 61,0 Ko | 49,6 Ko |
   | zone 10 | 150,6 Ko | 136,7 Ko | 125,3 Ko |
   Intro, titre, chateau verifies a l'image sous 2.06 et EmuTOS (scripts : `TOS=206`, `TOS=` pour EmuTOS).
+- Marges par partie du jeu (`MEM_TAS` : plus haut du tas par partie, m $260-$277, taille du tas $278 ; 4 Mo :
+  `BEASTAM`, `BEASTCM`, `BEASTJM`, `BEASTZM` ; 1 Mo : `BEAST1MD`, `BEAST1MC`, `BEAST1MK`, `BEAST1MP`), en Ko :
+  | | 1 Mo 1.62 | 1 Mo EmuTOS | 1 Mo 2.06 | 4 Mo 1.62 | 4 Mo EmuTOS | 4 Mo 2.06 |
+  |---|---|---|---|---|---|---|
+  | plaine | 29,3 | 15,7 | 4,5 | 507,5 | 493,8 | 482,7 |
+  | arbre | 69,9 | 56,3 | 45,2 | 343,8 | 330,2 | 319,1 |
+  | chateau | 44,7 | 31,1 | 20,0 | 854,2 | 840,6 | 829,5 |
+  | jetpack | 73,1 | 59,5 | 48,4 | 596,7 | 583,0 | 571,9 |
+  | zone 10 | 147,0 | 133,4 | 122,3 | 702,6 | 689,0 | 677,8 |

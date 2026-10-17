@@ -375,6 +375,7 @@ static u8 *tas;
 static s32 tas_taille, tas_pos, tas_marque;
 #ifdef MEM_TAS
 static s32 tas_max;								// (mesure : le plus haut atteint)
+static s16 mem_partie;							// (mesure : partie du jeu en cours, mem_alloc)
 #endif
 static s32 tas_limite;							// (tas_taille ; moins l'ecran de chargement pendant la lecture d'un
 												//  souterrain : charg_entree)
@@ -400,6 +401,12 @@ void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/sou
 	void *p = tas + tas_pos;
 	tas_pos += n;
 #ifdef MEM_TAS
+	{											// (le plus haut par partie du jeu, m $260-$277 : 0 plaine, 1 arbre, 2 puits,
+		volatile long *pm = (volatile long *)0x260 + mem_partie;	//  3 chateau, 4 jetpack, 5 zone 10 ; $278 : la
+		if (tas_pos > *pm)											//  taille du tas)
+			*pm = tas_pos;
+		*(volatile long *)0x278 = tas_taille;
+	}
 	if (tas_pos > tas_max)
 		tas_max = tas_pos;
 	((volatile long *)0x230)[0] = tas_max;		// (m $230-$238 du debogueur : le plus haut, la limite)
@@ -2988,6 +2995,9 @@ static int echec(const char *m, const char *nom = "")
 // par charg_fin), 0 : ecran noir.
 static const char *plaine_charger(const char *ecran = 0)
 {
+#ifdef MEM_TAS
+	mem_partie = finale ? 5 : 0;
+#endif
 	fond0b_bloc = (u8 *)alloc((s32)NB_TAMPONS * (FB_Y1 - FB_Y0) * FOND0_LIGNE);	// (d'un seul bloc : l'ecran de fin et les ecrans
 	if (!fond0b_bloc)												//  de chargement s'en servent)
 		return "memoire insuffisante";
@@ -3365,6 +3375,9 @@ static bool niveau_souterrain(s16 niveau)
 	for (;;)
 	{
 		p.sortie = SO_SORTIE_ECHAP;
+#ifdef MEM_TAS
+		mem_partie = 1 + p.entree;				// (1 arbre, 2 puits, 3 chateau, 4 jetpack)
+#endif
 		if (!souterrain(p))						// (donnees illisibles : retour devant l'entree)
 			p.sortie = niveau == NIVEAU_PUITS ? SO_SORTIE_PUITS : niveau == NIVEAU_CHATEAU ? SO_SORTIE_CHATEAU :
 				SO_SORTIE_ARBRE;
