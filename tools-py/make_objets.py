@@ -410,7 +410,8 @@ LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
 # systemes B et A, creatures de la zone 10 ; premier plan selon la position de la zone 10 ; squelettes (images des
 # guerriers de l'arbre, contenu de la zone 10). Constantes : finale.h (FIN_*).
 FIN = False
-FIN_BRUNS = ((0x211, 0x322, 0x433), (0x544, 0x433, 0x322))   # zone 10 : couleurs des chauves-souris, des oiseaux
+FIN_BRUNS = ((0x211, 0x322, 0x433), (0x544, 0x433, 0x322),    # zone 10 : couleurs des chauves-souris, des oiseaux,
+             (0x334, 0x223, 0x112))                            #  du demon aile (bruns sombres sur le STE)
 FIN_GRIS = (0x999, 0x656, 0x211)                           # -> gris clair, mauve, brun sombre (creatures)
 
 
@@ -498,7 +499,7 @@ def creatures(imgs, cst):
         if os.environ.get("TOUTES_ZONES"):  # verification : toutes les variantes (avant le 2026-10-13)
             zs = None
         c29 = list(coul[:3])
-        if FIN and sorted(c29) in (sorted(FIN_BRUNS[0]), sorted(FIN_BRUNS[1])):
+        if FIN and sorted(c29) in [sorted(b_) for b_ in FIN_BRUNS]:
             # zone 10 : chauves-souris et oiseaux, bruns sur le fond brun et rouge (choix du proprietaire, 2026-10-17) :
             # en gris clair et mauve, de la plus claire a la plus sombre (couleurs de la bande des montagnes)
             lum = sorted(range(3), key=lambda k_: -sum((c29[k_] >> s_) & 15 for s_ in (0, 4, 8)))
