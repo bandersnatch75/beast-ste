@@ -35,3 +35,7 @@
   souterrains prennent ~32 Ko de moins que la plaine. A relever sur un STE de 4 Mo avec TOS 1.62 / 2.06, avec et sans
   accessoires et pilote de disque dur : marge negative = la plaine ne se recharge pas en sortant d'un souterrain
   (message "memoire insuffisante"). Decide de la passe d'optimisation de la memoire (apres le chateau).
+- **Joypad STE / Jaguar (port A)** (2026-10-17, `src/joypad.h`) : sur un STE / Mega STE avec un joypad Jaguar (ou
+  STE) dans le port A : directions, A = feu (coups de poing, ecrans), B = saut, C = saut puis coup de pied, touches
+  1-3 au titre ; sans joypad branche : aucune commande fantome ; pas de trait de couleur pendant l'intro PhotoChrome
+  (le joypad y est lu sans masquer les interruptions).
