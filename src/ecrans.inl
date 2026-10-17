@@ -414,14 +414,21 @@ static bool ecran_materiel()
 	y += 2;
 
 	bool ste = m.machine == M_STE || m.machine == M_MEGASTE;
-	bool ok = ste && !m.mono && m.memoire >= 0x400000 && m.blitter && bSTE;
+#ifdef PLAINE_1M								// (version 1 Mo : docs/version-1mo.md)
+	static const u32 MEM_MIN = 0x100000;
+	static const char *const MEM_TXT = "1 MB OF ST-RAM";
+#else
+	static const u32 MEM_MIN = 0x400000;
+	static const char *const MEM_TXT = "4 MB OF ST-RAM";
+#endif
+	bool ok = ste && !m.mono && m.memoire >= MEM_MIN && m.blitter && bSTE;
 	if (!ok)
 	{
 		mt_centre(y++, "SORRY, THIS GAME NEEDS:");
 		if (!ste || !bSTE)
 			mt_centre(++y, "AN ATARI STE OR MEGA STE");
-		if (m.memoire < 0x400000)
-			mt_centre(++y, "4 MB OF ST-RAM");
+		if (m.memoire < MEM_MIN)
+			mt_centre(++y, MEM_TXT);
 		if (m.mono)
 			mt_centre(++y, "A COLOUR MONITOR OR TV");
 		if (!m.blitter && ste)
@@ -990,7 +997,10 @@ static ciel_obj_t lune, gros;
 static inline bool place8_libre(s16 y) { return y >= gros.y && y < gros.y + gros.h; }
 static u8 bleu[TITRE_BANDE];					// place du bleu du ciel de chaque ligne du bandeau
 static const s16 MENU_W = 20, MENU_H = 9;		// (largeur maximale en groupes)
-static u8 *menu_obj[2];							// masque et plans du texte du menu, de la version
+static u8 *menu_obj[2];
+#ifdef PLAINE_1M
+static u8 (*menu_pix)[16 * MENU_W];				// (1 Mo) brouillon du texte du menu (titre_menu)
+#endif							// masque et plans du texte du menu, de la version
 static s16 menu_y, menu_x[2];
 
 static inline u16 tl_mot(s16 k) { return *(const u16 *)(titre_logo + 2 * k); }
@@ -1019,6 +1029,11 @@ static bool charger_titre()
 	menu_obj[1] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
 	pal_origine = (u16 *)alloc(2L * 16 * AP_H);
 	pal_jeu = (u16 *)alloc(2L * 16 * AP_H);
+#ifdef PLAINE_1M
+	menu_pix = (u8 (*)[16 * MENU_W])alloc((long)MENU_H * 16 * MENU_W);
+	if (!menu_pix)
+		pal_jeu = 0;
+#endif
 	if (!titre_logo || !titre_bande || !menu_obj[0] || !menu_obj[1] || !pal_origine || !pal_jeu)
 	{
 #ifdef PLAINE_1M
@@ -1167,7 +1182,11 @@ static void titre_menu()
 	const u8 coul[2] = { MENU_PLACE, MENU_PLACE };
 	for (s16 i = 0; i < 2; i++)
 	{
+#ifdef PLAINE_1M
+		u8 (*pix)[16 * MENU_W] = menu_pix;		// (1 Mo : dans la region des images de zone, charger_titre)
+#else
 		static u8 pix[MENU_H][16 * MENU_W];
+#endif
 		s16 lpx = (s16)(6 * ec_longueur(textes[i]) + 1), w = (s16)((lpx + 15) / 16);
 		for (s16 y = 0; y < MENU_H; y++)
 			for (s16 x = 0; x < 16 * w; x++)

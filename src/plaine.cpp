@@ -177,6 +177,12 @@ static const s16 NA = sizeof(ancres) / sizeof(ancres[0]);
 #ifndef ECRANS
 #define ECRANS 0								// jeu complet (BEASTSTE.PRG) : ecran du materiel, intro, ecran de titre, fin de
 #endif											//  partie (src/ecrans.inl)
+#if ECRANS && defined(PLAINE_1M)
+#define SOUTER_OVERLAY							// (1 Mo : souterrains en module charge a la demande, SOUTER.OVL : src/souter_ovl.h)
+#ifndef OVL_FICHIER
+#define OVL_FICHIER "SOUTER.OVL"				// (variantes de test : un module a joystick scripte, src/var/SOUTOVL*.cpp)
+#endif
+#endif
 #ifndef ENERGIE_DEPART
 #define ENERGIE_DEPART 20						// $382d6 ; 8 : mort au premier coup (test)
 #endif
@@ -215,6 +221,7 @@ static const u16 *pal;
 static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adresses
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
 #ifdef PLAINE_1M
+static s16 anc_calc = -1;						// (1 Mo) intervalle ancre dont anc_buf a le fond (composer)
 static const u8 *fondh;							// (1 Mo) l'herbe, lignes 175-199 : version 0, 42 groupes par ligne
 static const int HERBE_PAS = 42 * 8;
 static u8 *anc_buf;								// (1 Mo) fond ancre : lignes 0-174, chaque bande a la version de son decalage
@@ -399,7 +406,11 @@ static long son_t_corr;
 
 static u8 *son_tampons_allouer()
 {
-	u8 *t = (u8 *)alloc(2 * 2048 * 2 + 65 * 256 + 16);
+#ifdef PLAINE_1M
+	u8 *t = (u8 *)alloc(2 * 2048 + 33 * 256 + 16);	// (src/son.s : anneau DMA de 2048 trames de 2 octets, 33 tables de volume :
+#else													//  VOL_DEMI, son1m.o)
+	u8 *t = (u8 *)alloc(2 * 2048 + 65 * 256 + 16);	// (src/son.s : anneau DMA de 2048 trames de 2 octets, 65 tables de volume)
+#endif
 	return t ? (u8 *)(((u32)t + 1) & ~1) : 0;
 }
 
@@ -610,9 +621,11 @@ static bool preparer()
 	// [groupe] -> decalage du flux, $ffffffff : absente ; les 10 tuiles du mur : enregistrements de format fixe, murrec ;
 	// compacte.py plaine1m)
 	const u32 *ix = (const u32 *)ttypes;
-	anc_buf = (u8 *)alloc((s32)AP_H * ANC_PAS);
+	anc_buf = (u8 *)alloc((s32)(AP_H - FOND_Y0) * ANC_PAS);	// (sans les lignes du bandeau : virtuel, comme fond)
+	anc_calc = -1;
 	if (!anc_buf)
 		return false;
+	anc_buf -= (s32)FOND_Y0 * ANC_PAS;
 	fond0 = (u8 *)fond;							// (le fichier n'a que la version 0)
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{
@@ -2425,12 +2438,17 @@ static void composer(s16 b, s32 camera_jeu)
 					o = (s16)((c + anc_u[i][k]) % 320);
 					dans = true;
 #ifdef PLAINE_1M
-					static s16 anc_calc = -1;	// (1 Mo) fond ancre de l'intervalle i : chaque bande a sa version (Blitter)
+					// (1 Mo) fond ancre de l'intervalle i : chaque bande a sa version (Blitter) ; anc_calc : -1 au
+					// chargement de la plaine (anc_buf neuf : retour d'un souterrain)
 					if (anc_calc != i)
 					{
 						for (s16 j = 0; j < nb_bandes && bandes_y0[j] < AP_H; j++)
 						{
 							s16 ya = bandes_y0[j], yb = bandes_y0[j + 1] < AP_H ? bandes_y0[j + 1] : AP_H;
+							if (ya < FOND_Y0)			// (lignes du bandeau : pas dans anc_buf)
+								ya = FOND_Y0;
+							if (ya >= yb)
+								continue;
 							u8 *src = (u8 *)fond + (s32)ya * FOND0_LIGNE, *dst = anc_buf + (s32)ya * ANC_PAS;
 							s16 sv = anc_u[i][j] & 15;
 							if (sv)
@@ -3062,6 +3080,112 @@ static bool souter_attente()
 	return partie;
 }
 
+#ifdef SOUTER_OVERLAY
+// (1 Mo) le moteur des souterrains : SOUTER.OVL (src/souter_ovl.h), lu a chaque entree sous terre a la marque du tas
+// (la plaine y est liberee), reloge (table de relocation du format PRG), son etat (donnees et BSS : objets pris,
+// levier...) remis depuis ovl_etat (pris sous la marque, au lancement) ; le jeu garde ici ce qu'il lui demandait
+#include "souter_ovl.h"
+static ovl_t ovl_table = { mem_alloc, son_init, son_vbl, son_musique, son_bruitage, son_fin, son_fondu, liste_vbl,
+	liste_arret, liste_rien, liste_mste, boucle_etalon, prof_temps, prof_demarrer, &liste_active, &liste_attente,
+	&liste_rythme, &liste_pal0, &liste_armee, liste_hist, &vbl_suite, &g_vbl, &joy1, key_states, &liste_delai };
+static u8 *ovl_etat, *ovl_base;					// etat garde, et adresse du module quand il a ete pris
+static u32 ovl_etat_n;
+static bool ovl_etat_ok, ovl_nouvelle = true, ovl_cle2;
+static s16 ovl_bonus;
+
+void souterrain_nouvelle_partie(short bonus)	// (applique au prochain chargement du module)
+{
+	ovl_nouvelle = true;
+	ovl_bonus = bonus;
+	ovl_cle2 = false;
+}
+
+bool souterrain_cle2() { return ovl_cle2; }
+
+static u32 ovl_tete(u8 *h, long f)				// en-tete du format PRG : texte, donnees, BSS, symboles ; 0 : illisible
+{
+	return Fread((short)f, 28, h) == 28 && *(u16 *)h == 0x601a ? 1 : 0;
+}
+
+static bool ovl_etat_prendre()					// (au lancement, sous la marque du tas)
+{
+	long f = Fopen(OVL_FICHIER, 0);
+	if (f < 0)
+		return false;
+	u8 h[28];
+	bool ok = ovl_tete(h, f);
+	Fclose((short)f);
+	if (!ok)
+		return false;
+	ovl_etat_n = *(u32 *)(h + 6) + *(u32 *)(h + 10);
+	ovl_etat = (u8 *)alloc((s32)ovl_etat_n);
+	return ovl_etat != 0;
+}
+
+bool souterrain(souter_param_t &p)
+{
+	long f = Fopen(OVL_FICHIER, 0);
+	if (f < 0)
+		return false;
+	u8 h[28];
+	if (!ovl_tete(h, f))
+	{
+		Fclose((short)f);
+		return false;
+	}
+	u32 tl = *(u32 *)(h + 2), dl = *(u32 *)(h + 6), bl = *(u32 *)(h + 10), sl = *(u32 *)(h + 14);
+	u8 *m = (u8 *)mem_alloc((long)(tl + dl + bl));
+	bool ok = m && Fread((short)f, (long)(tl + dl), m) == (long)(tl + dl);
+	long rn = 0;
+	u8 *r = tas + tas_pos;						// table de relocation : lue dans le tas libre, sans le prendre
+	if (ok)
+	{
+		Fseek((long)sl, (short)f, 1);
+		rn = Fread((short)f, tas_limite - tas_pos, r);
+	}
+	Fclose((short)f);
+	if (!ok)
+		return false;
+	if (rn >= 4 && *(u32 *)r)
+	{
+		u8 *q = m + *(u32 *)r;
+		*(u32 *)q += (u32)m;
+		for (u8 *b = r + 4; *b; b++)
+		{
+			if (*b == 1)
+				q += 254;
+			else
+			{
+				q += *b;
+				*(u32 *)q += (u32)m;
+			}
+		}
+	}
+	u8 *db = m + tl;
+	if (ovl_nouvelle || !ovl_etat_ok || dl + bl != ovl_etat_n)
+		memset(db + dl, 0, bl);
+	else if (m == ovl_base)
+		memcpy(db, ovl_etat, dl + bl);
+	else
+		memcpy(db + dl, ovl_etat + dl, bl);		// (ailleurs : pas les donnees, elles ont des adresses relogees)
+	ovl_exports_t *x = ((ovl_exports_t *(*)(ovl_t *))m)(&ovl_table);
+	if (ovl_nouvelle)
+	{
+		x->nouvelle_partie(ovl_bonus);
+		ovl_nouvelle = false;
+	}
+	bool res = x->souterrain(p);
+	ovl_cle2 = x->cle2();
+	if (dl + bl == ovl_etat_n)
+	{
+		memcpy(ovl_etat, db, dl + bl);
+		ovl_etat_ok = true;
+		ovl_base = m;
+	}
+	return res;
+}
+#endif
+
 static bool niveau_souterrain(s16 niveau)
 {
 	son_fondu();
@@ -3182,6 +3306,11 @@ int AGT_EntryPoint()
 		return echec("memoire insuffisante");
 	tas_marque = tas_pos = 0;
 	tas_limite = tas_taille;
+#ifdef SOUTER_OVERLAY
+	if (!ovl_etat_prendre())					// (1 Mo : l'etat du module des souterrains, sous la marque)
+		return echec(OVL_FICHIER " : lecture impossible");
+	tas_marque = tas_pos;
+#endif
 #endif
 #ifdef MEM_TAS
 	printf("BENCH tas : %ld octets\r\n", tas_taille);

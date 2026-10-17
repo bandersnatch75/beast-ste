@@ -52,7 +52,7 @@ extern "C"
 	extern u32 son_cycles, mx_appels, mx_morceaux;
 }
 
-static const long SON_TAMPONS = 2 * 2048 * 2 + 65 * 256 + 16;
+static const long SON_TAMPONS = 2 * 2048 + 65 * 256 + 16;	// (src/son.s : anneau DMA, tables de volume)
 static const long ETALON = 1000000;				// 12 M cycles (75 VBL)
 
 static shifter_ste shift;

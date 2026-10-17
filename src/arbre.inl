@@ -596,7 +596,14 @@ static void monstre_logique()					// loc_35412
 // index des tables par zone (1-3) et rangee, dans l'ordre des tables (le premier qui correspond reste le meme) : fiches
 // des creatures, bases d'arret, groupes du systeme B ; fait une fois (index_construire, au depart)
 struct index_t { u8 deb[10][SO_RANGEES], n[10][SO_RANGEES]; u8 liste[128]; };	// (zones 1-3 ; chateau : 5-9)
+#ifdef SOUTER_OVL								// (module charge a la demande : tampons de travail dans le tas, pas dans l'etat
+static index_t *ix_p;							//  garde entre deux visites : souterrain, src/souter_ovl.h)
+#define ix_cr (ix_p[0])
+#define ix_ar (ix_p[1])
+#define ix_eb (ix_p[2])
+#else
 static index_t ix_cr, ix_ar, ix_eb;
+#endif
 static const u8 *eb_groupes[64];				// (adresse de chaque groupe du systeme B)
 
 static void index_ajouter(index_t &ix, s16 nb, s16 (*zone)(s16), s16 (*rang)(s16))

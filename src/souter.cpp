@@ -184,7 +184,11 @@ struct passe_t
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis le fond)
 static const int TRACES = 64, SAUVE_TAILLE = 30 * 1024;	// (heros, extension, creature ; monstre de la zone 2 : 12 groupes de 150
 																//  lignes ; explosion : 26 eclats de 3 groupes x 30 lignes)
+#ifdef SOUTER_OVL								// (module charge a la demande : dans le tas, alloue a l'entree, souterrain)
+static trace_t (*traces)[TRACES];
+#else
 static trace_t traces[NB_TAMPONS][TRACES];
+#endif
 static s16 nb_traces[NB_TAMPONS];
 static u8 *sauve[NB_TAMPONS];						// (SAUVE_TAILLE chacun : alloues au depart)
 static u16 *masque_tampon;						// masque decale d'une passe (objets.s : mots x lignes ; au plus 21 groupes x
@@ -198,6 +202,7 @@ static s16 anim_n, anim_z[ANIM_MAX];
 static s32 anim_i[ANIM_MAX];
 static u8 anim_t[ANIM_MAX], anim_sale[ANIM_MAX];	// (sale : bit b = a redessiner dans le tampon b)
 
+#ifndef SOUTER_OVL								// (module charge a la demande, version 1 Mo : par la table du jeu, souter_ovl.h)
 extern "C"
 {
 	extern void *vbl_suite;
@@ -208,10 +213,14 @@ extern "C"
 	void son_fin();
 	void son_fondu();
 }
+#endif
 // allocations : dans le jeu complet (SOUTER_MODULE), le tas a marque du jeu (mem_alloc : la plaine y est liberee
 // sous terre) ; seul, Malloc
 #ifdef SOUTER_MODULE
 #include "souter_mod.h"
+#ifdef SOUTER_OVL
+#include "souter_ovl.h"
+#endif
 static void *alloc(s32 n) { return mem_alloc(n); }
 #else
 static void *alloc(s32 n) { return (void *)Malloc(n); }
@@ -220,7 +229,9 @@ static void *alloc(s32 n) { return (void *)Malloc(n); }
 static void zone_tuiles(s16 k);
 static void carte_ecrire(s32 i, u8 t);
 #ifdef PROFIL									// (profil de la logique : postes de arbre_tick)
+#ifndef SOUTER_OVL
 extern "C" u32 prof_temps();
+#endif
 static u32 prof_l[8];
 #define PROF_L(k, x) { u32 t0_ = prof_temps(); x; prof_l[k] += prof_temps() - t0_; }
 #else
@@ -240,6 +251,10 @@ struct so_compo_t;
 struct so_segs_t { so_compo_t *cfg; s16 nr, ly0, nb, ra; const s16 *bs, *be; const u8 *fv; u8 *ruban; const u32 *plan0;
 	const u16 *tu25, *tu26; const u32 *ctab, *cdeb; u32 *plans; u32 fin; };
 struct ev_t { s16 y; u8 f; u8 libre; u32 adr; u16 pas; u8 hs, lw; };	// liste : source montree a partir de la ligne y
+#ifdef SOUTER_OVL								// (module charge a la demande : tampons de travail alloues a l'entree)
+static so_compo_t *ovl_cfg;
+static ev_t *ovl_ev;
+#endif
 struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien;
 	const u16 *pal0; };
 struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n; };
@@ -254,6 +269,9 @@ extern "C"
 	struct so_liste_t;
 	void souter_liste(const so_liste_t *p);
 	void souter_fin_segment();
+	void objet_passe(const passe_t *p);
+	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
+#ifndef SOUTER_OVL
 	void liste_vbl();
 	void liste_arret();
 	void liste_rien();
@@ -265,10 +283,9 @@ extern "C"
 	void liste_mste();
 	extern u32 liste_hist[8];
 	void boucle_etalon(long n);
-	void objet_passe(const passe_t *p);
-	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
 	void prof_demarrer();
 	u32 prof_temps();
+#endif
 }
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
 static u32 prof[14];
@@ -1263,7 +1280,11 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	u32 t_2 = prof_temps();
 	prof[6] += t_2 - t_1;
 	// segments de composition : lignes de chaque rangee hors du mode B (et dans la fenetre)
+#ifdef SOUTER_OVL
+	so_compo_t &cfg = *ovl_cfg;
+#else
 	static so_compo_t cfg;
+#endif
 	static so_segs_t ss;
 	ss.cfg = &cfg;
 	ss.nr = nr;
@@ -1368,7 +1389,11 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 	s16 qq = fen_q;								// mode B : fond (version 0) a la colonne qq
 	u8 hs_b = qq & 15, lw_b = hs_b ? (FOND_LIGNE - 168) / 2 : (FOND_LIGNE - 160) / 2;
 	const u8 *fb = fondb[b] + 8 * (qq >> 4);
+#ifdef SOUTER_OVL
+	ev_t *ev = ovl_ev;
+#else
 	static ev_t ev[3 * B_MAX + 8];
+#endif
 	s16 n = 0;
 	// sources des segments : A depuis la ligne 16 (ou la fin d'un segment B), B ; plus les bandes
 	s16 ib = 0;
@@ -1644,7 +1669,7 @@ static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banq
 	long t;
 	son_image = lire_fichier(f == 'C' ? "SONCHAT.BIN" : f == 'J' ? "SONJET.BIN" : "SONPUITS.BIN", &t);
 	son_corr = lire_fichier(f == 'C' ? "SONCHAT.COR" : f == 'J' ? "SONJET.COR" : "SONPUITS.COR", &son_t_corr);
-	u8 *m = (u8 *)alloc(2 * 2048 * 2 + 65 * 256 + 16);
+	u8 *m = (u8 *)alloc(2 * 2048 + 65 * 256 + 16);	// (src/son.s : anneau DMA, tables de volume)
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
 	return son_image && son_corr && son_tampons;
 }
@@ -2154,6 +2179,14 @@ bool souterrain_cle2() { return cle2 != 0; }
 
 bool souterrain(souter_param_t &p)
 {
+#ifdef SOUTER_OVL								// (tampons de travail dans le tas : hors de l'etat garde par le jeu)
+	traces = (trace_t (*)[TRACES])alloc((s32)sizeof(trace_t) * NB_TAMPONS * TRACES);
+	ix_p = (index_t *)alloc(3 * (s32)sizeof(index_t));
+	ovl_cfg = (so_compo_t *)alloc((s32)sizeof(so_compo_t));
+	ovl_ev = (ev_t *)alloc((s32)sizeof(ev_t) * (3 * B_MAX + 8));
+	if (!traces || !ix_p || !ovl_cfg || !ovl_ev)
+		return false;
+#endif
 	so_param = &p;
 	anim_n = 0;									// (la carte et les donnees sont relues a chaque entree)
 	for (s16 b = 0; b < NB_TAMPONS; b++)
@@ -2162,6 +2195,17 @@ bool souterrain(souter_param_t &p)
 	image_compte = 0;
 	return souter_principal() == 0;
 }
+#ifdef SOUTER_OVL								// (module charge a la demande : point d'entree, appele par src/ovl_debut.s
+ovl_t *ovl;										//  apres les constructeurs statiques)
+extern "C" { u16 liste_delai; }					// (src/compo_sout.s : la copie du module)
+static ovl_exports_t ovl_exports = { souterrain, souterrain_nouvelle_partie, souterrain_cle2 };
+extern "C" ovl_exports_t *ovl_entree(ovl_t *t)
+{
+	ovl = t;
+	liste_delai = *t->liste_delai;
+	return &ovl_exports;
+}
+#endif
 #else
 int AGT_EntryPoint()
 {

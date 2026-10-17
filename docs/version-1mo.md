@@ -333,3 +333,26 @@ sortant, la palette du jeu est restauree puis les images de la zone 0 relues (`o
 d'origine = celle du jeu sauf les lignes du bandeau (`pal_bandeau0`, 704 octets, pris au chargement de la plaine).
 Tas de la plaine (jeu complet) **818 -> 755 Ko**. `BEAST1MM` : memes images qu'avant (decalees dans le temps : le titre
 se charge a un autre moment) ; `BEAST1MT` : ennemis et creatures intacts apres le titre.
+
+## Souterrains en module charge a la demande (SOUTER.OVL, src/souter_ovl.h)
+Le programme du jeu complet emportait le moteur des souterrains (50 Ko de code, 16 de BSS) meme dans la plaine. En 1 Mo
+(`SOUTER_OVERLAY` : ECRANS et PLAINE_1M) : souter.cpp compile avec `-DSOUTER_OVL` (src/souter_ovl.cpp) et lie a part
+avec les routines sans etat (compo_sout.s, objets.s, lzm.s, src/ovl_libc.c), point d'entree src/ovl_debut.s
+(constructeurs statiques, puis `ovl_entree(table)`) ; ce qu'il prend au jeu (son, liste d'affichage, clavier, joystick,
+VBL, allocation) passe par la table `ovl_t` (macros dans le module) ; `liste_delai` (lu par compo_sout.s) y est
+recopie. Le jeu (plaine.cpp, `souterrain`) le lit a la marque du tas en entrant sous terre (la plaine y est liberee),
+saute ses symboles, applique la table de relocation du format PRG, remet son etat (donnees et BSS gardes dans
+`ovl_etat`, pris sous la marque au lancement ; les tampons de travail - traces, index, composition, evenements de la
+liste - sont alloues a l'entree, hors de l'etat : 5,8 Ko gardes au lieu de 16) ; nouvelle partie : appliquee au
+prochain chargement ; 2e cle : lue a la sortie. Chateau -> jetpack : le module est relu (sans ecran). Variante de test :
+`BEAST1MD` (comme BEASTAM), module a joystick scripte `SOUTOVLA.OVL` (`OVL_FICHIER`). Programme 226 -> 166 Ko.
+Au retour d'un souterrain, le fond ancre etait faux : `anc_calc` remis a -1 au chargement de la plaine.
+
+## La partie plaine du jeu complet tient sur 1 Mo (TOS 1.62)
+Ecran du materiel : 1 Mo de ST-RAM demande en 1 Mo. `anc_buf` sans les lignes du bandeau (-7 Ko), brouillon du menu du
+titre dans la region des zones (-2,9 Ko), tampons du son : l'allocation reservait 8 Ko pour un anneau DMA de 4 Ko
+(corrige partout : -4 Ko), et en 1 Mo 33 tables de volume (volumes pairs : `VOL_DEMI`, son1m.o, -8 Ko ; un ecart
+d'au plus 1/64 de volume). `BEAST1MJ` sur 1 Mo, TOS 1.62 : tas 760 006, plaine 753 292 : **marge 6,7 Ko** ; `BEAST1MT`
+(titre, partie, ennemis) tourne ; l'entree dans l'arbre (`BEAST1MD`) : souterrain trop gros, retour devant l'arbre.
+Restent : souterrains, chateau, jetpack, zone 10 et fin en 1 Mo ; intro (1,7 Mo aujourd'hui : passee sur 1 Mo,
+"INTRO FILES MISSING").
