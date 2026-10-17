@@ -3087,7 +3087,7 @@ static bool souter_attente()
 #include "souter_ovl.h"
 static ovl_t ovl_table = { mem_alloc, son_init, son_vbl, son_musique, son_bruitage, son_fin, son_fondu, liste_vbl,
 	liste_arret, liste_rien, liste_mste, boucle_etalon, prof_temps, prof_demarrer, &liste_active, &liste_attente,
-	&liste_rythme, &liste_pal0, &liste_armee, liste_hist, &vbl_suite, &g_vbl, &joy1, key_states, &liste_delai };
+	&liste_rythme, &liste_pal0, &liste_armee, liste_hist, &vbl_suite, &g_vbl, &joy1, key_states, &liste_delai, 0 };
 static u8 *ovl_etat, *ovl_base;					// etat garde, et adresse du module quand il a ete pris
 static u32 ovl_etat_n;
 static bool ovl_etat_ok, ovl_nouvelle = true, ovl_cle2;
@@ -3168,6 +3168,7 @@ bool souterrain(souter_param_t &p)
 		memcpy(db, ovl_etat, dl + bl);
 	else
 		memcpy(db + dl, ovl_etat + dl, bl);		// (ailleurs : pas les donnees, elles ont des adresses relogees)
+	ovl_table.son_tampons = son_tampons;		// (alloues au lancement, hors du tas)
 	ovl_exports_t *x = ((ovl_exports_t *(*)(ovl_t *))m)(&ovl_table);
 	if (ovl_nouvelle)
 	{

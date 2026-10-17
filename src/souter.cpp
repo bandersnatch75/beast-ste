@@ -1673,10 +1673,18 @@ static long son_t_corr;
 static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banque SONCHAT ; J jetpack, SONJET)
 {
 	long t;
+#ifdef SOUTER_1M								// (1 Mo : echantillons a mi-frequence, tools-py/son_demi.py ; memes corrections)
+	son_image = lire_fichier(f == 'C' ? "SONCH1M.BIN" : f == 'J' ? "SONJE1M.BIN" : "SONPU1M.BIN", &t);
+#else
 	son_image = lire_fichier(f == 'C' ? "SONCHAT.BIN" : f == 'J' ? "SONJET.BIN" : "SONPUITS.BIN", &t);
+#endif
 	son_corr = lire_fichier(f == 'C' ? "SONCHAT.COR" : f == 'J' ? "SONJET.COR" : "SONPUITS.COR", &son_t_corr);
+#ifdef SOUTER_OVL
+	son_tampons = ovl->son_tampons;				// (module charge a la demande : les tampons du son du jeu)
+#else
 	u8 *m = (u8 *)alloc(2 * 2048 + 65 * 256 + 16);	// (src/son.s : anneau DMA, tables de volume)
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
+#endif
 	return son_image && son_corr && son_tampons;
 }
 #endif

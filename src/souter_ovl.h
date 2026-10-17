@@ -38,6 +38,7 @@ struct ovl_t									// fourni par le jeu
 	volatile u8 *joy1;
 	u8 *key_states;
 	u16 *liste_delai;							// (constante en jeu : recopiee dans le module, lue par compo_sout.s)
+	u8 *son_tampons;							// (anneau DMA et tables de volume du jeu : src/son.s)
 };
 
 struct ovl_exports_t							// fourni par le module

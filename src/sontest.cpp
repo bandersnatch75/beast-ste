@@ -97,12 +97,16 @@ int AGT_EntryPoint()
 	printf("Essai du son (STE)\r\n");
 	machinestate.configure();
 	long t_image, t_corr;
+#ifndef SON_BIN									// (-DSON_BIN=\"SONPUITS.BIN\" -DSON_COR=\"SONPUITS.COR\" : une autre banque)
 #ifdef SON_DEMI
-	u8 *image = lire("SONPL1M.BIN", &t_image);
+#define SON_BIN "SONPL1M.BIN"
 #else
-	u8 *image = lire("SONPLAIN.BIN", &t_image);
+#define SON_BIN "SONPLAIN.BIN"
 #endif
-	u8 *corr = lire("SONPLAIN.COR", &t_corr);
+#define SON_COR "SONPLAIN.COR"
+#endif
+	u8 *image = lire(SON_BIN, &t_image);
+	u8 *corr = lire(SON_COR, &t_corr);
 	u8 *tampons = (u8 *)Malloc(SON_TAMPONS);
 	if (!image || !corr || !tampons)
 	{

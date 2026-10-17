@@ -381,3 +381,8 @@ par zone.
   scripts 11-20, systeme B, chateau, jetpack, diagonales, fond colle lent `Q*` et rapide `V*`), `scripts/compare1m.sh`
   les compare au pixel pres : 36 identiques ; `JA` (jetpack, image 1) : 1 pixel, le premier de la ligne 16 aux couleurs
   du bandeau dans la reference (le defaut des 4 pixels de la ligne 22 de la plaine, ici a la ligne 16 : a corriger aussi).
+- 2026-10-17 : son a mi-frequence des souterrains, du chateau et du jetpack (`son_demi.py` generalise : adresses
+  retrouvees dans le code du lecteur ; SONPU1M 124 -> 88,5 Ko, SONCH1M 124 -> 78, SONJE1M 119 -> 79 ; bruitages sans
+  boucle ; boucles des instruments par la table `$c9a`) ; enregistrements du STE (`SONTESTP`-`V`, morceau 1) : enveloppes
+  0,972 / 0,992 / 0,996, bandes a 0,4 dB. Le module des souterrains prend les tampons du son du jeu (`ovl_t.son_tampons`,
+  -20 Ko).
