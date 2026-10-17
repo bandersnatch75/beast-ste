@@ -74,6 +74,16 @@ PROGS := $(HD)/BEASTSTE.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(
 	$(HD)/SOUTER.PRG $(SOUTER_VAR:%=$(HD)/%.PRG) $(HD)/SOUTER.BIN $(HD)/SOUTER6.BIN $(HD)/SOUTERR6.BIN $(HD)/CHATEAU.BIN $(HD)/JETPACK.BIN $(HD)/SOUTNR6.BIN $(HD)/SONPUITS.BIN $(HD)/SONPUITS.COR $(HD)/SONCHAT.BIN $(HD)/SONCHAT.COR $(HD)/SONJET.BIN $(HD)/SONJET.COR
 
 all: $(PROGS)
+
+# version 1 Mo (variantes avec PLAINE_1M) : pile de 6 Ko au lieu de 16 (mesure : ~1,4 Ko, chargements et interruptions
+# compris ; docs/version-1mo.md) : leur propre objet de demarrage (zeroboot.s d'AGT, AGT_CONFIG_STACK)
+PLAINE_1M_VAR := $(basename $(notdir $(shell grep -l '^\#define PLAINE_1M' src/var/*.cpp)))
+ZEROBOOT_1M := $(BUILD_DIR)/agtsys/libcxx/rmac/zeroboot6k.o
+$(ZEROBOOT_1M): $(AGTROOT)/agtsys/libcxx/rmac/zeroboot.s
+	@mkdir -p '$(@D)'
+	$(RMAC) $(subst -DAGT_CONFIG_STACK=$(STACKSIZE),-DAGT_CONFIG_STACK=6144,$(COMPILERDEFS)) -o $@ $<
+$(PLAINE_1M_VAR:%=$(BUILD_DIR)/src/var/%.tos): $(ZEROBOOT_1M)
+$(PLAINE_1M_VAR:%=$(BUILD_DIR)/src/var/%.tos): CRTSEQ_S_OBJ := $(ZEROBOOT_1M) $(filter-out %/zeroboot.o,$(CRTSEQ_S_OBJ))
 .PHONY: all
 
 $(HD)/BEASTSTE.PRG: $(BUILD_DIR)/src/beast.prg

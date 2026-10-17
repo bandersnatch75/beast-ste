@@ -1199,7 +1199,11 @@ static void preparer_plan_mur(s16 w0)
 //	Liste d'affichage d'un tampon (src/liste.s) : une entree = un morceau de code genere (ecritures immediates), declenche
 //	par le Timer B a la fin de la ligne qui precede l'entree
 
+#ifdef PLAINE_1M
+static const int LISTE_MOTS = 2048;				// (1 Mo : 809 mots au plus mesures, docs/version-1mo.md)
+#else
 static const int LISTE_MOTS = 4096;
+#endif
 static const int LISTE_ENTETE = 10;				// mots avant le code (src/liste.s)
 static u16 listes[NB_TAMPONS][LISTE_MOTS];
 
@@ -1648,11 +1652,19 @@ static u32 essai_n[2];
 #endif
 
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis fond0)
+#ifdef PLAINE_1M								// (1 Mo, mesures : 27 traces, 2592 octets de sauvegardes au plus ; au-dela,
+static const int TRACES = 64, SAUVE_TAILLE = 6000;	//  l'objet n'est pas dessine ; docs/version-1mo.md)
+#else
 static const int TRACES = 200, SAUVE_TAILLE = 16000;
+#endif
 static trace_t traces[NB_TAMPONS][TRACES];
 static s16 nb_traces[NB_TAMPONS];
 static u8 *sauve_pool[NB_TAMPONS];
+#ifdef PLAINE_1M
+static u16 masque_tampon[900];					// (1 Mo : la plus grande image, rang 257, 9 + 1 groupes x 85 lignes = 850 mots)
+#else
 static u16 masque_tampon[3000];
+#endif
 static s8 zone_de[AP_H];						// ligne -> zone de palette des objets
 static const s16 flash_z0[OB_ZONES] = FLASH_Z, flash_z10[OB_ZONES] = FIN_FLASH_Z;
 static const s16 *flash_z = flash_z0;			// (zone 10 : couleurs de sa palette)

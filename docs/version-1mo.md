@@ -292,3 +292,11 @@ leurs donnees ne s'entend pas.
 Total ~48 Ko. Puis, sans changement d'image, dans PLAIN1M.BIN : lignes 0-21 du fond (sous le bandeau, jamais lues ;
 les versions ancrees en derivent ?) ~7 Ko, PALPF (zone 10) 6 Ko, masques des groupes melanges en mots ~6 Ko : ~19 Ko.
 AGT `display.o` (tire par `shifter_ste`) : `rsilence_` 6,6 Ko, `codegen_space` 4,6 Ko, a voir.
+
+Fait (2026-10-17, avec `PLAINE_1M`) : sauvegardes 6 000 octets par tampon, `TRACES` 64, `LISTE_MOTS` 2048,
+`masque_tampon` 900 mots, pile de **6 Ko** (plutot que 4 : sur une vraie machine, les appels au TOS pendant les lectures
+peuvent prendre plus de pile que sous EmuTOS) : objet de demarrage a part pour les variantes avec `PLAINE_1M`
+(`ZEROBOOT_1M` du Makefile : zeroboot.s d'AGT avec `AGT_CONFIG_STACK` = 6144, variable `CRTSEQ_S_OBJ` propre a ces
+cibles ; le bloc est apres `all:` : place avant, sa regle devenait la cible par defaut). Identique (9 paires S/R,
+`PLAINEUA`-`UQ`, `PLAINEHA`-`HQ`) ; vitesse inchangee (2.31). Sur 1 Mo : libre apres les preparations 52 -> **78 Ko** ;
+tampons d'image 99,6 Ko : il manque **~21 Ko**.
