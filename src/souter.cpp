@@ -109,6 +109,9 @@ AGT_MAIN;
 #define LOGIQUE 1
 #endif
 #endif
+#if defined(SOUTER_1M) && defined(FC_LENT)
+#error "SOUTER_1M : pas de code compile, FC_LENT (tout recomposer par lui) impossible"
+#endif
 #ifdef SOUTER_1M								// (version 1 Mo : fond colle au decor en miroir, accepte par le proprietaire ;
 #ifndef FOND_COLLE								//  sans mode B : le fond repete de chaque tampon prendrait 177 Ko)
 #define FOND_COLLE 2
@@ -321,6 +324,9 @@ static u32 plans[SEGS_MAX][12];					// plan de chaque segment (11 tuiles + fin d
 static bool charger(const char *nom)
 {
 	long taille;
+#ifdef SOUTER_1M								// (1 Mo : fond en une version, sans code compile : compacte.py souter1m)
+	nom = nom[0] == 'C' ? "CHAT1M.BIN" : nom[0] == 'J' ? "JET1M.BIN" : "SOUTR1M.BIN";
+#endif
 	dat = lire_fichier(nom, &taille);
 	if (!dat)
 		return false;
@@ -328,7 +334,17 @@ static bool charger(const char *nom)
 	so_cols = (s16)((offs[SO_CARTE + 1] - offs[SO_CARTE]) / SO_RANGEES - SO_COLS_G - SO_COLS_D);	// (bloc CARTE
 																			//  borde, multiple de 4 octets)
 	fond = dat + offs[SO_FOND];
+#ifdef SOUTER_1M								// (1 Mo : le fichier n'a que la version 0 ; le miroir, ses marges : ici, 3 FH
+	{											//  lignes, ce que la fenetre peut lire : ligne y0 mod 2 FH, puis FH lignes)
+		u8 *f = (u8 *)alloc((s32)FOND_LIGNE * (SO_PAD + 3 * FH));
+		if (!f)
+			return false;
+		memcpy(f + (u32)SO_PAD * FOND_LIGNE, fond, (u32)FOND_LIGNE * FH);
+		fond = f;
+	}
+#else
 	fond_regenerer((u8 *)fond + (u32)SO_PAD * FOND_LIGNE, FH, FOND_LIGNE, (u32)FOND_LIGNE * FH);	// (1-15)
+#endif
 	CHRONO_ECRIRE(nom);
 	pal = (const u16 *)(dat + offs[SO_PAL]);
 	img_dat = dat + offs[SO_IMG];
@@ -351,6 +367,11 @@ static bool charger(const char *nom)
 		z.carte = dat + offs[bl[0]] + SO_COLS_G * SO_RANGEES;	// (colonnes de bordure avant : indices negatifs)
 		z.ttypes = dat + offs[bl[1]];
 		z.tdata = (const u32 *)(dat + offs[bl[2]]);
+#ifdef SOUTER_1M								// (1 Mo : sans code compile ni carte de travail : souter_tous seul)
+		z.ctab = z.cdeb = 0;
+		z.lmask = 0;
+		z.cases = 0;
+#else
 		u32 code = (u32)(dat + offs[bl[3]]);
 		z.ctab = (u32 *)(dat + offs[bl[4]]);
 		for (s16 i = 0; i < 3 * SO_NTUILES * 25; i++)
@@ -370,6 +391,7 @@ static bool charger(const char *nom)
 			z.cases[3 * i + 1] = 26 * t;
 			z.cases[3 * i + 2] = 4 * t;
 		}
+#endif
 #if LOGIQUE
 		for (s32 i = 0; i < (s32)so_cols * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
 			if (z.carte[i] == 0x58 || (z.carte[i] == 0x4f && !k))	// (la griffe : zone 1 seulement)
@@ -391,7 +413,11 @@ static bool charger(const char *nom)
 		u8 *f = (u8 *)fond;						//  les SO_PAD lignes de marge avant la ligne 0 : la fin du motif (retourne)
 		for (s16 y = 0; y < FH; y++)
 			memcpy(f + (u32)(2 * FH - 1 - y) * FOND_LIGNE, f + (u32)y * FOND_LIGNE, FOND_LIGNE);
+#ifdef SOUTER_1M
+		memcpy(f + (u32)2 * FH * FOND_LIGNE, f, (u32)FH * FOND_LIGNE);	// (1 Mo : lignes 368-551, ce qui est lu)
+#else
 		memcpy(f + (u32)2 * FH * FOND_LIGNE, f, (u32)2 * FH * FOND_LIGNE);
+#endif
 		for (s16 k = 1; k <= SO_PAD; k++)		// ligne -k = ligne 2 FH - k = le fond, ligne k - 1
 			memcpy(f - (s32)k * FOND_LIGNE, f + (u32)(k - 1) * FOND_LIGNE, FOND_LIGNE);
 	}											//  (lu a partir de la ligne y0 mod 2 FH)
@@ -462,9 +488,11 @@ static void carte_ecrire(s32 i, u8 t)
 	}
 #endif
 	((u8 *)carte)[i] = t;
+#ifndef SOUTER_1M
 	cases[3 * i] = 25 * t;
 	cases[3 * i + 1] = 26 * t;
 	cases[3 * i + 2] = 4 * t;
+#endif
 }
 #if LOGIQUE
 static void tuiles_animees()					// (apres la logique : images du moment dans la carte)
@@ -1121,7 +1149,9 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		fc_complet = w0 - pw >= NG || pw - w0 >= NG || y0 - py >= FH || py - y0 >= FH;
 		if (fc_complet)							// redessin complet (depart, autre jeu de tuiles, autre fond) : les pleins
 			fc_complets++;						//  (souter_pleins) puis la composition par le code compile, plus rapides
-		else									//  sur toute la fenetre que souter_tous
+#ifndef SOUTER_1M								//  sur toute la fenetre que souter_tous (1 Mo : sans code compile, toujours
+		else									//  souter_tous)
+#endif
 		{
 			deja_n = 1;							// sinon aucune ligne a composer a chaque image
 			deja_s[0] = Y_DECOR;
@@ -1135,7 +1165,11 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	fen_q = fcol;
 	PROF(13, heros_effacer(b));
 #if FOND_COLLE && !defined(FC_LENT)
+#ifdef SOUTER_1M
+	fc_tous = true;
+#else
 	fc_tous = !fc_complet;
+#endif
 #endif
 	PROF(0, pleins(b, w0, y0));
 #if FOND_COLLE && !defined(FC_LENT)
@@ -1169,6 +1203,24 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 #if LOGIQUE
 	tuiles_animees_dessiner(b, w0, y0);
 #endif
+#ifdef SOUTER_1M								// (1 Mo : tout est compose par souter_tous, sans mode B)
+	nb_b = 0;
+#if LOGIQUE
+	if (g_expl)									// explosion : les lignes 0-149 de la fenetre recoivent le fond seul (les
+	{											//  autres versions : en mode B) ; tout est recompose a l'image suivante
+		prec_w[b] = -1000;
+		for (s16 L = Y_DECOR; L < Y_DECOR + EB_SOL; )
+		{
+			s16 p = (s16)((y0 + L - Y_DECOR) % R), n = Y_DECOR + EB_SOL - L;
+			if (p + n > R)
+				n = R - p;						// (fin de l'anneau)
+			copie_rect(fond_fen + (s32)FOND_LIGNE * (L - Y_DECOR), FOND_LIGNE,
+				ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0, RUBAN_LIGNE, 2 * NG, n);
+			L += n;
+		}
+	}
+#endif
+#else
 	u32 t_dec = prof_temps();
 	// tuiles des rangees de la fenetre : 11 (paires ; demi-tuile au bord), et lignes ou elles ont des pixels
 	s16 r0 = (s16)(y0 / (s16)25), ly0 = (s16)(y0 - 25 * r0);
@@ -1363,6 +1415,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	prof[7] += prof_temps() - t_2;
 	for (s16 k = 0; k < COMPO_FOIS; k++)
 		PROF(1, souter_composer(&cfg));
+#endif
 	PROF(8, heros_dessiner(b, cam, y0));
 	PROF(10, bandeau_dessiner(b));
 	image_compte++;
@@ -1749,7 +1802,9 @@ static int souter_principal()
 				return echec("memoire insuffisante");
 			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
 		}
-#if FOND_COLLE
+#ifdef SOUTER_1M
+		fondb[b] = 0;							// (1 Mo : pas de mode B)
+#elif FOND_COLLE
 		// (dans la place des versions decalees 4-15, inutiles : le motif repete, FOND_PERIODE + FH lignes)
 		fondb[b] = (u8 *)fond + (u32)FOND_LIGNE * (4 * FH + b * (FOND_PERIODE + FH));
 		memcpy(fondb[b], fond, (u32)FOND_LIGNE * (FOND_PERIODE + FH));

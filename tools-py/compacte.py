@@ -169,6 +169,25 @@ def plaine1m(d, fond_y0=FOND_Y0):
     return struct.pack(f">{n2}L", *res) + b"".join(b + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
 
 
+def souter1m(d):
+    """Fichier d'un souterrain (SOUTERR6.BIN, CHATEAU.BIN, JETPACK.BIN) -> version 1 Mo (souter.cpp -DSOUTER_1M) : FOND =
+    la version 0 seule (184 lignes ; le miroir et ses marges sont faits au chargement), plus de code compile (blocs
+    CODE, CTAB, LMASK, CDEB des deux jeux de tuiles vides : tout est compose par souter_tous)."""
+    n = struct.unpack(">L", d[:4])[0] // 4
+    offs = list(struct.unpack(f">{n}L", d[:4 * n])) + [len(d)]
+    blocs = [d[offs[k]:offs[k + 1]] for k in range(n)]
+    debut, lignes, pas_l, _ = fond_geometrie("souter", d)
+    blocs[7] = d[debut:debut + lignes * LIGNE]
+    for k in (3, 4, 5, 6, 18, 19, 20, 21):  # CODE, CTAB, LMASK, CDEB ; CODE2... (build/data/souter.h)
+        blocs[k] = b""
+    off, res = 4 * n, []
+    for b in blocs:
+        res.append(off)
+        off += (len(b) + 3) & ~3
+    print(f"souter1m : {len(d)} -> {off} octets")
+    return struct.pack(f">{n}L", *res) + b"".join(b + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
+
+
 def objets1m(d, une=2, prefixe="OBJZ"):
     """OBJETS.BIN -> sans les donnees des images retournees du heros et des extensions (voir l'usage). une : rang de la
     zone de palette dont la variante sert pour toutes les images sauf le heros et ses extensions (None : toutes les
@@ -265,6 +284,8 @@ def main():
         d = objets1m(d)
     elif genre == "objets1m4":
         d = objets1m(d, None, "OBJW")
+    elif genre == "souter1m":
+        d = souter1m(d)
     elif genre == "plaine1m":
         d = plaine1m(compacter("plaine", d))
     elif genre == "plaine1mb":

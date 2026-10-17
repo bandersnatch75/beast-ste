@@ -391,3 +391,11 @@ par zone.
   `FC_LENT`), faites par `scripts/jumelles1m.sh` ; `scripts/compare1m.sh` compare `SOUT1Mxx` a `SOUTFCxx`
   (`REFPRG=SOUTER` : aux originales) : 37 identiques (sauf le pixel de la ligne 16 de `JA`). A arbitrer a la fin : le
   chateau et le jetpack prennent aussi le fond colle (accepte pour l'arbre et le puits).
+- 2026-10-17 : sans code compile (`compacte.py souter1m` : SOUTR1M.BIN, CHAT1M.BIN, JET1M.BIN ; fond en une version,
+  blocs CODE, CTAB, LMASK, CDEB vides) : tout par `souter_tous`, redessins complets compris (plus lents, rares :
+  depart, changement de jeu de tuiles, saut du fond) ; ni carte de travail (`cases`), ni rangees, ni segments ; fond en
+  miroir reconstruit au chargement sur 3 FH lignes (ce que la fenetre lit) au lieu de 4 ; explosion : les lignes 0-149
+  recoivent le fond (copie) au lieu du mode B, tout est recompose ensuite. Fichiers : SOUTERR6 2,70 Mo -> 0,81 Mo
+  decompresse. Les variantes `Q*` (`FC_LENT` : tout recomposer par le code compile, reference 4 Mo) sortent de la
+  liste (et `FC_LENT` est refuse avec `SOUTER_1M`), F2 / FA (SOUTER.BIN) remplacees par FR (SOUTERR6) : 27 jumelles
+  identiques (sauf le pixel de `JA`).
