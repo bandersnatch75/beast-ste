@@ -938,6 +938,9 @@ static bool ecran_chargement(const char *nom)
 static u8 *titre_logo;							// TITREL.BIN (make_ecrans.py)
 static u8 *titre_bande;							// bandeau fixe : TITRE_BANDE lignes de 160 octets
 static u16 *pal_origine, *pal_jeu;				// palette des lignes 0-174 : d'origine, en jeu
+#ifdef PLAINE_1M
+static u16 pal_bandeau0[16 * BANDEAU];			// (1 Mo) lignes du bandeau de la palette d'origine (le reste : celle du jeu)
+#endif
 static u8 *bandeau_jeu[NB_TAMPONS];
 static s16 difficulte;
 static s16 titre_bouton;						// 0, ou ticks restants du fondu de la musique
@@ -1006,6 +1009,10 @@ static void entree_objet(u8 *e8, s16 w, s16 h, u32 o_masque, u32 o_plans)
 static bool charger_titre()
 {
 	long t;
+#ifdef PLAINE_1M								// (1 Mo : dans la region des images de zone ; la palette du jeu y est copiee,
+	region_pos = region_deb;					//  celle d'origine = celle du jeu sauf les lignes du bandeau)
+	zone_objets = -1;							// (images de zone a relire en sortant : titre_sortir)
+#endif
 	titre_logo = lire_fichier("TITREL.BIN", &t);
 	titre_bande = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2);
 	menu_obj[0] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
@@ -1013,9 +1020,21 @@ static bool charger_titre()
 	pal_origine = (u16 *)alloc(2L * 16 * AP_H);
 	pal_jeu = (u16 *)alloc(2L * 16 * AP_H);
 	if (!titre_logo || !titre_bande || !menu_obj[0] || !menu_obj[1] || !pal_origine || !pal_jeu)
+	{
+#ifdef PLAINE_1M
+		region_pos = 0;
+#endif
 		return false;
+	}
+#ifdef PLAINE_1M
+	for (s16 k = 0; k < 16 * AP_H; k++)
+		pal_jeu[k] = pal_origine[k] = pal[k];
+	for (s16 k = 0; k < 16 * BANDEAU; k++)
+		pal_origine[k] = pal_bandeau0[k];
+#else
 	for (s16 k = 0; k < 16 * AP_H; k++)			// (avant le bandeau du jeu)
 		pal_origine[k] = pal[k];
+#endif
 	// apres le logo (en-tete, palettes, ng x h x 5 mots) : le grand arbre
 	s16 ng = (s16)tl_mot(0), h = (s16)tl_mot(1);
 	u32 o = 10 + 16L * TITRE_BANDE + 10L * ng * h;
@@ -1047,7 +1066,12 @@ static bool charger_titre()
 		c += 4;
 		co.lignes = (u16 *)alloc(10L * co.h * co.ng);
 		if (!co.lignes)
+		{
+#ifdef PLAINE_1M
+			region_pos = 0;
+#endif
 			return false;
+		}
 		u16 *d = co.lignes;
 		for (s16 r = 0; r < co.h; r++)
 		{
@@ -1093,6 +1117,9 @@ static bool charger_titre()
 			c += co.w;
 		}
 	}
+#ifdef PLAINE_1M
+	region_pos = 0;
+#endif
 	return true;
 }
 
@@ -1314,6 +1341,9 @@ static void mur_toujours(bool v)				// mur visible meme en foret (ecran de titre
 static void titre_entrer()
 {
 	finale_quitter();							// (zone 10 : la plaine de la zone 0 relue)
+#ifdef PLAINE_1M
+	charger_titre();							// (1 Mo : dans la region des images de zone)
+#endif
 	ticks_jeu = 0;
 	en_titre = true;
 	bandeau_h = TITRE_BANDE;
@@ -1352,6 +1382,9 @@ static void titre_sortir()
 	souterrain_nouvelle_partie(energie_bonus);	// (etat des souterrains : objets pris, levier... de zero)
 	depart_plaine(CAMERA, CAMERA == 2 * PL_BASE_DEPART);
 	ticks_jeu = 0;
+#ifdef PLAINE_1M
+	objets_zone_suivre();						// (1 Mo : les images de la zone 0 relues dans la region, a la place du titre)
+#endif
 }
 
 // un tick de l'ecran de titre : 0 rien, 1 la partie commence, 2 retour au bureau

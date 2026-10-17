@@ -369,7 +369,26 @@ void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/sou
 	return p;
 }
 
+#ifdef PLAINE_1M
+// (1 Mo) region des images de zone (objets_zone_suivre) : l'ecran de titre y met ses donnees (charger_titre, a chaque
+// entree : pas d'ennemis ni de creatures sur l'ecran de titre) ; region_pos != 0 : alloc y prend (pas de memoire en plus)
+static u8 *region_deb, *region_fin, *region_pos;
+static void *alloc(long n)
+{
+	if (region_pos)
+	{
+		n = (n + 3) & ~3;
+		if (region_pos + n > region_fin)
+			return 0;
+		void *p = region_pos;
+		region_pos += n;
+		return p;
+	}
+	return tas ? mem_alloc(n) : (void *)Malloc(n);
+}
+#else
 static void *alloc(long n) { return tas ? mem_alloc(n) : (void *)Malloc(n); }
+#endif
 static const long TAS_RESERVE = 4096;
 
 #include "fichier.h"
@@ -540,6 +559,27 @@ static bool charger_objets()
 	ob_chute = d + offs[OB_BLOC_CHUTE];
 	ob_pals = (const u16 *)(d + offs[OB_BLOC_PALS]);
 	ob_pp = d + offs[OB_BLOC_PP];
+#ifdef PLAINE_1M
+	region_deb = region_fin = 0;				// region des images de zone : de son decalage (en tete de OBJZ0.BIN) a la
+	if (!finale)								//  fin des donnees
+	{
+#ifdef QUATRE_VARIANTES
+		long f = Fopen("OBJW0.BIN", 0);
+#else
+		long f = Fopen("OBJZ0.BIN", 0);
+#endif
+		u32 r;
+		if (f >= 0)
+		{
+			if (Fread((short)f, 4, &r) == 4)
+			{
+				region_deb = (u8 *)ob_data + r;
+				region_fin = d + offs[OB_BLOC_DATA + 1];
+			}
+			Fclose((short)f);
+		}
+	}
+#endif
 	return true;
 }
 
@@ -1966,7 +2006,7 @@ static s16 ret_heros_img = -1, ret_ext_img = -1;
 // nouvelle zone apparait avant : ce qui reste de l'ancienne est retire
 static void objets_zone_suivre()
 {
-	if (finale || zone == zone_objets || (zone != 0 && zone != 4))
+	if (finale || en_titre || zone == zone_objets || (zone != 0 && zone != 4))
 		return;
 	bool vieux = false, neuf = false;
 	for (s16 i = 0; i < EB_NB; i++)
@@ -2820,8 +2860,13 @@ static const char *plaine_charger(const char *ecran = 0)
 	MEM_TRACE("objets charges");
 	CHRONO_PAS("objets charges");
 #if ECRANS
+#ifdef PLAINE_1M								// (1 Mo : l'ecran de titre se charge en y entrant, dans la region des images de
+	for (s16 k = 0; k < 16 * BANDEAU; k++)		//  zone ; ici : les lignes du bandeau de la palette d'origine, que le jeu
+		pal_bandeau0[k] = pal[k];				//  remplace)
+#else
 	if (!charger_titre())
 		return "TITREL.BIN : lecture impossible";
+#endif
 #endif
 	MEM_TRACE("titre charge");
 	CHRONO_PAS("titre charge");
@@ -2957,8 +3002,10 @@ static void plaine_activer()
 	preparer_zones();
 	preparer_palettes_objets();
 #if ECRANS
+#ifndef PLAINE_1M								// (1 Mo : copiee en entrant dans l'ecran de titre, charger_titre)
 	for (s16 k = 0; k < 16 * AP_H; k++)			// palette des lignes 0-174 en jeu
 		pal_jeu[k] = pal[k];
+#endif
 	for (s16 k = 0; k < 16; k++)
 		pal0_jeu[k] = pal[k];
 #endif

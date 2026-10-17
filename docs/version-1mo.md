@@ -316,3 +316,20 @@ tampons d'image compris : **2,4 Ko de libre**. `PLAINEXV` (tour de la zone 0) to
 9 paires S/R, `PLAINEUH`/`UL`/`UO`. Jouer : `MEMSIZE=1 scripts/run.sh PLAINEXP.PRG`.
 Reste pour un jeu complet en 1 Mo : ecran de titre, ecrans de chargement, fin de partie, souterrains, chateau, et la
 marge (TOS reel, accessoires) : 2,4 Ko ne suffiront pas.
+
+# Jeu complet en 1 Mo (a partir du 2026-10-17)
+Base : **TOS 1.62** (`TOS=162` des scripts ; `TOS=206`, EmuTOS : a voir ensuite). Plaine seule (`PLAINEXM`) sur 1 Mo :
+marge 16,4 Ko sous TOS 1.62, 2,4 sous EmuTOS, -9 sous TOS 2.06.
+Variantes : `BEAST1M` (jeu), `BEAST1MJ` (memoire, BENCH), `BEAST1MA` (titre), `BEAST1MM` (titre, mort, fin, titre),
+`BEAST1MT` (titre puis a droite en frappant).
+Etat de depart (`BEAST1MJ`, 4 Mo) : programme 226 Ko (souterrains : 46 Ko de code + 16 de BSS), tas de la plaine 818 Ko
+(plaine seule : 780) ; sur 1 Mo, TOS 1.62 : 689 Ko libres au lancement ; l'intro demande 1,7 Mo.
+
+## Ecran de titre dans la region des images de zone
+Pas d'ennemis ni de creatures sur l'ecran de titre : ses donnees (TITREL.BIN, bandeau, menu, lune, dirigeable, palettes
+du titre et du jeu) sont chargees en y entrant (`charger_titre`, depuis `titre_entrer`) dans la region des images de
+zone (`region_deb`-`region_fin`, decalage en tete de OBJZ0.BIN ; `alloc` y prend quand `region_pos` est mis) ; en
+sortant, la palette du jeu est restauree puis les images de la zone 0 relues (`objets_zone_suivre`). Palette
+d'origine = celle du jeu sauf les lignes du bandeau (`pal_bandeau0`, 704 octets, pris au chargement de la plaine).
+Tas de la plaine (jeu complet) **818 -> 755 Ko**. `BEAST1MM` : memes images qu'avant (decalees dans le temps : le titre
+se charge a un autre moment) ; `BEAST1MT` : ennemis et creatures intacts apres le titre.
