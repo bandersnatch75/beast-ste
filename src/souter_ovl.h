@@ -14,6 +14,7 @@ struct souter_param_t;
 struct ovl_t									// fourni par le jeu
 {
 	void *(*mem_alloc)(long n);
+	void (*mem_rendre)(void *p);				// (le tas repris a partir de p : la fin de la derniere allocation)
 	void (*son_init)(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
 	void (*son_vbl)();
 	void (*son_musique)(long n);
@@ -51,6 +52,7 @@ struct ovl_exports_t							// fourni par le module
 #ifdef SOUTER_OVL								// (dans le module : les noms du jeu passent par la table)
 extern ovl_t *ovl;
 #define mem_alloc (ovl->mem_alloc)
+#define mem_rendre (ovl->mem_rendre)
 #define son_init (ovl->son_init)
 #define son_vbl (ovl->son_vbl)
 #define son_musique (ovl->son_musique)

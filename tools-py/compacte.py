@@ -180,12 +180,14 @@ def souter1m(d):
     blocs[7] = d[debut:debut + lignes * LIGNE]
     for k in (3, 4, 5, 6, 18, 19, 20, 21):  # CODE, CTAB, LMASK, CDEB ; CODE2... (build/data/souter.h)
         blocs[k] = b""
-    off, res = 4 * n, []
-    for b in blocs:
-        res.append(off)
-        off += (len(b) + 3) & ~3
+    ordre = [k for k in range(n) if k != 7] + [7]   # (FOND en dernier : rendu au tas apres sa copie, souter.cpp)
+    off, res = 4 * n, [0] * n
+    for k in ordre:
+        res[k] = off
+        off += (len(blocs[k]) + 3) & ~3
     print(f"souter1m : {len(d)} -> {off} octets")
-    return struct.pack(f">{n}L", *res) + b"".join(b + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
+    return struct.pack(f">{n}L", *res) + b"".join(blocs[k] + bytes(((len(blocs[k]) + 3) & ~3) - len(blocs[k]))
+                                                  for k in ordre)
 
 
 def objets1m(d, une=2, prefixe="OBJZ"):

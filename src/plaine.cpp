@@ -3085,7 +3085,12 @@ static bool souter_attente()
 // (la plaine y est liberee), reloge (table de relocation du format PRG), son etat (donnees et BSS : objets pris,
 // levier...) remis depuis ovl_etat (pris sous la marque, au lancement) ; le jeu garde ici ce qu'il lui demandait
 #include "souter_ovl.h"
-static ovl_t ovl_table = { mem_alloc, son_init, son_vbl, son_musique, son_bruitage, son_fin, son_fondu, liste_vbl,
+static void mem_rendre(void *p)					// (module : la fin de sa derniere allocation rendue au tas)
+{
+	if ((u8 *)p >= tas && (u8 *)p <= tas + tas_pos)
+		tas_pos = ((u8 *)p - tas + 3) & ~3;
+}
+static ovl_t ovl_table = { mem_alloc, mem_rendre, son_init, son_vbl, son_musique, son_bruitage, son_fin, son_fondu, liste_vbl,
 	liste_arret, liste_rien, liste_mste, boucle_etalon, prof_temps, prof_demarrer, &liste_active, &liste_attente,
 	&liste_rythme, &liste_pal0, &liste_armee, liste_hist, &vbl_suite, &g_vbl, &joy1, key_states, &liste_delai, 0 };
 static u8 *ovl_etat, *ovl_base;					// etat garde, et adresse du module quand il a ete pris

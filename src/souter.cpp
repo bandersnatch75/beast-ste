@@ -331,6 +331,9 @@ static bool charger(const char *nom)
 	long taille;
 #ifdef SOUTER_1M								// (1 Mo : fond en une version, sans code compile : compacte.py souter1m)
 	nom = nom[0] == 'C' ? "CHAT1M.BIN" : nom[0] == 'J' ? "JET1M.BIN" : "SOUTR1M.BIN";
+	u8 *fond_m = (u8 *)alloc((s32)FOND_LIGNE * (SO_PAD + 3 * FH));	// (le miroir : avant le fichier, dont la fin, le
+	if (!fond_m)																//  bloc FOND, est rendue apres sa copie)
+		return false;
 #endif
 	dat = lire_fichier(nom, &taille);
 	if (!dat)
@@ -341,11 +344,13 @@ static bool charger(const char *nom)
 	fond = dat + offs[SO_FOND];
 #ifdef SOUTER_1M								// (1 Mo : le fichier n'a que la version 0 ; le miroir, ses marges : ici, 3 FH
 	{											//  lignes, ce que la fenetre peut lire : ligne y0 mod 2 FH, puis FH lignes)
-		u8 *f = (u8 *)alloc((s32)FOND_LIGNE * (SO_PAD + 3 * FH));
-		if (!f)
-			return false;
-		memcpy(f + (u32)SO_PAD * FOND_LIGNE, fond, (u32)FOND_LIGNE * FH);
-		fond = f;
+		memcpy(fond_m + (u32)SO_PAD * FOND_LIGNE, fond, (u32)FOND_LIGNE * FH);
+#ifdef SOUTER_OVL								// (le bloc FOND, le dernier du fichier : rendu au tas)
+		mem_rendre((void *)fond);
+#elif !defined(SOUTER_MODULE)
+		Mshrink((void *)dat, (long)(fond - dat));
+#endif
+		fond = fond_m;
 	}
 #else
 	fond_regenerer((u8 *)fond + (u32)SO_PAD * FOND_LIGNE, FH, FOND_LIGNE, (u32)FOND_LIGNE * FH);	// (1-15)
