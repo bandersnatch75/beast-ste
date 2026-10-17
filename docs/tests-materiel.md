@@ -40,3 +40,8 @@
   2.06 et un pilote de disque dur, les appels au GEMDOS peuvent en prendre plus : `PLAINEXP.PRG` doit charger la
   plaine, la parcourir et passer d'une zone a l'autre (lecture de OBJZ0 / OBJZ4) sans plantage ; sinon remonter
   `AGT_CONFIG_STACK` (Makefile, 6144).
+- **Version 1 Mo : intro (branche fond-reduit)** : TITRE.PCS et TABLEAU.PCS sont lus pendant le noir qui suit REFL,
+  l'affichage PhotoChrome referme (il coupe les interruptions du MFP), la musique jouee depuis la file VBL du TOS
+  (`intro_paire2`, ecrans.inl). A verifier sur un STE de 1 Mo (disquette et disque dur) : la musique continue sans
+  coupure pendant la lecture, l'image du titre arrive (sous Hatari : 1,2 s apres l'instant de l'original ; plus sur
+  disquette), pas de plantage au retour de l'affichage.

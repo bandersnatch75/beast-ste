@@ -57,6 +57,9 @@ def analyse(mem):
                 elif ins.mnemonic == "moveq" and ins.op_str.endswith("d1"):
                     v["n"] = int(ins.op_str.split(",")[0].lstrip("#$"), 16) + 1
             blocs.append(v)
+    if len(blocs) == 1:                  # (banque de l'intro : instruments seulement, pas de bruitages)
+        i = blocs[0]
+        return (i["a0"], i["n"], i["a5"]), None
     assert len(blocs) == 2 and "ecart" in blocs[1] and blocs[1]["a0"] == blocs[0]["a0"], blocs
     i, b = blocs
     return (i["a0"], i["n"], i["a5"]), (b["ecart"], b["ecart_pc"], b["n"])
@@ -109,14 +112,21 @@ def main():
     src, dst = sys.argv[1:3]
     img = open(src, "rb").read()
     mem = bytearray(BASE) + bytearray(img)
-    (INSTR, NB_INSTR, TABLE_I), (ECART, ECART_PC, NB_BRUIT) = analyse(mem)
-    print(f"son_demi : instruments ${INSTR:x} ({NB_INSTR}), boucles ${TABLE_I:x}, bruitages ${INSTR + ECART:x} "
-          f"({NB_BRUIT}, ecart en ${ECART_PC:x})")
+    (INSTR, NB_INSTR, TABLE_I), br = analyse(mem)
     instr, fin_i = table(mem, INSTR, NB_INSTR)
     silence = bytes(mem[fin_i:fin_i + 0x40])
     assert not any(silence)
-    SEQ0, SEQ1 = fin_i + 0x40, INSTR + ECART
-    bruits, fin_b = table(mem, INSTR + ECART, NB_BRUIT)
+    if br is None:                       # (sans bruitages : les donnees qui suivent les instruments restent telles quelles)
+        print(f"son_demi : instruments ${INSTR:x} ({NB_INSTR}), boucles ${TABLE_I:x}, pas de bruitages")
+        ECART = ECART_PC = None
+        SEQ0 = SEQ1 = fin_i + 0x40
+        bruits, fin_b = [], fin_i + 0x40
+    else:
+        ECART, ECART_PC, NB_BRUIT = br
+        print(f"son_demi : instruments ${INSTR:x} ({NB_INSTR}), boucles ${TABLE_I:x}, bruitages ${INSTR + ECART:x} "
+              f"({NB_BRUIT}, ecart en ${ECART_PC:x})")
+        SEQ0, SEQ1 = fin_i + 0x40, INSTR + ECART
+        bruits, fin_b = table(mem, INSTR + ECART, NB_BRUIT)
     assert fin_b <= len(mem) and SEQ0 <= SEQ1
     out = bytearray(mem[:INSTR])
     for i, (lg, f, d) in enumerate(instr):
@@ -137,8 +147,9 @@ def main():
         if info:
             print(f"bruitage {f} Hz : {info[1]} -> {info[2]} octets")
     out += mem[fin_b:]                   # (la fin de l'image, apres les bruitages)
-    assert struct.unpack(">I", out[ECART_PC + 2:ECART_PC + 6])[0] == ECART
-    struct.pack_into(">I", out, ECART_PC + 2, tb - INSTR)
+    if ECART_PC is not None:
+        assert struct.unpack(">I", out[ECART_PC + 2:ECART_PC + 6])[0] == ECART
+        struct.pack_into(">I", out, ECART_PC + 2, tb - INSTR)
     res = bytes(out[BASE:])
     open(dst, "wb").write(res)
     print(f"son_demi : {len(img)} -> {len(res)} octets (bruitages a ${tb:x})")

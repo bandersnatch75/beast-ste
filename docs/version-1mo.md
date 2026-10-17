@@ -498,3 +498,17 @@ premier plan, que `SANS_ARBRES 3` retirait (le boss aurait ete invisible).
 - Memoire : la plaine 1 Mo n'avait plus de marge (158 octets dans `BEAST1MD`) ; sauvegardes sous les objets 4 000 ->
   3 400 octets par tampon (mesure en zone 10 : 2 624 au plus, `-DSAUVE_MESURE` : m $240 ; plaine : 2 592) : marge 898
   octets.
+
+## Intro en 1 Mo (2026-10-17)
+Avant : 1,74 Mo (4 images PhotoChrome de 66 Ko, chacune avec 14 paliers de fondu precalcules de 20,7 Ko : 290 Ko ;
+musique 200 Ko ; tables de fondu 115 Ko) : sautee sur 1 Mo ("INTRO FILES MISSING"). Choix du proprietaire : fondus
+en 8 paliers. `INTRO_1M` (ecrans.inl, avec PLAINE_1M) :
+- fondus en 8 paliers : seuls les paliers pairs sont calcules (`PAS_PALIER` 2 ; un palier impair est celui d'au-dessus,
+  un cran plus sombre : meme duree, 10 VBL par palier) ; tables de fondu 57 Ko ;
+- musique a mi-frequence (`SONIN1M.BIN`, son_demi.py : banque sans bruitages ; memes corrections) : 201 680 -> 109 720 ;
+- images par deux : PSY et REFL au lancement ; TITRE et le tableau pendant le noir qui suit REFL (`intro_paire2` :
+  l'affichage PhotoChrome referme, la musique dans la file VBL du TOS, le temps passe ajoute a `pcs_vbls`).
+Sur un STE de 1 Mo (TOS 1.62) : 589 Ko au plus (172 Ko libres), toute l'intro puis l'ecran de titre. Instants des
+etapes (`INTRO_ETAPES` : m $250, `BEAST1MN` et `BEASTN4`) : identiques a la version 4 Mo sauf le debut de TITRE
+(+61 VBL : la lecture ; la suite retombe aux instants de l'original) ; trames ou le son n'etait pas fini : 15 (4 Mo :
+22). A verifier sur vraie machine (docs/tests-materiel.md).

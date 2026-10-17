@@ -188,34 +188,51 @@ static u16 fondu_ste(u16 c, s16 k)
 
 // tables des 14 paliers intermediaires (4096 mots chacune), puis les palettes de chaque palier (src/pcs.s : ~30 cycles
 // par couleur)
+#ifdef PLAINE_1M
+#define INTRO_1M								// (1 Mo, docs/version-1mo.md : fondus en 8 paliers, les paliers pairs ; images
+#endif											//  chargees par deux ; musique a mi-frequence, SONIN1M.BIN)
+#ifdef INTRO_1M
+static const s16 PAS_PALIER = 2;				// (palier impair k : celui de k + 1, un cran plus sombre)
+#else
+static const s16 PAS_PALIER = 1;
+#endif
+static const s16 NB_TABLES = 14 / PAS_PALIER;
+
 static bool pcs_paliers(image_pcs_t &p, u16 *tables)
 {
-	for (s16 k = 1; k < 15; k++)
+	for (s16 k = PAS_PALIER; k < 15; k += PAS_PALIER)
 	{
 		p.pal[k] = (u16 *)Malloc(2 * p.mots);
 		if (!p.pal[k])
 			return false;
-		pcs_fondu(p.pal[0], p.pal[k], p.mots, tables + 4096L * (k - 1));
+		pcs_fondu(p.pal[0], p.pal[k], p.mots, tables + 4096L * (k / PAS_PALIER - 1));
 	}
+#ifdef INTRO_1M
+	for (s16 k = 1; k < 15; k += 2)
+		p.pal[k] = p.pal[k + 1];
+#endif
 	return true;
 }
 
 static void tables_fondu(u16 *tables)
 {
-	for (s16 k = 1; k < 15; k++)
+	for (s16 k = PAS_PALIER; k < 15; k += PAS_PALIER)
 	{
 		u16 niveaux[16];
 		for (u16 n = 0; n < 16; n++)
 			niveaux[n] = fondu_ste(n, k);
-		pcs_table(tables + 4096L * (k - 1), niveaux);
+		pcs_table(tables + 4096L * (k / PAS_PALIER - 1), niveaux);
 	}
 }
 
 static void pcs_liberer(image_pcs_t &p)
 {
 	for (s16 k = 14; k >= 1; k--)
-		if (p.pal[k])
+	{
+		if (p.pal[k] && k % PAS_PALIER == 0)
 			Mfree(p.pal[k]);
+		p.pal[k] = 0;
+	}
 	if (p.fichier)
 		Mfree(p.fichier);
 	p.fichier = 0;
@@ -264,24 +281,34 @@ static void tos_rendre()
 	Vsync();
 }
 
-static bool charger_intro()
+// images i0 a i1 - 1 et leurs paliers
+static bool charger_images(s16 i0, s16 i1)
 {
-	for (s16 i = 0; i < INTRO_NB; i++)
+	for (s16 i = i0; i < i1; i++)
 		if (!pcs_charger(intro_img[i], intro_noms[i]))
 			return false;
-	intro_son = lire_fichier("SONINTRO.BIN", &intro_t_corr);
-	intro_corr = lire_fichier("SONINTRO.COR", &intro_t_corr);
-	if (!intro_son || !intro_corr)
-		return false;
-	u16 *tables = (u16 *)Malloc(2L * 4096 * 14);
+	u16 *tables = (u16 *)Malloc(2L * 4096 * NB_TABLES);
 	if (!tables)
 		return false;
 	tables_fondu(tables);
 	bool ok = true;
-	for (s16 i = 0; i < INTRO_NB && ok; i++)
+	for (s16 i = i0; i < i1 && ok; i++)
 		ok = pcs_paliers(intro_img[i], tables);
 	Mfree(tables);
 	return ok;
+}
+
+static bool charger_intro()
+{
+#ifdef INTRO_1M									// (1 Mo : la musique, puis PSY et REFL ; TITRE et le tableau pendant le noir
+	intro_son = lire_fichier("SONIN1M.BIN", &intro_t_corr);	//  qui suit REFL : intro_paire2)
+	intro_corr = lire_fichier("SONINTRO.COR", &intro_t_corr);
+	return intro_son && intro_corr && charger_images(0, 2);
+#else
+	intro_son = lire_fichier("SONINTRO.BIN", &intro_t_corr);
+	intro_corr = lire_fichier("SONINTRO.COR", &intro_t_corr);
+	return intro_son && intro_corr && charger_images(0, INTRO_NB);
+#endif
 }
 
 static void liberer_intro()
@@ -542,7 +569,15 @@ static void intro_tableau(const image_pcs_t &p)
 
 static bool etape_son(const char *t)			// (mesure, MEM_ATTENTE : trames ou le son n'etait pas fini)
 {
-#ifdef MEM_ATTENTE
+#ifdef INTRO_ETAPES								// (mesure : VBL depuis le debut de la musique et trames ou le son n'etait pas
+	{											//  fini, a chaque etape : m $250-$290 du debogueur ; la console bloque pendant
+		static s16 n;							//  l'affichage PhotoChrome)
+		((volatile u32 *)0x250)[2 * n] = pcs_vbls - intro_t0;
+		((volatile u32 *)0x250)[2 * n + 1] = pcs_sauts;
+		n++;
+	}
+	(void)t;
+#elif defined(MEM_ATTENTE)
 	static u32 s0;
 	printf("BENCH %s : son pas fini %ld fois\r\n", t, (long)(pcs_sauts - s0));
 	s0 = pcs_sauts;
@@ -551,6 +586,36 @@ static bool etape_son(const char *t)			// (mesure, MEM_ATTENTE : trames ou le so
 #endif
 	return false;
 }
+
+#ifdef INTRO_1M
+// (1 Mo) pendant le noir apres REFL : PSY et REFL liberees, TITRE et le tableau lus. L'affichage PhotoChrome est
+// referme (il coupe les interruptions du MFP, horloge du TOS comprise : pas de lecture du disque sous lui) ; la
+// musique continue depuis la file VBL du TOS ; le temps passe est ajoute au compteur de l'intro (pcs_vbls)
+static void intro_vbl_tos() { son_vbl(); }
+static bool intro_paire2()
+{
+	pcs_montrer(0, 0, 0, 2);
+	intro_vbl();
+	pcs_fermer();
+	void (**file)() = *(void (***)())0x456;
+	s16 nf = *(volatile s16 *)0x454, f = -1;
+	for (s16 k = 0; k < nf && f < 0; k++)
+		if (!file[k])
+			f = k;
+	u32 v0 = *(volatile u32 *)0x462;
+	if (f >= 0 && pcs_suite)
+		file[f] = intro_vbl_tos;
+	pcs_liberer(intro_img[1]);
+	pcs_liberer(intro_img[0]);
+	bool ok = charger_images(2, INTRO_NB);
+	if (f >= 0)
+		file[f] = 0;
+	u32 dv = *(volatile u32 *)0x462 - v0;
+	pcs_ouvrir();
+	pcs_vbls += dv;
+	return ok;
+}
+#endif
 
 static void intro()
 {
@@ -570,10 +635,18 @@ static void intro()
 	intro_t0 = pcs_vbls;
 #define ETAPE(t) etape_son(t)
 	bool saut = intro_image(intro_img[0], INTRO_PSY_FIN) || ETAPE("psy") || intro_image(intro_img[1], INTRO_REFL_FIN)
-		|| ETAPE("refl") || intro_attendre(INTRO_TITRE) || ETAPE("noir") || intro_image(intro_img[2], INTRO_TITRE_FIN)
+		|| ETAPE("refl")
+#ifdef INTRO_1M
+		|| !intro_paire2()
+#endif
+		|| intro_attendre(INTRO_TITRE) || ETAPE("noir") || intro_image(intro_img[2], INTRO_TITRE_FIN)
 		|| ETAPE("titre");
 	(void)saut;
-	if (!intro_echap)
+#ifdef INTRO_1M
+	if (!intro_echap && !intro_img[3].fichier)	// (bouton avant le noir : le tableau n'est pas encore lu)
+		intro_paire2();
+#endif
+	if (!intro_echap && intro_img[3].fichier)
 		intro_tableau(intro_img[3]);
 	ETAPE("tableau");
 	pcs_montrer(0, 0, 0, 2);
