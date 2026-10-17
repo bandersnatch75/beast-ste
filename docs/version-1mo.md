@@ -412,3 +412,8 @@ par zone.
 - 2026-10-17 : le fond n'a plus que ses 184 lignes (59 Ko au lieu de 185) : le motif en miroir est lu par bandes
   (`fond_bande`), a l'envers dans la seconde moitie (`so_pleins_t.pas` = -320, `souter_tous12` ; l'explosion :
   `copie_rect` au pas negatif). Identique.
+- Bilan (arbre et puits, 2026-10-17) : 3,42 Mo -> ~0,97 Mo dans le jeu (module compris), pour ~0,70 Mo avant la fin
+  de l'ecran de chargement (0,75 apres). Suite prevue : paquets de zone (zone 1 : jeu de tuiles 0, creatures,
+  systeme B, chenilles, guerriers ; zones 2-3 : jeu 1, creatures, systeme B, monstre ; ~220 Ko chacun, relus aux
+  passages : -217 Ko) ; heros retourne au dessin (-34 Ko) ; tampons d'image alloues apres l'ecran de chargement (+54 Ko
+  de place) ; sauvegardes a la taille mesuree. Puis le chateau (images 477 Ko), le jetpack, la zone 10, l'intro.
