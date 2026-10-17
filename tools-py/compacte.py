@@ -180,6 +180,22 @@ def souter1m(d):
     blocs[7] = d[debut:debut + lignes * LIGNE]
     for k in (3, 4, 5, 6, 18, 19, 20, 21):  # CODE, CTAB, LMASK, CDEB ; CODE2... (build/data/souter.h)
         blocs[k] = b""
+    # lignes des tuiles : celles de la carte et celles que la logique y ecrit (animees $4d-$4f, $58-$5a ; statue $80-$89 ;
+    # boss du jetpack $d2-$d9), 12 octets par groupe et par ligne (masque.l, plans 0-1.l, 2-3.l : le remplissage de 4
+    # octets retire) : [rang][ligne 25][groupe 2] ; a la place de LMASK, le rang de chaque tuile (mots ; une tuile
+    # absente : celui de la tuile 0, vide) ; souter_tous12 (src/compo_sout.s)
+    extra = set(range(0x4D, 0x50)) | set(range(0x58, 0x5B)) | set(range(0x80, 0x8A)) | set(range(0xD2, 0xDA)) | {0}
+    for ct, td, lm in ((0, 2, 5), (15, 17, 20)):
+        if offs[td] == offs[td + 1]:
+            continue
+        gard = sorted(set(d[offs[ct]:offs[ct + 1]]) | extra)
+        tdat = np.frombuffer(d[offs[td]:offs[td + 1]], np.uint8).reshape(-1, 25, 2, 16)
+        rang = np.full(256, gard.index(0), ">u2")
+        for i, t in enumerate(gard):
+            rang[t] = i
+        blocs[td] = b"".join(tdat[t, :, :, :12].tobytes() for t in gard)
+        blocs[lm] = rang.tobytes()
+        print(f"souter1m : tuiles gardees {len(gard)} ({len(blocs[td])} octets)")
     ordre = [k for k in range(n) if k != 7] + [7]   # (FOND en dernier : rendu au tas apres sa copie, souter.cpp)
     off, res = 4 * n, [0] * n
     for k in ordre:

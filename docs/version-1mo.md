@@ -404,3 +404,8 @@ par zone.
   sans la torche), dans `SOUT1M_BASE` : identiques. Mesure (`SOUT1MMJ`, `MEM_ALLOCS`) : 1,36 -> **1,29 Mo** (arbre).
 - 2026-10-17 : le bloc FOND (version 0, le dernier du fichier : `compacte.py souter1m`) rendu au tas apres sa copie
   dans le miroir (alloue avant le fichier) : `ovl_t.mem_rendre` dans le jeu, `Mshrink` seul : -59 Ko. Identique.
+- 2026-10-17 : lignes des tuiles en 12 octets par groupe (sans le remplissage de 4), tuiles gardees seules (celles de
+  la carte et celles que la logique y ecrit : animees `$4d`-`$4f`, `$58`-`$5a`, statue `$80`-`$89`, boss du jetpack
+  `$d2`-`$d9`), par rang (table a la place de LMASK ; une tuile absente -> la tuile 0) : `souter_tous12`
+  (src/compo_sout.s) et l'objet derriere le premier plan. TDATA 205 -> 126 et 115 Ko (arbre), 111 (chateau), 72
+  (jetpack). SOUTR1M 810 -> 642 Ko decompresse. Identique.

@@ -87,6 +87,7 @@ SP_FOND		=	24	; u8* : fond de la ligne ya, groupe w
 SP_LY		=	28	; w : ligne de ya dans sa tuile
 SP_N		=	30	; w : lignes
 SP_PAS		=	32	; w : pas du fond (souter_tous : 320 ; 0 : une ligne relue, le fond noir de la version 1 Mo)
+SP_RANG		=	34	; u16* : (souter_tous12) rang de chaque tuile
 ; --------------------------------------------------------------
 	.globl	_souter_pleins
 _souter_pleins:
@@ -223,6 +224,86 @@ st_tuile:
 	tst.w	d3
 	bne	st_tuile
 st_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void souter_tous12(const so_pleins_t *p) : (version 1 Mo, compacte.py souter1m) comme souter_tous, les lignes des
+; tuiles en 12 octets par groupe (sans le remplissage), par rang (SP_RANG : table de mots, tuile -> rang)
+; --------------------------------------------------------------
+	.globl	_souter_tous12
+_souter_tous12:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	SP_DST(a6),a0
+	move.l	SP_FIN(a6),a4
+	move.l	SP_ANNEAU(a6),d4
+	move.l	SP_COL(a6),a1
+	move.l	SP_FOND(a6),a2
+	move.w	SP_LY(a6),d1
+	move.w	SP_N(a6),d3
+	beq	st12_fin
+	move.l	SP_TDATA(a6),d6
+	move.l	SP_TTYPES(a6),d5
+st12_tuile:
+	moveq	#0,d0
+	move.b	(a1)+,d0			; tuile
+	mulu	#50,d0				; (t * 25 + ly) * 2
+	move.w	d1,d2
+	add.w	d2,d2
+	add.w	d2,d0
+	move.l	d5,a5
+	add.l	d0,a5				; a5 = type
+	move.l	SP_RANG(a6),a3			; (1 Mo : rang de la tuile, lignes de 12 octets par groupe)
+	moveq	#0,d0
+	move.b	-1(a1),d0
+	add.w	d0,d0
+	move.w	(a3,d0.w),d0
+	mulu	#600,d0				; (25 lignes x 2 groupes x 12 octets)
+	move.w	d1,d2
+	mulu	#24,d2
+	add.l	d2,d0
+	move.l	d6,a3
+	add.l	d0,a3				; a3 = masque, plans de la ligne
+	moveq	#25,d7				; lignes dans cette tuile : min(25 - ly, n)
+	sub.w	d1,d7
+	cmp.w	d3,d7
+	bls.s	.m
+	move.w	d3,d7
+.m:	sub.w	d7,d3
+	subq.w	#1,d7
+.ligne:	move.b	(a5),d0
+	cmp.b	#2,d0
+	bne.s	.fige
+	move.l	4(a3),(a0)			; plein
+	move.l	8(a3),4(a0)
+	bra.s	.pas
+.fige:	tst.b	d0
+	bne.s	.mel
+	move.l	(a2),(a0)			; vide : le fond
+	move.l	4(a2),4(a0)
+	bra.s	.pas
+.mel:	move.l	(a3),d2				; melange, fige : (fond & masque) | tuile
+	move.l	(a2),d0
+	and.l	d2,d0
+	or.l	4(a3),d0
+	move.l	d0,(a0)
+	move.l	4(a2),d0
+	and.l	d2,d0
+	or.l	8(a3),d0
+	move.l	d0,4(a0)
+.pas:	addq.l	#2,a5
+	lea	24(a3),a3
+	add.w	SP_PAS(a6),a2
+	lea	168(a0),a0
+	cmp.l	a4,a0
+	blo.s	.dans
+	sub.l	d4,a0
+.dans:	dbra	d7,.ligne
+	moveq	#0,d1
+	tst.w	d3
+	bne	st12_tuile
+st12_fin:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 

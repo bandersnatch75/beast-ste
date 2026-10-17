@@ -162,7 +162,8 @@ static u32 *cdeb;								// [variante 3][tuile][26] : debut du code de chaque li
 static u16 *cases;								// carte de travail : [colonne][rangee] tuile * 25, * 26, * 4
 // jeux de tuiles : 0 l'arbre (zone 1), 1 le souterrain du puits (zones 2-3 ; blocs CARTE2...) ; zone_tuiles(k) met
 // les pointeurs ci-dessus sur le jeu k (tout est recompose)
-struct zone_t { const u8 *carte, *ttypes; const u32 *tdata; u32 *ctab; const u32 *lmask; u32 *cdeb; u16 *cases; };
+struct zone_t { const u8 *carte, *ttypes; const u32 *tdata; u32 *ctab; const u32 *lmask; u32 *cdeb; u16 *cases; const u16 *rang; };
+static const u16 *rang;							// (1 Mo) rang de chaque tuile dans tdata (lignes de 12 octets par groupe)
 static zone_t zones[2];
 static s16 zone_k;								// jeu en cours
 static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
@@ -279,12 +280,13 @@ static ev_t *ovl_ev;
 #endif
 struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien;
 	const u16 *pal0; };
-struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n, pas; };
+struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n, pas; const u16 *rang; };
 extern "C"
 {
 	void souter_composer(const so_compo_t *cfg);
 	void souter_pleins(const so_pleins_t *p);
 	void souter_tous(const so_pleins_t *p);
+	void souter_tous12(const so_pleins_t *p);
 	struct so_rangees_t;
 	void souter_rangees(const so_rangees_t *p);
 	void souter_segments(const so_segs_t *p);
@@ -377,10 +379,11 @@ static bool charger(const char *nom)
 		z.carte = dat + offs[bl[0]] + SO_COLS_G * SO_RANGEES;	// (colonnes de bordure avant : indices negatifs)
 		z.ttypes = dat + offs[bl[1]];
 		z.tdata = (const u32 *)(dat + offs[bl[2]]);
-#ifdef SOUTER_1M								// (1 Mo : sans code compile ni carte de travail : souter_tous seul)
-		z.ctab = z.cdeb = 0;
+#ifdef SOUTER_1M								// (1 Mo : sans code compile ni carte de travail : souter_tous12 seul ; a la
+		z.ctab = z.cdeb = 0;					//  place de LMASK, le rang de chaque tuile)
 		z.lmask = 0;
 		z.cases = 0;
+		z.rang = (const u16 *)(dat + offs[bl[5]]);
 #else
 		u32 code = (u32)(dat + offs[bl[3]]);
 		z.ctab = (u32 *)(dat + offs[bl[4]]);
@@ -471,6 +474,7 @@ static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (gro
 	lmask = z.lmask;
 	cdeb = z.cdeb;
 	cases = z.cases;
+	rang = z.rang;
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 		prec_w[b] = prec_y[b] = -1000;
 	cles_invalides = true;
@@ -564,12 +568,21 @@ static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 		p.fin = ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w;
 		p.col = carte + (w >> 1) * SO_RANGEES + ya / 25;
 		p.ttypes = ttypes + (w & 1);
+#ifdef SOUTER_1M
+		p.tdata = (const u8 *)tdata + 12 * (w & 1);
+		p.rang = rang;
+#else
 		p.tdata = (const u8 *)tdata + 16 * (w & 1);
+#endif
 		p.pas = fen_noir ? 0 : FOND_LIGNE;		// (souter_tous ; 1 Mo, fond noir : une ligne nulle relue)
 		p.fond = fond_fen + (s32)p.pas * (ya - fen_y0) + 8 * (w - fen_w0);
 #if FOND_COLLE && !defined(FC_LENT)
 		if (fc_tous)
+#ifdef SOUTER_1M
+			souter_tous12(&p);					// (1 Mo : lignes de 12 octets, par rang)
+#else
 			souter_tous(&p);					// (fond colle : tous les groupes, une fois quand ils entrent)
+#endif
 		else
 			souter_pleins(&p);					// (redessin complet : pleins, puis la composition)
 #else
@@ -787,7 +800,11 @@ static void pp_par_dessus(s16 b, s16 cam, s16 y0, s16 x, s16 ya, s16 yz, s16 wpx
 					c += SO_RANGEES;
 				if (!t)
 					continue;
+#ifdef SOUTER_1M								// (1 Mo : lignes de 12 octets, par rang)
+				const u32 *e = (const u32 *)((const u8 *)tdata + 600L * rang[t] + 24 * ly + 12 * (w & 1));
+#else
 				const u32 *e = tdata + 4 * ((25 * t + ly) * 2 + (w & 1));	// masque (1 = fond garde), plans 0-1, 2-3
+#endif
 				d[0] = (d[0] & e[0]) | e[1];
 				d[1] = (d[1] & e[0]) | e[2];
 			}
