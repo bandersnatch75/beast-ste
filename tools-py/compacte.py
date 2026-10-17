@@ -106,8 +106,9 @@ def reduire(d, nv):
 FOND_Y0 = 22                             # plaine1m : premiere ligne du fond gardee (BANDEAU, plaine.cpp)
 
 
-def plaine1m(d, fond_y0=FOND_Y0):
-    """Fichier de la plaine compacte (versions 1-15 a zero) -> version 1 Mo (voir l'usage)."""
+def plaine1m(d, fond_y0=FOND_Y0, finale=False):
+    """Fichier de la plaine compacte (versions 1-15 a zero) -> version 1 Mo (voir l'usage). finale : PLFIN1M.BIN, la
+    zone 10 (les tuiles de ses colonnes, 461 et suivantes ; sa palette PALPF a la place de PAL)."""
     n = struct.unpack(">L", d[:4])[0] // 4
     offs = list(struct.unpack(f">{n}L", d[:4 * n])) + [len(d)]
     lignes = 200
@@ -116,7 +117,9 @@ def plaine1m(d, fond_y0=FOND_Y0):
     blocs[0] = f[fond_y0:, 0].tobytes()   # (lignes 0-21 : sous le bandeau, jamais lues ; plaine.cpp, FOND_Y0)
     blocs[6] = b""                       # CODE
     blocs[7] = b""                       # CTAB
-    blocs[9] = b""                       # PALPF (palette de la zone 10 : pas dans la plaine 1 Mo)
+    if finale:                           # (zone 10 : sa palette a la place de PAL)
+        blocs[5] = blocs[9]
+    blocs[9] = b""                       # PALPF (palette de la zone 10 : dans PLFIN1M.BIN seulement)
     # (plaine1mb : fond entier, pour les variantes de mesure sans bandeau)
     # lignes des seules tuiles gardees (SANS_ARBRES = 3 : colonnes 0-99, la foret de gauche ; 436-473, le chateau ;
     # 109-111, le puits, construit en objet), a la place de TTYPES et de TDATA : chaque tuile en deux flux, un par groupe
@@ -132,7 +135,7 @@ def plaine1m(d, fond_y0=FOND_Y0):
     tdata = np.frombuffer(blocs[4], ">u4").reshape(nt, 25, 6)
     carte_r = np.frombuffer(blocs[8], ">u2").reshape(-1, 7)
     gardees = set()
-    for c0, c1 in ((0, 100), (109, 112), (436, 474)):
+    for c0, c1 in ((461, len(carte_r)),) if finale else ((0, 100), (109, 112), (436, 474)):
         gardees |= {int(t) for t in carte_r[c0:c1].flat}
     gardees -= {0} | set(range(nt - 10, nt))
     idx = np.full((nt, 2), 0xFFFFFFFF, ">u4")
@@ -342,7 +345,8 @@ def paquets_zone(blocs, rep, data, paquet, jeux, prefixe):
 def objets1m(d, une=2, prefixe="OBJZ"):
     """OBJETS.BIN -> sans les donnees des images retournees du heros et des extensions (voir l'usage). une : rang de la
     zone de palette dont la variante sert pour toutes les images sauf le heros et ses extensions (None : toutes les
-    variantes, objets1m4), prefixe : des fichiers de zone."""
+    variantes, objets1m4), prefixe : des fichiers de zone (None : OBJFIN.BIN, la zone 10 : toutes les images en
+    memoire, ni region ni fichiers de zone)."""
     cst = {}
     for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets.h")):
         p_ = l.split()
@@ -355,9 +359,12 @@ def objets1m(d, une=2, prefixe="OBJZ"):
     nb = len(rep) // 28
     sans = set(range(cst["OB_HEROS"] + cst["OB_HEROS_NB"], cst["OB_HEROS"] + 2 * cst["OB_HEROS_NB"]))
     sans |= set(range(cst["OB_EXT"] + cst["OB_EXT_NB"], cst["OB_EXT"] + 2 * cst["OB_EXT_NB"]))
-    zones = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets_zones.bin"),
-                 "rb").read()
-    assert len(zones) == nb
+    if prefixe:
+        zones = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "data", "objets_zones.bin"),
+                     "rb").read()
+        assert len(zones) == nb
+    else:
+        zones = bytes([255]) * nb
     heros = set(range(cst["OB_HEROS"], cst["OB_HEROS"] + cst["OB_HEROS_NB"]))
     heros |= set(range(cst["OB_EXT"], cst["OB_EXT"] + cst["OB_EXT_NB"]))
     if une is not None:                  # (une variante : celle de la zone une, dans les 4 decalages ; le heros garde les
@@ -380,6 +387,8 @@ def objets1m(d, une=2, prefixe="OBJZ"):
         nouv += data[o:o + morceaux[255][o]]
     region = len(nouv)
     contenus = {}
+    if not prefixe:
+        return objets1m_fin(blocs, rep, nouv, remap, sans, n, len(data))
     for z in (0, 4):
         c = bytearray()
         for o in sorted(morceaux[z]):
@@ -426,6 +435,24 @@ def objets1m(d, une=2, prefixe="OBJZ"):
     return struct.pack(f">{n}L", *res) + b"".join(bytes(b) + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
 
 
+def objets1m_fin(blocs, rep, nouv, remap, sans, n, avant):
+    """(objets1m, OBJFIN.BIN) repertoire remis aux nouveaux decalages, sans region."""
+    for i in range(len(rep) // 28):
+        if i in sans:
+            struct.pack_into(">L4L", rep, 28 * i + 4, 0, 0, 0, 0, 0)
+            continue
+        om = struct.unpack(">L", rep[28 * i + 4:28 * i + 8])[0]
+        ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])
+        struct.pack_into(">L4L", rep, 28 * i + 4, remap[om], *[remap[o] for o in ov])
+    print(f"objets1m : donnees {avant} -> {len(nouv)} octets ({len(sans)} images retournees au dessin)")
+    blocs[0], blocs[1] = rep, nouv
+    off, res = 4 * n, []
+    for b in blocs:
+        res.append(off)
+        off += (len(b) + 3) & ~3
+    return struct.pack(f">{n}L", *res) + b"".join(bytes(b) + bytes(((len(b) + 3) & ~3) - len(b)) for b in blocs)
+
+
 def main():
     global SORTIE_DIR
     genre, entree, sortie = sys.argv[1:4]
@@ -438,10 +465,16 @@ def main():
         d = objets1m(d)
     elif genre == "objets1m4":
         d = objets1m(d, None, "OBJW")
+    elif genre == "objfin1m":            # OBJFIN.BIN (zone 10) -> OBJF1M.BIN ; objfin1m4 : toutes les variantes (comparaisons)
+        d = objets1m(d, 2, None)
+    elif genre == "objfin1m4":
+        d = objets1m(d, None, None)
     elif genre == "souter1m":
         d = souter1m(d)
     elif genre == "plaine1m":
         d = plaine1m(compacter("plaine", d))
+    elif genre == "plfin1m":
+        d = plaine1m(compacter("plaine", d), finale=True)
     elif genre == "plaine1mb":
         d = plaine1m(compacter("plaine", d), 0)
     elif genre == "plaine4":

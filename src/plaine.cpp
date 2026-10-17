@@ -537,16 +537,25 @@ static bool charger(const char *nom)
 	fond_pas_lignes[1] = (u16)FOND_PAS;
 #endif
 	CHRONO_ECRIRE(nom);
+#ifdef PLAINE_1M								// (1 Mo, zone 10 : PLFIN1M.BIN, sa palette a la place de PAL : compacte.py)
+	pal = (const u16 *)(dat + offs[PL_PAL]);
+#else
 	pal = (const u16 *)(dat + offs[finale ? PL_PALPF : PL_PAL]);	// (zone 10 : sa palette)
+#endif
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
 #ifdef SANS_ARBRES
 #if SANS_ARBRES == 2							// essai : plus de premier plan, sauf le chateau (colonnes 436-473 de la
 	memset((u16 *)carte_r, 0, 2L * 436 * RANGEES);	//  carte, x 13952-15167)
 	memset((u16 *)carte_r + 474L * RANGEES, 0, 2L * (PL_CARTE_COLS - 474) * RANGEES);
 #elif SANS_ARBRES == 3							// idem, mais la foret de gauche (colonnes 0-99, x 0-3199 : l'arbre-maison) gardee
+	if (finale)									// (zone 10 : ses colonnes, 461 et suivantes : le chateau, le rocher, le boss ;
+		memset((u16 *)carte_r, 0, 2L * 461 * RANGEES);	//  1 Mo : PLFIN1M.BIN n'a que leurs tuiles)
+	else
+	{
 	puits_construire();							//  et le puits en objet (colonnes 109-111, construit depuis ses tuiles)
 	memset((u16 *)carte_r + 100L * RANGEES, 0, 2L * (436 - 100) * RANGEES);
 	memset((u16 *)carte_r + 474L * RANGEES, 0, 2L * (PL_CARTE_COLS - 474) * RANGEES);
+	}
 #else
 	memset((u16 *)carte_r, 0, 2L * PL_CARTE_COLS * RANGEES);	// essai : plus de premier plan (arbres, piliers, chateau)
 #endif
@@ -563,17 +572,19 @@ static bool charger(const char *nom)
 // objets (make_objets.py) : images, tables des ennemis, des creatures, du heros
 #ifdef PLAINE_1M
 static s16 zone_objets;							// (1 Mo) zone des images de la region (objets_zone_suivre)
-#endif
+static s16 ret_heros_img = -1, ret_ext_img = -1;	// (images retournees deja faites : heros_retourne ; refaites apres
+#endif												//  la lecture des objets, ceux de la zone 10 ont leurs couleurs)
 static bool charger_objets()
 {
 	long t;
 #ifdef PLAINE_1M								// (1 Mo : sans les images retournees du heros, voir heros_retourne)
 #ifdef QUATRE_VARIANTES							// (1 Mo : une variante de couleur par image sauf le heros ; ici toutes,
-	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJ1M4.BIN", &t);	//  comparaisons a la version 4 Mo : compacte.py objets1m4)
+	u8 *d = lire_fichier(finale ? "OBJF1M4.BIN" : "OBJ1M4.BIN", &t);	//  comparaisons a la version 4 Mo : compacte.py objets1m4)
 #else
-	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJ1M.BIN", &t);
+	u8 *d = lire_fichier(finale ? "OBJF1M.BIN" : "OBJ1M.BIN", &t);	// (zone 10 : compacte.py objfin1m)
 #endif
 	zone_objets = 0;							// (OBJ1M.BIN : les images de la zone 0 dans la region)
+	ret_heros_img = ret_ext_img = -1;
 #else
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJETS.BIN", &t);	// (zone 10 : ses objets, src/finale.inl)
 #endif
@@ -2027,7 +2038,6 @@ static const u8 *heros_retourne(s16 img, s16 img_n, u8 *buf, s32 taille, s16 &de
 	return buf;
 }
 static u8 ret_heros[3072], ret_ext[640];		// (le plus grand : heros 2 944 octets, extension 512 ; trop petit : pas dessinee)
-static s16 ret_heros_img = -1, ret_ext_img = -1;
 #endif
 
 #ifdef PLAINE_1M
@@ -2218,7 +2228,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	{
 		s16 dg = direction < 0 ? OB_HEROS_NB : 0;
 #ifdef PLAINE_1M
-		if (dg && !finale)						// (1 Mo : image retournee fabriquee au dessin)
+		if (dg)									// (1 Mo : image retournee fabriquee au dessin)
 		{
 			const u8 *er = heros_retourne(OB_HEROS + dg + heros_img, OB_HEROS + heros_img, ret_heros, sizeof(ret_heros),
 				ret_heros_img);
@@ -2233,7 +2243,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		if (ext >= 0 && !mort)
 		{
 #ifdef PLAINE_1M
-			if (direction < 0 && !finale)		// (1 Mo : extension retournee fabriquee au dessin)
+			if (direction < 0)					// (1 Mo : extension retournee fabriquee au dessin)
 			{
 				const u8 *er = heros_retourne(OB_EXT + ext + OB_EXT_NB, OB_EXT + ext, ret_ext, sizeof(ret_ext), ret_ext_img);
 				if (er)
@@ -2427,7 +2437,7 @@ static void composer(s16 b, s32 camera_jeu)
 		// avec le premier plan, a leur position par rapport a lui a la camera de reference r (a ou b) : une seule version
 		// decalee par bande. Pas de saut a r ; a l'autre bout, la parallaxe reprend avec un ecart (delta) garde ensuite
 		// (le fond n'est plus a la position de l'original apres un intervalle de reference a : invisible)
-		if (zone != 10 && y0 < AP_H)
+		if (y0 < AP_H)							// (zone 10 aussi : 1 Mo, le premier plan lit le fond ancre)
 		{
 			static s16 anc_u[NA][16], anc_d[NA][16];	// position par rapport au premier plan ; ecart apres l'intervalle
 			static bool anc_fait;
@@ -2526,13 +2536,12 @@ static void composer(s16 b, s32 camera_jeu)
 	// (composer_bord, tous) ; la premiere de l'intervalle : toute la fenetre de meme
 	s16 anc_i = -1;
 #ifndef ANCRE_LENT								// (ANCRE_LENT : verification, tout recomposer a chaque image)
-	if (zone != 10)
-		for (s16 i = 0; i < NA && camera >= ancres[i][0]; i++)
-			if (camera <= ancres[i][1])
-			{
-				anc_i = i;
-				break;
-			}
+	for (s16 i = 0; i < NA && camera >= ancres[i][0]; i++)	// (zone 10 aussi : sa camera du premier plan)
+		if (camera <= ancres[i][1])
+		{
+			anc_i = i;
+			break;
+		}
 #endif
 	static s16 anc_prec[NB_TAMPONS] = PAR_TAMPON(-1);
 	if (anc_i >= 0 && !en_titre && !meme)
@@ -2884,6 +2893,17 @@ static const char *plaine_charger(const char *ecran = 0)
 	(void)ecran;
 #endif
 	CHRONO_PAS("debut");
+#if defined(PLAINE_1M) && !defined(FICHIER_FIN)
+#define FICHIER_FIN "PLFIN1M.BIN"				// (1 Mo, zone 10 : ses tuiles et sa palette, compacte.py plfin1m)
+#endif
+#ifdef FICHIER_FIN
+	if (finale)
+	{
+		if (!charger(FICHIER_FIN))
+			return FICHIER_FIN " : lecture impossible";
+	}
+	else
+#endif
 	if (!charger(FICHIER))
 		return FICHIER " : lecture impossible";
 	MEM_TRACE("plaine chargee");
@@ -3395,6 +3415,9 @@ int AGT_EntryPoint()
 			son_fin();
 			finale = true;
 			tas_pos = tas_marque;
+#ifdef MEM_TAS
+			tas_max = tas_pos;					// (mesure : la zone 10 seule)
+#endif
 			const char *err = plaine_charger();
 			if (err)
 				return echec(err);

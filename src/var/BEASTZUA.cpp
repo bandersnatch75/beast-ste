@@ -1,0 +1,13 @@
+// jeu complet, zone 10, image figee (1 Mo, une variante de couleur) : depart, a droite en frappant
+#define INTRO 0
+#define SANS_TITRE
+#define DEPART_FINALE
+#define ECRANS 1
+#define ENNEMIS 1
+#define INVINCIBLE 1
+#define SANS_ARBRES 3
+#define ANCRES { { -32000, 3203, 3203 }, { 13632, 32767, 13632 } }
+#define AUTOTEST 3
+#define FIGE 150
+#define PLAINE_1M
+#include "../plaine.cpp"

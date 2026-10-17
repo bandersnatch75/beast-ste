@@ -459,3 +459,21 @@ des rangs constants), JET1M 682 Ko ; dans le jeu, 1 028 et 1 044 Ko (l'arbre : 7
 - Verification : 13 nouvelles variantes figees (`SOUTERXB`-`XN` : passage de la zone 5 a la 6, obstacle de l'arme,
   hydre, heros arme vers la gauche, jetpack, boss) et leurs jumelles : 48 identiques. `JA`/`JB` (vue du fichier du
   jetpack, sans sa logique : le heros a pied) retirees des jumelles : JET1M n'a plus ses images.
+
+## Zone 10 (la plaine finale) en 1 Mo (2026-10-17)
+La zone 10 relit la plaine avec ses objets (OBJFIN.BIN) et sa palette (PALPF, retiree de PLAIN1M.BIN). Sa carte est
+celle de la plaine a partir de la colonne 461 : le chateau du depart, un rocher, et le boss (colonnes 673-676) sont du
+premier plan, que `SANS_ARBRES 3` retirait (le boss aurait ete invisible).
+- `PLFIN1M.BIN` (`compacte.py plfin1m`) : la plaine 1 Mo avec les tuiles des colonnes 461 et suivantes (92 tuiles, flux
+  30 Ko au lieu de 119) et PALPF a la place de PAL ; plaine.cpp le lit pour la zone 10 (`FICHIER_FIN`) ; la carte y
+  garde les colonnes 461 et suivantes (aussi dans les references sans PLAINE_1M).
+- `OBJF1M.BIN` (`compacte.py objfin1m`) : OBJFIN.BIN comme OBJ1M (heros et extensions retournes au dessin, une variante
+  de couleur ; sans region de zone) ; `OBJF1M4.BIN` : toutes les variantes (comparaisons). Images retournees refaites
+  apres chaque lecture des objets (`ret_heros_img`).
+- Fond ancre (`ANCRES`) aussi en zone 10 (sa camera du premier plan : intervalle du chateau, jusqu'au bout) : en 1 Mo
+  le premier plan lit le fond ancre (`anc_buf`), qui n'etait pas calcule en zone 10 (blocs faux sur le chateau du
+  depart). Comme la zone 4 de la plaine 1 Mo : pas de parallaxe.
+- Verification : 8 cas figes du jeu complet (`BEASTZRx` reference, `BEASTZEx` 1 Mo toutes variantes, `BEASTZUx` 1 Mo :
+  depart, combat, squelettes, creature, a gauche, boss, boss abattu) : identiques (les trois).
+- Sur un STE de 1 Mo (TOS 1.62, `BEAST1MP` : a droite en frappant, boss abattu, "Congratulations", ecran de titre) :
+  tout s'enchaine ; zone 10 : 638 812 octets au plus pour 760 098 (marge 121 Ko). `BEAST1MF` : zone 10 au joystick.
