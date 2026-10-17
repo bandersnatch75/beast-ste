@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                              version 0.4
+                              version 0.5
 ==============================================================================
 
 A personal, non-distributed port of Shadow of the Beast (Amiga, Psygnosis /
@@ -8,7 +8,7 @@ Reflections, 1989) to the Atari STE with 4 MB of memory. The port follows
 the original as closely as possible: same levels, same enemies, same speeds
 and animations, original music and sound effects. Built with AGT (Atari
 Game Tools, by Douglas Little), developed and tested under the Hatari
-emulator. A sibling of the Atari Falcon030 port (same version number).
+emulator. A sibling of the Atari Falcon030 port.
 
 
 ------------------------------------------------------------------------------

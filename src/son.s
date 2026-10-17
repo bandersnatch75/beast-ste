@@ -79,7 +79,7 @@ _son_init:
 	move.l	ARGS+12(sp),d0			; tampons
 	move.l	d0,son_anneau
 	add.l	#2*ANNEAU,d0
-	move.l	d0,son_vol			; 65 volumes x 256 octets (VOL_DEMI : 33, volumes pairs)
+	move.l	d0,son_vol			; 65 volumes x 256 octets
 	move.l	ARGS+16(sp),d0
 	move.w	d0,son_freq
 	lea	k_tab(pc),a0
@@ -101,13 +101,8 @@ _son_init:
 	addq.w	#1,d1
 	cmp.w	#256,d1
 	bne.s	.o
-	.if	^^defined VOL_DEMI		; (version 1 Mo : tables des volumes pairs, 33 x 256 octets)
-	addq.w	#2,d2
-	cmp.w	#66,d2
-	.else
 	addq.w	#1,d2
 	cmp.w	#65,d2
-	.endif
 	bne.s	.v
 	; anneau a zero, voix et demandes a zero, lecteur arrete
 	move.l	son_anneau,a0
@@ -610,12 +605,7 @@ voix_prep:
 	bls.s	.vol
 	moveq	#64,d2
 .vol:
-	.if	^^defined VOL_DEMI		; (version 1 Mo : le volume pair inferieur)
-	and.w	#$fffe,d2
-	lsl.w	#7,d2
-	.else
 	lsl.w	#8,d2
-	.endif
 	add.l	son_vol,d2
 	move.l	d2,ET_VOL(a0)
 	rts

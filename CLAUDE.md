@@ -10,6 +10,12 @@ Pourquoi le STE : machine moins puissante, mais emulee au cycle pres par Hatari 
 defilement materiel, Blitter, son DMA) : les astuces de programmation se verifient par capture,
 ce qui etait impossible avec le Videl du Falcon.
 
+## Ce depot : la version STE 4 Mo (disque dur)
+La version 1 Mo sur disquettes est un depot a part depuis le 2026-10-17 : `~/Projets/beast-ste-1m` (remote `ste4` vers
+celui-ci). Son code (`PLAINE_1M`, `SOUTER_1M`, module `SOUTER.OVL`, sons a mi-frequence...) et ses variantes ont ete
+retires d'ici en V0.5 (`unifdef` : les programmes de la version 4 Mo sont restes identiques octet pour octet) ;
+l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se reportent a la main d'un depot a l'autre.
+
 ## Commandes
 - `make` : compile `src/beast.cpp` (+ `PROJECT_SRC_LIST`) avec AGT -> `build/src/beast.prg`,
   copie dans `emu/hd/BEASTSTE.PRG` (`emu/hd` = disque C: de Hatari).
@@ -66,8 +72,8 @@ ce qui etait impossible avec le Videl du Falcon.
   Mega STE a 16 MHz avec le cache (`liste_mste`, src/liste.s ; AGT le mettait a 8 MHz) et les entrees de liste attendent
   `LISTE_DELAI_MSTE` tours de plus (`-DMSTE16=0` : 8 MHz) ; tests : `MACHINE=megaste HATARI_EXTRA="--cpuclock 16"`
   (docs/mesures-niveaux.md).
-- Version : `V0.4` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`), meme
-  numero que beast-falcon. `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
+- Version : `V0.5` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
+  meme numero que beast-falcon (reste en 0.4), 0.5 : les deux versions STE (2026-10-17). `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.
@@ -171,6 +177,9 @@ ce qui etait impossible avec le Videl du Falcon.
 - Captures : `--drive-led off` (sinon le voyant du disque s'incruste en haut a droite).
 - `NOMAKE=1` devant un script : ne pas recompiler (programme deja dans `emu/hd`).
 - Piege : `scripts/keytest.sh` n'envoie pas Echap ; captures A et B trop proches : le script reste bloque.
+- Piege : sous TOS 1.62, `--auto` de Hatari avec un chemin de plus de 13 caracteres (`C:\BEASTQQQ.PRG`, `A:\BEAST1M.PRG`)
+  deborde un tampon du TOS (copie du chemin en `$86b2`, sur une structure de l'AES) : "double bus/address error" au retour
+  au bureau. Pas un defaut du jeu (nom court ou lance depuis le bureau : sortie normale ; EmuTOS non touche).
 - Piege : noms de fichiers du TOS en 8.3 : une variante de plus de 8 caracteres (`PLAINEH12.PRG`) est lancee
   comme `PLAINEH1.PRG` par Hatari (GEMDOS) : garder les noms des variantes a 8 caracteres au plus.
 

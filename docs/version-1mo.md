@@ -1,5 +1,9 @@
 # Etude d'une version 1 Mo (2026-10-16, branche `fond-reduit`)
 
+**Historique.** La version 1 Mo est devenue un depot a part le 2026-10-17 : `~/Projets/beast-ste-1m` (version
+disquettes ; ce document y continue). Son code et ses variantes ont ete retires de ce depot (V0.5) : les variantes
+citees ici avec `PLAINE_1M` / `SOUTER_1M` n'existent plus que la-bas.
+
 Idee du proprietaire : plus de chargements par niveau (comme l'original). Essais et chiffres ; rien n'est decide.
 
 ## Budget

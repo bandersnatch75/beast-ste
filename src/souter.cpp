@@ -109,17 +109,6 @@ AGT_MAIN;
 #define LOGIQUE 1
 #endif
 #endif
-#if defined(SOUTER_1M) && defined(FC_LENT)
-#error "SOUTER_1M : pas de code compile, FC_LENT (tout recomposer par lui) impossible"
-#endif
-#ifdef SOUTER_1M								// (version 1 Mo : fond colle au decor en miroir, accepte par le proprietaire ;
-#ifndef FOND_COLLE								//  sans mode B : le fond repete de chaque tampon prendrait 177 Ko)
-#define FOND_COLLE 2
-#endif
-#ifndef MODE_B
-#define MODE_B 0
-#endif
-#endif
 #ifndef FOND_COLLE								// 1 : essai de la version 1 Mo (docs/version-1mo.md) : fond colle au decor (il
 #define FOND_COLLE 0							//  defile avec les murs, dans les deux sens : une seule version decalee ;
 #endif											//  lignes deja justes gardees tant que la fenetre reste sur le meme groupe ;
@@ -166,21 +155,11 @@ struct zone_t { const u8 *carte, *ttypes; const u32 *tdata; u32 *ctab; const u32
 static const u16 *rang;							// (1 Mo) rang de chaque tuile dans tdata (lignes de 12 octets par groupe)
 static zone_t zones[2];
 static s16 zone_k;								// jeu en cours
-#ifdef SOUTER_1M
-static bool paquets;							// (1 Mo : paquets de zone, paquet_charger ; paquet en place)
-static char paquet_nom[] = "SOUTZ0.BIN";
-static s16 paquet_charge = -1;
-#endif
 static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
 static u16 decor_ver;							// change avec la carte (composer_fenetre : rubans plus a jour)
 
-#ifdef SOUTER_1M								// (version 1 Mo, docs/version-1mo.md : double tampon, comme la plaine)
-static const int NB_TAMPONS = 2;
-#define PAR_TAMPON(x) { x, x }
-#else
 static const int NB_TAMPONS = 3;
 #define PAR_TAMPON(x) { x, x, x }
-#endif
 static u8 *ruban[NB_TAMPONS];
 static s16 prec_w[NB_TAMPONS] = PAR_TAMPON(-1000), prec_y[NB_TAMPONS] = PAR_TAMPON(-1000);
 static u8 *bandeau[NB_TAMPONS];					// lignes 0-15 : le compteur d'energie (palette pal_bandeau)
@@ -205,17 +184,9 @@ struct passe_t
 	s16 debut;									// 1 : le premier mot dessine est le mot 0 de l'objet
 };
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis le fond)
-#ifdef SOUTER_1M								// (1 Mo, mesures : boss du jetpack 16 752 octets au plus, explosion du monstre de
-static const int TRACES = 64, SAUVE_TAILLE = 20 * 1024;	//  la zone 2 15 216, gardien 12 880, hydre 12 120 ; -DSAUVE_MESURE :
-#else													//  m $248 ; SOUT1MZ*)
 static const int TRACES = 64, SAUVE_TAILLE = 30 * 1024;	// (heros, extension, creature ; monstre de la zone 2 : 12 groupes de 150
 																//  lignes ; explosion : 26 eclats de 3 groupes x 30 lignes)
-#endif
-#ifdef SOUTER_OVL								// (module charge a la demande : dans le tas, alloue a l'entree, souterrain)
-static trace_t (*traces)[TRACES];
-#else
 static trace_t traces[NB_TAMPONS][TRACES];
-#endif
 static s16 nb_traces[NB_TAMPONS];
 static u8 *sauve[NB_TAMPONS];						// (SAUVE_TAILLE chacun : alloues au depart)
 static u16 *masque_tampon;						// masque decale d'une passe (objets.s : mots x lignes ; au plus 21 groupes x
@@ -229,7 +200,6 @@ static s16 anim_n, anim_z[ANIM_MAX];
 static s32 anim_i[ANIM_MAX];
 static u8 anim_t[ANIM_MAX], anim_sale[ANIM_MAX];	// (sale : bit b = a redessiner dans le tampon b)
 
-#ifndef SOUTER_OVL								// (module charge a la demande, version 1 Mo : par la table du jeu, souter_ovl.h)
 extern "C"
 {
 	extern void *vbl_suite, *vbl_cmd;
@@ -240,14 +210,10 @@ extern "C"
 	void son_fin();
 	void son_fondu();
 }
-#endif
 // allocations : dans le jeu complet (SOUTER_MODULE), le tas a marque du jeu (mem_alloc : la plaine y est liberee
 // sous terre) ; seul, Malloc
 #ifdef SOUTER_MODULE
 #include "souter_mod.h"
-#ifdef SOUTER_OVL
-#include "souter_ovl.h"
-#endif
 static void *alloc(s32 n) { return mem_alloc(n); }
 #else
 #ifdef MEM_ALLOCS								// (mesure : chaque allocation sur la console, lignes BENCH ; SOUT1MMJ)
@@ -261,9 +227,7 @@ static void *alloc(s32 n) { return (void *)Malloc(n); }
 static void zone_tuiles(s16 k);
 static void carte_ecrire(s32 i, u8 t);
 #ifdef PROFIL									// (profil de la logique : postes de arbre_tick)
-#ifndef SOUTER_OVL
 extern "C" u32 prof_temps();
-#endif
 static u32 prof_l[8];
 #define PROF_L(k, x) { u32 t0_ = prof_temps(); x; prof_l[k] += prof_temps() - t0_; }
 #else
@@ -283,10 +247,6 @@ struct so_compo_t;
 struct so_segs_t { so_compo_t *cfg; s16 nr, ly0, nb, ra; const s16 *bs, *be; const u8 *fv; u8 *ruban; const u32 *plan0;
 	const u16 *tu25, *tu26; const u32 *ctab, *cdeb; u32 *plans; u32 fin; };
 struct ev_t { s16 y; u8 f; u8 libre; u32 adr; u16 pas; u8 hs, lw; };	// liste : source montree a partir de la ligne y
-#ifdef SOUTER_OVL								// (module charge a la demande : tampons de travail alloues a l'entree)
-static so_compo_t *ovl_cfg;
-static ev_t *ovl_ev;
-#endif
 struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien;
 	const u16 *pal0; };
 struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n, pas; const u16 *rang; };
@@ -304,7 +264,6 @@ extern "C"
 	void souter_fin_segment();
 	void objet_passe(const passe_t *p);
 	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
-#ifndef SOUTER_OVL
 	void liste_vbl();
 	void liste_arret();
 	void liste_rien();
@@ -318,7 +277,6 @@ extern "C"
 	void boucle_etalon(long n);
 	void prof_demarrer();
 	u32 prof_temps();
-#endif
 }
 // profil (BENCH) : temps par poste, tics du Timer A (651 cycles)
 static u32 prof[14];
@@ -342,12 +300,6 @@ static bool charger(const char *nom)
 {
 	long taille;
 	fichier_initiale = nom[0];
-#ifdef SOUTER_1M								// (1 Mo : fond en une version, sans code compile : compacte.py souter1m)
-	nom = nom[0] == 'C' ? "CHAT1M.BIN" : nom[0] == 'J' ? "JET1M.BIN" : "SOUTR1M.BIN";
-	u8 *fond_m = (u8 *)alloc((s32)FOND_LIGNE * FH);	// (le fond : avant le fichier, dont la fin, le bloc FOND, est
-	if (!fond_m)										//  rendue apres sa copie ; le miroir est lu a l'envers :
-		return false;									//  fond_bande)
-#endif
 	dat = lire_fichier(nom, &taille);
 	if (!dat)
 		return false;
@@ -355,19 +307,7 @@ static bool charger(const char *nom)
 	so_cols = (s16)((offs[SO_CARTE + 1] - offs[SO_CARTE]) / SO_RANGEES - SO_COLS_G - SO_COLS_D);	// (bloc CARTE
 																			//  borde, multiple de 4 octets)
 	fond = dat + offs[SO_FOND];
-#ifdef SOUTER_1M								// (1 Mo : le fichier n'a que la version 0 ; le miroir, ses marges : ici, 3 FH
-	{											//  lignes, ce que la fenetre peut lire : ligne y0 mod 2 FH, puis FH lignes)
-		memcpy(fond_m, fond, (u32)FOND_LIGNE * FH);
-#ifdef SOUTER_OVL								// (le bloc FOND, le dernier du fichier : rendu au tas)
-		mem_rendre((void *)fond);
-#elif !defined(SOUTER_MODULE)
-		Mshrink((void *)dat, (long)(fond - dat));
-#endif
-		fond = fond_m - (s32)SO_PAD * FOND_LIGNE;	// (FH lignes ; plus loin : fond += SO_PAD lignes)
-	}
-#else
 	fond_regenerer((u8 *)fond + (u32)SO_PAD * FOND_LIGNE, FH, FOND_LIGNE, (u32)FOND_LIGNE * FH);	// (1-15)
-#endif
 	CHRONO_ECRIRE(nom);
 	pal = (const u16 *)(dat + offs[SO_PAL]);
 	img_dat = dat + offs[SO_IMG];
@@ -390,12 +330,6 @@ static bool charger(const char *nom)
 		z.carte = dat + offs[bl[0]] + SO_COLS_G * SO_RANGEES;	// (colonnes de bordure avant : indices negatifs)
 		z.ttypes = dat + offs[bl[1]];
 		z.tdata = (const u32 *)(dat + offs[bl[2]]);
-#ifdef SOUTER_1M								// (1 Mo : sans code compile ni carte de travail : souter_tous12 seul ; a la
-		z.ctab = z.cdeb = 0;					//  place de LMASK, le rang de chaque tuile)
-		z.lmask = 0;
-		z.cases = 0;
-		z.rang = (const u16 *)(dat + offs[bl[5]]);
-#else
 		u32 code = (u32)(dat + offs[bl[3]]);
 		z.ctab = (u32 *)(dat + offs[bl[4]]);
 		for (s16 i = 0; i < 3 * SO_NTUILES * 25; i++)
@@ -415,7 +349,6 @@ static bool charger(const char *nom)
 			z.cases[3 * i + 1] = 26 * t;
 			z.cases[3 * i + 2] = 4 * t;
 		}
-#endif
 #if LOGIQUE
 		for (s32 i = 0; i < (s32)so_cols * SO_RANGEES && anim_n < ANIM_MAX; i++)	// exemplaires des tuiles animees
 			if (z.carte[i] == 0x58 || (z.carte[i] == 0x4f && !k))	// (la griffe : zone 1 seulement)
@@ -426,24 +359,6 @@ static bool charger(const char *nom)
 			}
 #endif
 	}
-#ifdef SOUTER_1M
-	paquets = false;							// (le jetpack : sans paquets ; l'etat du module est garde d'une visite a l'autre)
-	if (offs[SO_CODE + 1] > offs[SO_CODE])		// (paquets de zone : bloc CODE = decalage et taille de la region, depuis le
-	{											//  bloc IMG, nombre de paquets, tuiles dans les paquets : compacte.py)
-		const u32 *pc = (const u32 *)(dat + offs[SO_CODE]);
-		u8 *region = (u8 *)img_dat + pc[0];
-		paquets = true;
-		paquet_charge = -1;
-		memcpy(paquet_nom, nom[0] == 'C' ? "CHATZ" : "SOUTZ", 5);	// (CHATZ0.BIN... : le chateau, sans tuiles)
-		if (pc[3])								// (tuiles dans les paquets : le paquet en place a celles de son jeu au
-			for (s16 k = 0; k < 2; k++)			//  debut de la region)
-			{
-				zones[k].ttypes = region;
-				zones[k].rang = (const u16 *)(region + 12800);
-				zones[k].tdata = (const u32 *)(region + 12800 + 512);
-			}
-	}
-#endif
 	zone_k = -1;
 	zone_tuiles(ZONE_DEPART >= 2);
 	fond += (u32)SO_PAD * FOND_LIGNE;			// (marges avant et apres : lignes hors de la fenetre)
@@ -451,16 +366,12 @@ static bool charger(const char *nom)
 	for (s16 v = 1; v < 4; v++)					// fond colle : version 0 recopiee a la place des versions 1-3 (lignes
 		memcpy((u8 *)fond + (u32)v * FH * FOND_LIGNE, fond, (u32)FH * FOND_LIGNE);	//  0-735 : le fond qui se repete
 												//  verticalement, lu a partir de la ligne FH + y0 mod FH)
-#elif FOND_COLLE == 2 && !defined(SOUTER_1M)		// (1 Mo : le miroir n'est pas recopie, il est lu a l'envers : fond_bandes)
+#elif FOND_COLLE == 2
 	{											// miroir : lignes 0-183 le fond, 184-367 retourne, 368-735 encore une fois ;
 		u8 *f = (u8 *)fond;						//  les SO_PAD lignes de marge avant la ligne 0 : la fin du motif (retourne)
 		for (s16 y = 0; y < FH; y++)
 			memcpy(f + (u32)(2 * FH - 1 - y) * FOND_LIGNE, f + (u32)y * FOND_LIGNE, FOND_LIGNE);
-#ifdef SOUTER_1M
-		memcpy(f + (u32)2 * FH * FOND_LIGNE, f, (u32)FH * FOND_LIGNE);	// (1 Mo : lignes 368-551, ce qui est lu)
-#else
 		memcpy(f + (u32)2 * FH * FOND_LIGNE, f, (u32)2 * FH * FOND_LIGNE);
-#endif
 		for (s16 k = 1; k <= SO_PAD; k++)		// ligne -k = ligne 2 FH - k = le fond, ligne k - 1
 			memcpy(f - (s32)k * FOND_LIGNE, f + (u32)(k - 1) * FOND_LIGNE, FOND_LIGNE);
 	}											//  (lu a partir de la ligne y0 mod 2 FH)
@@ -489,58 +400,6 @@ static const int SALES_MAX = 16;
 static s32 sale_i[SALES_MAX];
 static u8 sale_m[SALES_MAX];
 static s16 sale_n;
-#endif
-#ifdef SOUTER_1M
-// (1 Mo, l'arbre et le puits) paquets de zone (compacte.py souter1m, paquets_zone) : 0 la zone 1 (jeu de tuiles 0, ses
-// creatures, son systeme B, chenilles, guerriers), 1 la zone 2 (jeu 1, ses creatures, systeme B, monstre), 2 la zone 3
-// (jeu 1, ses creatures et systeme B), dans une region a la fin du bloc IMG ; relu quand la zone change (au dessin
-// suivant : paquet_suivre), les objets de l'ancienne zone retires (leurs images ne sont plus la)
-static bool paquet_charger(s16 k)
-{
-	char *nom = paquet_nom;
-	nom[5] = (char)('0' + k);
-	long f = Fopen(nom, 0);
-	if (f < 0)
-		return false;
-	u32 t[4];									// region, "LZM1", taille, ecart
-	bool ok = Fread((short)f, 16, t) == 16 && t[1] == 0x4c5a4d31;
-	if (ok)
-	{
-		u8 *d = (u8 *)img_dat + t[0];
-		long fl = Fread((short)f, 0x7fffffffL, d + t[3]);
-		ok = fl > 0;
-		if (ok)
-			lzm_depack(d + t[3], d, t[2]);
-	}
-	Fclose((short)f);
-	paquet_charge = k;
-	return ok;
-}
-static void paquet_suivre()
-{
-	if (!paquets)
-		return;
-#if LOGIQUE
-	s16 k = a_chateau ? a_zone - 5 : zone_k == 0 ? 0 : a_zone == 3 ? 2 : 1;	// (chateau : zones 5-7)
-#else
-	s16 k = zone_k;
-#endif
-	if (k == paquet_charge)
-		return;
-#if LOGIQUE
-	if (paquet_charge >= 0)						// (pas au premier : le depart du souterrain)
-	{
-		m_actif = 0;
-		eb_vider();
-		chenilles_vider();
-		guerriers_vider();
-		gouttes_vider();
-		if (a_chateau)
-			ea_vider();							// (debris et bonus du systeme A)
-	}
-#endif
-	paquet_charger(k);
-}
 #endif
 static void zone_tuiles(s16 k)					// jeu de tuiles k : tout sera recompose (groupes pleins compris)
 {
@@ -586,11 +445,9 @@ static void carte_ecrire(s32 i, u8 t)
 	}
 #endif
 	((u8 *)carte)[i] = t;
-#ifndef SOUTER_1M
 	cases[3 * i] = 25 * t;
 	cases[3 * i + 1] = 26 * t;
 	cases[3 * i + 2] = 4 * t;
-#endif
 }
 #if LOGIQUE
 static void tuiles_animees()					// (apres la logique : images du moment dans la carte)
@@ -604,11 +461,9 @@ static void tuiles_animees()					// (apres la logique : images du moment dans la
 		if (carte[i] == t)
 			continue;
 		((u8 *)carte)[i] = t;
-#ifndef SOUTER_1M								// (1 Mo : pas de carte de travail ; elle valait 0 : ecrivait dans la memoire
 		cases[3 * i] = 25 * t;					//  basse du systeme)
 		cases[3 * i + 1] = 26 * t;
 		cases[3 * i + 2] = 4 * t;
-#endif
 		anim_sale[k] = (1 << NB_TAMPONS) - 1;
 	}
 }
@@ -638,55 +493,10 @@ static void tuiles_animees_dessiner(s16 b, s16 w0, s16 y0)	// cellules visibles 
 #if FOND_COLLE
 static bool fc_tous = true;						// pleins_rect : tous les groupes (sinon les pleins seuls)
 #endif
-#ifdef SOUTER_1M
-// (1 Mo) le fond n'a que ses FH lignes : la ligne r du motif en miroir (periode 2 FH) est la ligne r, ou 2 FH - 1 - r
-// lue a l'envers ; fen_yf : ligne du motif en haut de la fenetre, fen_col : colonne (octets, version 0)
-static s16 fen_yf, fen_col;
-static void fond_bande(s16 a, s16 yz, const u8 **f, s16 *pas, s16 *n)	// lignes du monde [a, yz) : la premiere bande
-{
-	s16 r = (s16)((fen_yf + (a - fen_y0)) % (2 * FH));
-	if (r < 0)
-		r += 2 * FH;
-	s16 phys, run;
-	if (r < FH)
-	{
-		phys = r;
-		run = FH - r;
-		*pas = FOND_LIGNE;
-	}
-	else
-	{
-		phys = 2 * FH - 1 - r;
-		run = 2 * FH - r;
-		*pas = -FOND_LIGNE;
-	}
-	*n = run < yz - a ? run : yz - a;
-	*f = fond + (s32)FOND_LIGNE * phys + fen_col;
-}
-static void pleins_bande(s16 b, s16 wa, s16 wz, s16 ya, s16 yz, const u8 *fy, s16 pas);
-#endif
 static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 {
 	if (wa >= wz || ya >= yz)
 		return;
-#ifdef SOUTER_1M
-	if (!fen_noir)								// (1 Mo : par bandes du miroir)
-	{
-		for (s16 a = ya; a < yz; )
-		{
-			const u8 *f;
-			s16 pas, n;
-			fond_bande(a, yz, &f, &pas, &n);
-			pleins_bande(b, wa, wz, a, a + n, f, pas);
-			a += n;
-		}
-		return;
-	}
-	pleins_bande(b, wa, wz, ya, yz, fond_fen, 0);
-}
-static void pleins_bande(s16 b, s16 wa, s16 wz, s16 ya, s16 yz, const u8 *fy, s16 pas)	// (fy : fond de la ligne ya,
-{																						//  colonne w0)
-#endif
 	static so_pleins_t p;
 	p.anneau = (u32)RUBAN_LIGNE * R;
 	p.ly = ya % 25;
@@ -698,26 +508,12 @@ static void pleins_bande(s16 b, s16 wa, s16 wz, s16 ya, s16 yz, const u8 *fy, s1
 		p.fin = ruban[b] + (u16)(RUBAN_LIGNE * R) + 8 * w;
 		p.col = carte + (w >> 1) * SO_RANGEES + ya / 25;
 		p.ttypes = ttypes + (w & 1);
-#ifdef SOUTER_1M
-		p.tdata = (const u8 *)tdata + 12 * (w & 1);
-		p.rang = rang;
-#else
 		p.tdata = (const u8 *)tdata + 16 * (w & 1);
-#endif
-#ifdef SOUTER_1M
-		p.pas = pas;							// (souter_tous12 : FOND_LIGNE, a l'envers -FOND_LIGNE ; fond noir : 0)
-		p.fond = fy + 8 * (w - fen_w0);
-#else
 		p.pas = FOND_LIGNE;
 		p.fond = fond_fen + (s32)FOND_LIGNE * (ya - fen_y0) + 8 * (w - fen_w0);
-#endif
 #if FOND_COLLE && !defined(FC_LENT)
 		if (fc_tous)
-#ifdef SOUTER_1M
-			souter_tous12(&p);					// (1 Mo : lignes de 12 octets, par rang)
-#else
 			souter_tous(&p);					// (fond colle : tous les groupes, une fois quand ils entrent)
-#endif
 		else
 			souter_pleins(&p);					// (redessin complet : pleins, puis la composition)
 #else
@@ -785,86 +581,7 @@ static inline u32 ll(const u8 *p) { return *(const u32 *)p; }
 // fin de l'anneau ; B : fond du tampon) ; ce qu'elle recouvre dans le ruban est sauve (heros_effacer le remet).
 static u8 *d_sauve;
 static const int IMG_ENTREE = 16;				// repertoire IMG : w, h, plans, masque, dx, dy (images recadrees)
-#ifdef SOUTER_1M
-// (1 Mo) images retournees du heros, des extensions et des objets en main : le fichier n'a que leur entree (w, h, dx, dy ;
-// plans = $ffffffff, masque = rang de l'image normale : compacte.py souter1m) ; fabriquees dans un tampon (le corps, ou
-// l'extension : dessines dans la meme image), refait quand l'image change : groupes dans l'ordre inverse, bits retournes
-// (comme heros_retourne de la plaine) ; l'image retournee est recadree sur ses pixels : le bloc commence 16 w - (colonne
-// apres le dernier pixel) plus a gauche
-static u8 rev8[256];
-static u8 ret_buf[2][4096];
-static s16 ret_img[2] = { -1, -1 };
-static const u8 *img_entree(s16 img)
-{
-	const u8 *ef = img_dat + IMG_ENTREE * img;
-	if (ll(ef + 4) != 0xffffffffUL)
-		return ef;
-	s16 k = img >= SO_EXT && img < SO_COEUR ? 1 : 0;	// (extensions et objets en main ; le heros arme du chateau : le corps)
-	u8 *buf = ret_buf[k];
-	if (ret_img[k] == img)
-		return buf;
-	if (!rev8[1])
-		for (s16 i = 0; i < 256; i++)
-		{
-			u8 r = 0;
-			for (s16 j = 0; j < 8; j++)
-				if (i & (1 << j))
-					r |= (u8)(0x80 >> j);
-			rev8[i] = r;
-		}
-	const u8 *en = img_dat + IMG_ENTREE * (s16)ll(ef + 8);
-	s16 w = lw(en), h = lw(en + 2);
-	const u16 *ms = (const u16 *)(img_dat + ll(en + 8)), *ps = (const u16 *)(img_dat + ll(en + 4));
-	u32 om = IMG_ENTREE + 8, op = om + 2L * (w + 2) * h;	// (8 octets avant le masque : le mot lu d'avance des plans
-	if (op + 8L * w * h > sizeof(ret_buf[0]))				//  tombe dans le masque)
-		return en;
-	s16 col = 0;								// colonne a droite du dernier pixel de l'image
-	for (s16 y = 0; y < h; y++)
-		for (s16 g = w; g >= 1; g--)
-		{
-			u16 m = ms[(s32)y * (w + 2) + g];
-			if (m)
-			{
-				s16 c = 16 * g;
-				while (!(m & 1))
-				{
-					m >>= 1;
-					c--;
-				}
-				if (c > col)
-					col = c;
-				break;
-			}
-		}
-	for (s16 i = 0; i < IMG_ENTREE; i++)
-		buf[i] = ef[i];
-	*(u32 *)(buf + 4) = (u32)(buf + op) - (u32)img_dat;
-	*(u32 *)(buf + 8) = (u32)(buf + om) - (u32)img_dat;
-	*(s16 *)(buf + 12) = (s16)(*(const s16 *)(ef + 12) - (16 * w - col));
-	u16 *md = (u16 *)(buf + om);
-	for (s16 y = 0; y < h; y++, ms += w + 2, md += w + 2)
-	{
-		md[0] = md[w + 1] = 0;
-		for (s16 i = 0; i < w; i++)
-		{
-			u16 m = ms[w - i];
-			md[1 + i] = (u16)((rev8[m & 255] << 8) | rev8[m >> 8]);
-		}
-	}
-	u16 *pd = (u16 *)(buf + op);
-	for (s16 y = 0; y < h; y++, ps += 4 * w, pd += 4 * w)
-		for (s16 i = 0; i < w; i++)
-			for (s16 p = 0; p < 4; p++)
-			{
-				u16 m = ps[4 * (w - 1 - i) + p];
-				pd[4 * i + p] = (u16)((rev8[m & 255] << 8) | rev8[m >> 8]);
-			}
-	ret_img[k] = img;
-	return buf;
-}
-#else
 static inline const u8 *img_entree(s16 img) { return img_dat + IMG_ENTREE * img; }
-#endif
 
 // lignes [l0, l0 + h) de l'image d'origine (h < 0 : jusqu'a la fin), son pixel 0 en x et sa ligne l0 en y -> les memes
 // pour l'image recadree (coin dx, dy dans l'origine) ; faux s'il ne reste aucune ligne
@@ -1022,11 +739,7 @@ static void pp_par_dessus(s16 b, s16 cam, s16 y0, s16 x, s16 ya, s16 yz, s16 wpx
 					c += SO_RANGEES;
 				if (!t)
 					continue;
-#ifdef SOUTER_1M								// (1 Mo : lignes de 12 octets, par rang)
-				const u32 *e = (const u32 *)((const u8 *)tdata + 600L * rang[t] + 24 * ly + 12 * (w & 1));
-#else
 				const u32 *e = tdata + 4 * ((25 * t + ly) * 2 + (w & 1));	// masque (1 = fond garde), plans 0-1, 2-3
-#endif
 				d[0] = (d[0] & e[0]) | e[1];
 				d[1] = (d[1] & e[0]) | e[2];
 			}
@@ -1298,17 +1011,10 @@ static void fond_suivre(s16 cam, s16 y0)
 // fcol : colonne du fond au pixel 0 de l'ecran (0-319)
 static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 {
-#ifdef SOUTER_1M
-	paquet_suivre();							// (1 Mo : le paquet de la zone, s'il vient de changer)
-#endif
 	s16 w0 = cam >> 4;
 	s16 cf = (s16)((16 * w0 - cam + fcol + 640) % 320);	// colonne du fond au debut du groupe w0
 #if FOND_COLLE
 	s16 yf = (s16)((y0 + fc_dy) % FOND_PERIODE);	// (ligne du fond en haut de la fenetre)
-#ifdef SOUTER_1M
-	fen_yf = yf;
-	fen_col = (s16)(8 * (cf >> 4));
-#endif
 #if FOND_COLLE == 2
 	const u8 *fv = fond + (u32)FOND_LIGNE * yf + 8 * (cf >> 4);	// (cf : multiple de 16, version 0)
 #else
@@ -1323,11 +1029,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 #if LOGIQUE
 	if (a_puits || ch_noir)						// le puits : fond noir (couleurs du playfield 2 noires) ; le chateau sans la
 	{											//  torche (obscurite)
-#ifdef SOUTER_1M
-		fv = fond_noir;							// (1 Mo : une ligne nulle, relue : pas 0)
-#else
 		fv = fond_noir + (u32)FOND_LIGNE * SO_PAD;
-#endif
 		fv_id = 0;
 	}
 #endif
@@ -1402,11 +1104,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 #if FOND_COLLE && !defined(FC_LENT)			// (FC_LENT : verification, tout recomposer a chaque image)
 	{											// fond colle : tout est compose quand il entre (pleins) ; tout redessiner
 		static const u8 *t_id[NB_TAMPONS];		//  si le fond (decalage, noir) ou la carte ont change
-#ifdef SOUTER_1M
-		bool noir = fv == fond_noir;
-#else
 		bool noir = fv == fond_noir + (u32)FOND_LIGNE * SO_PAD;
-#endif
 		const u8 *id = noir ? fond_noir : fond + fc_dx + (s32)FOND_LIGNE * fc_dy;
 		if (id != t_id[b])
 			prec_w[b] = -1000;
@@ -1415,9 +1113,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 		fc_complet = w0 - pw >= NG || pw - w0 >= NG || y0 - py >= FH || py - y0 >= FH;
 		if (fc_complet)							// redessin complet (depart, autre jeu de tuiles, autre fond) : les pleins
 			fc_complets++;						//  (souter_pleins) puis la composition par le code compile, plus rapides
-#ifndef SOUTER_1M								//  sur toute la fenetre que souter_tous (1 Mo : sans code compile, toujours
 		else									//  souter_tous)
-#endif
 		{
 			deja_n = 1;							// sinon aucune ligne a composer a chaque image
 			deja_s[0] = Y_DECOR;
@@ -1426,19 +1122,12 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	}
 #endif
 	fond_fen = fv;
-#ifdef SOUTER_1M
-	fen_noir = fv == fond_noir;
-#endif
 	fen_w0 = w0;
 	fen_y0 = y0;
 	fen_q = fcol;
 	PROF(13, heros_effacer(b));
 #if FOND_COLLE && !defined(FC_LENT)
-#ifdef SOUTER_1M
-	fc_tous = true;
-#else
 	fc_tous = !fc_complet;
-#endif
 #endif
 	PROF(0, pleins(b, w0, y0));
 #if FOND_COLLE && !defined(FC_LENT)
@@ -1472,32 +1161,6 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 #if LOGIQUE
 	tuiles_animees_dessiner(b, w0, y0);
 #endif
-#ifdef SOUTER_1M								// (1 Mo : tout est compose par souter_tous, sans mode B)
-	nb_b = 0;
-#if LOGIQUE
-	if (g_expl)									// explosion : les lignes 0-149 de la fenetre recoivent le fond seul (les
-	{											//  autres versions : en mode B) ; tout est recompose a l'image suivante
-		prec_w[b] = -1000;
-		for (s16 L = Y_DECOR; L < Y_DECOR + EB_SOL; )
-		{
-			s16 p = (s16)((y0 + L - Y_DECOR) % R), n = Y_DECOR + EB_SOL - L;
-			if (p + n > R)
-				n = R - p;						// (fin de l'anneau)
-			const u8 *f;
-			s16 pas, nb;
-			fond_bande(y0 + L - Y_DECOR, y0 + L - Y_DECOR + n, &f, &pas, &nb);	// (une bande du miroir)
-			if (fen_noir)
-			{
-				f = fond_fen;
-				pas = 0;
-				nb = n;
-			}
-			copie_rect(f, pas, ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0, RUBAN_LIGNE, 2 * NG, nb);
-			L += nb;
-		}
-	}
-#endif
-#else
 	u32 t_dec = prof_temps();
 	// tuiles des rangees de la fenetre : 11 (paires ; demi-tuile au bord), et lignes ou elles ont des pixels
 	s16 r0 = (s16)(y0 / (s16)25), ly0 = (s16)(y0 - 25 * r0);
@@ -1623,11 +1286,7 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	u32 t_2 = prof_temps();
 	prof[6] += t_2 - t_1;
 	// segments de composition : lignes de chaque rangee hors du mode B (et dans la fenetre)
-#ifdef SOUTER_OVL
-	so_compo_t &cfg = *ovl_cfg;
-#else
 	static so_compo_t cfg;
-#endif
 	static so_segs_t ss;
 	ss.cfg = &cfg;
 	ss.nr = nr;
@@ -1692,7 +1351,6 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	prof[7] += prof_temps() - t_2;
 	for (s16 k = 0; k < COMPO_FOIS; k++)
 		PROF(1, souter_composer(&cfg));
-#endif
 	PROF(8, heros_dessiner(b, cam, y0));
 	PROF(10, bandeau_dessiner(b));
 	image_compte++;
@@ -1733,11 +1391,7 @@ static void preparer_liste(s16 b, s16 cam, s16 y0)
 	s16 qq = fen_q;								// mode B : fond (version 0) a la colonne qq
 	u8 hs_b = qq & 15, lw_b = hs_b ? (FOND_LIGNE - 168) / 2 : (FOND_LIGNE - 160) / 2;
 	const u8 *fb = fondb[b] + 8 * (qq >> 4);
-#ifdef SOUTER_OVL
-	ev_t *ev = ovl_ev;
-#else
 	static ev_t ev[3 * B_MAX + 8];
-#endif
 	s16 n = 0;
 	// sources des segments : A depuis la ligne 16 (ou la fin d'un segment B), B ; plus les bandes
 	s16 ib = 0;
@@ -2012,18 +1666,10 @@ static long son_t_corr;
 static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banque SONCHAT ; J jetpack, SONJET)
 {
 	long t;
-#ifdef SOUTER_1M								// (1 Mo : echantillons a mi-frequence, tools-py/son_demi.py ; memes corrections)
-	son_image = lire_fichier(f == 'C' ? "SONCH1M.BIN" : f == 'J' ? "SONJE1M.BIN" : "SONPU1M.BIN", &t);
-#else
 	son_image = lire_fichier(f == 'C' ? "SONCHAT.BIN" : f == 'J' ? "SONJET.BIN" : "SONPUITS.BIN", &t);
-#endif
 	son_corr = lire_fichier(f == 'C' ? "SONCHAT.COR" : f == 'J' ? "SONJET.COR" : "SONPUITS.COR", &son_t_corr);
-#ifdef SOUTER_OVL
-	son_tampons = ovl->son_tampons;				// (module charge a la demande : les tampons du son du jeu)
-#else
 	u8 *m = (u8 *)alloc(2 * 2048 + 65 * 256 + 16);	// (src/son.s : anneau DMA, tables de volume)
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
-#endif
 	return son_image && son_corr && son_tampons;
 }
 #endif
@@ -2043,21 +1689,12 @@ static bool tampons_allouer()
 	{
 		if (!b)
 		{
-#ifdef SOUTER_1M
-			fond_noir = (u8 *)alloc(FOND_LIGNE);	// (1 Mo : une ligne, relue : so_pleins_t.pas = 0)
-			if (!fond_noir)
-				return false;
-			memset(fond_noir, 0, FOND_LIGNE);
-#else
 			fond_noir = (u8 *)alloc((s32)FOND_LIGNE * (FH + 2 * SO_PAD));
 			if (!fond_noir)
 				return false;
 			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
-#endif
 		}
-#ifdef SOUTER_1M
-		fondb[b] = 0;							// (1 Mo : pas de mode B)
-#elif FOND_COLLE
+#if   FOND_COLLE
 		// (dans la place des versions decalees 4-15, inutiles : le motif repete, FOND_PERIODE + FH lignes)
 		fondb[b] = (u8 *)fond + (u32)FOND_LIGNE * (4 * FH + b * (FOND_PERIODE + FH));
 		memcpy(fondb[b], fond, (u32)FOND_LIGNE * (FOND_PERIODE + FH));
@@ -2086,9 +1723,6 @@ static bool tampons_allouer()
 	masque_tampon = (u16 *)alloc(2L * NG * SO_FH);
 	if (!masque_tampon)
 		return false;
-#ifdef SOUTER_1M
-	if (fichier_initiale == 'S')				// (1 Mo : le teleporteur n'est que dans l'arbre ; pas au chateau ni au jetpack)
-#endif
 	{
 		noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
 		if (!noir_lignes)
@@ -2140,10 +1774,8 @@ static int souter_principal()
 	if (!charger_son(fichier[0]))				// (CHATEAU.BIN, JETPACK.BIN : leurs banques)
 		return echec("son des souterrains : lecture impossible");
 #endif
-#ifndef SOUTER_OVL
 	if (!tampons_allouer())
 		return echec("memoire insuffisante");
-#endif
 #ifndef SOUTER_MODULE
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
 #endif
@@ -2200,10 +1832,6 @@ static int souter_principal()
 			so_param->sortie = SO_SORTIE_ECHAP;
 			return 0;
 		}
-#endif
-#ifdef SOUTER_OVL								// (1 Mo : apres l'ecran de chargement, le haut du tas rendu)
-		if (!tampons_allouer())
-			return echec("memoire insuffisante");
 #endif
 		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;
@@ -2566,14 +2194,6 @@ bool souterrain_cle2() { return cle2 != 0; }
 
 bool souterrain(souter_param_t &p)
 {
-#ifdef SOUTER_OVL								// (tampons de travail dans le tas : hors de l'etat garde par le jeu)
-	traces = (trace_t (*)[TRACES])alloc((s32)sizeof(trace_t) * NB_TAMPONS * TRACES);
-	ix_p = (index_t *)alloc(3 * (s32)sizeof(index_t));
-	ovl_cfg = (so_compo_t *)alloc((s32)sizeof(so_compo_t));
-	ovl_ev = (ev_t *)alloc((s32)sizeof(ev_t) * (3 * B_MAX + 8));
-	if (!traces || !ix_p || !ovl_cfg || !ovl_ev)
-		return false;
-#endif
 	so_param = &p;
 	anim_n = 0;									// (la carte et les donnees sont relues a chaque entree)
 	for (s16 b = 0; b < NB_TAMPONS; b++)
@@ -2582,17 +2202,6 @@ bool souterrain(souter_param_t &p)
 	image_compte = 0;
 	return souter_principal() == 0;
 }
-#ifdef SOUTER_OVL								// (module charge a la demande : point d'entree, appele par src/ovl_debut.s
-ovl_t *ovl;										//  apres les constructeurs statiques)
-extern "C" { u16 liste_delai; }					// (src/compo_sout.s : la copie du module)
-static ovl_exports_t ovl_exports = { souterrain, souterrain_nouvelle_partie, souterrain_cle2 };
-extern "C" ovl_exports_t *ovl_entree(ovl_t *t)
-{
-	ovl = t;
-	liste_delai = *t->liste_delai;
-	return &ovl_exports;
-}
-#endif
 #else
 int AGT_EntryPoint()
 {

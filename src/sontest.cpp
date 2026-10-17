@@ -98,11 +98,7 @@ int AGT_EntryPoint()
 	machinestate.configure();
 	long t_image, t_corr;
 #ifndef SON_BIN									// (-DSON_BIN=\"SONPUITS.BIN\" -DSON_COR=\"SONPUITS.COR\" : une autre banque)
-#ifdef SON_DEMI
-#define SON_BIN "SONPL1M.BIN"
-#else
 #define SON_BIN "SONPLAIN.BIN"
-#endif
 #define SON_COR "SONPLAIN.COR"
 #endif
 	u8 *image = lire(SON_BIN, &t_image);
