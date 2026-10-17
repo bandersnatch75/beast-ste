@@ -26,6 +26,7 @@ Usage : compacte.py plaine|plaine4|plaine1m|objets1m|souter|brut entree sortie
   brut : compression seule.
 """
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -221,7 +222,13 @@ def souter1m(d):
     img = blocs[9]
     nimg = min(struct.unpack(">L", img[16 * i + 4:16 * i + 8])[0] for i in range(8)) // 16
     ret = {}
-    for a_, b_, nb in ((29, 0, 24), (56, 53, 3), (67, 59, 8), (85, 75, 10)):
+    retournees = [(29, 0, 24), (56, 53, 3), (67, 59, 8), (85, 75, 10)]
+    zc = os.path.join(ENTREE_DIR, "chateau_zones.bin")
+    chateau = offs[15] == offs[16] and os.path.exists(zc)   # (le chateau et le jetpack : un jeu de tuiles)
+    if chateau:                          # heros arme (CH_HEROS_A de chateau.h : 29 images, puis 24 retournees)
+        cha = int(re.search(r"#define CH_HEROS_A (\d+)", open(os.path.join(ENTREE_DIR, "chateau.h")).read()).group(1))
+        retournees.append((cha + 29, cha, 24))
+    for a_, b_, nb in retournees:
         for i in range(nb):
             ret[a_ + i] = b_ + i
     rep, morceaux = bytearray(img[:16 * nimg]), {}
@@ -245,7 +252,20 @@ def souter1m(d):
     blocs[9] = bytes(rep) + bytes(data)
     zf = os.path.join(ENTREE_DIR, "souter_zones.bin")
     if offs[15] != offs[16] and os.path.exists(zf):  # (deux jeux de tuiles : l'arbre et le puits)
-        paquets_zone(blocs, rep, data, open(zf, "rb").read())
+        zones = open(zf, "rb").read()
+        paquets_zone(blocs, rep, data, [z - 1 if z in (1, 2, 3) else -1 for z in zones],
+                     ((1, 2, 5), (16, 17, 20), (16, 17, 20)), "SOUTZ")
+    elif chateau:
+        # chateau (CHAT1M) : paquets des zones 5, 6, 7 ; sans les images de l'arbre (zones 1-2) ni du jetpack (8-9) ;
+        # jetpack (JET1M) : les images des zones 8-9 restent communes, sans celles de l'arbre ni du chateau
+        zones = open(zc, "rb").read()
+        if NOM.startswith("CHATEAU"):
+            paquet = [z - 5 if z in (5, 6, 7) else -2 if z in (1, 2, 8, 9) else -1 for z in zones]
+            paquets_zone(blocs, rep, data, paquet, None, "CHATZ")
+        else:                            # (en vol, ni le heros sans arme, ni ses extensions ou objets en main : les rangs
+            coeur = int(re.search(r"#define SO_COEUR (\d+)", open(os.path.join(ENTREE_DIR, "souter.h")).read()).group(1))
+            paquet = [-2 if z in (1, 2, 5, 6, 7) or i < coeur else -1 for i, z in enumerate(zones)]   #  avant SO_COEUR)
+            paquets_zone(blocs, rep, data, paquet, None, None)
     ordre = [k for k in range(n) if k != 7] + [7]   # (FOND en dernier : rendu au tas apres sa copie, souter.cpp)
     off, res = 4 * n, [0] * n
     for k in ordre:
@@ -256,19 +276,21 @@ def souter1m(d):
                                                   for k in ordre)
 
 
-def paquets_zone(blocs, rep, data, zones):
-    """(souter1m, l'arbre et le puits) paquets de zone : 0 la zone 1 (jeu de tuiles 0), 1 la zone 2, 2 la zone 3 (jeu 1) ; chacun :
-    types (12 800 octets), rangs (512), lignes des tuiles du jeu, puis les images de ses zones (plans, masques), dans
-    une region a la fin du bloc IMG (vide dans le fichier) ; fichiers SOUTZ0.BIN - SOUTZ2.BIN : decalage de la region
-    (depuis le debut du bloc IMG), puis le flux lzm (decompresse sur place). Bloc CODE : decalage et taille de la region,
-    nombre de paquets ; blocs TTYPES, TDATA, LMASK (rangs) des deux jeux vides. souter.cpp : paquet_charger."""
+def paquets_zone(blocs, rep, data, paquet, jeux, prefixe):
+    """(souter1m) images par paquet de zone : paquet[i] = k >= 0 (dans le paquet k), -1 (commune), -2 (retiree : jamais
+    dessinee dans ce fichier ; son entree garde w, h, dx, dy, ses donnees au debut du repertoire). Arbre et puits (jeux) :
+    0 la zone 1 (jeu de tuiles 0), 1 la zone 2, 2 la zone 3 (jeu 1) ; chaque paquet commence par les types (12 800
+    octets), rangs (512) et lignes des tuiles de son jeu (jeux : (ttypes, tdata, lmask) de chaque paquet). Chateau : les
+    zones 5, 6, 7, sans tuiles. Les paquets vont dans une region a la fin du bloc IMG (vide dans le fichier) ; fichiers
+    <prefixe>0.BIN... : decalage de la region (depuis le debut du bloc IMG), puis le flux lzm (decompresse sur place).
+    Bloc CODE : decalage et taille de la region, nombre de paquets, tuiles dans les paquets (0/1) ; blocs TTYPES, TDATA,
+    LMASK (rangs) des jeux des paquets vides. Sans prefixe : images retirees seulement. souter.cpp : paquet_charger."""
     nimg = len(rep) // 16
-    assert len(zones) == nimg, (len(zones), nimg)
-    paquet = [z - 1 if z in (1, 2, 3) else -1 for z in zones]
+    assert len(paquet) == nimg, (len(paquet), nimg)
     morceaux, communs = {}, {}
     for i in range(nimg):
         w, h, op, om = struct.unpack(">HHLL", rep[16 * i:16 * i + 12])
-        if op == 0xFFFFFFFF:
+        if op == 0xFFFFFFFF or paquet[i] == -2:
             continue
         for o, t in ((op, w * h * 8), (om, (w + 2) * h * 2)):
             (morceaux.setdefault(paquet[i], {}) if paquet[i] >= 0 else communs)[o] = t
@@ -280,12 +302,13 @@ def paquets_zone(blocs, rep, data, zones):
     nouv += bytes((-len(nouv)) % 4)
     region = base + len(nouv)
     contenus, places = [], []
-    jeux = ((1, 2, 5), (16, 17, 20), (16, 17, 20))
-    for k, (ty, td, lm) in enumerate(jeux):
-        c = bytearray(blocs[ty]) + bytearray(blocs[lm])
-        assert len(blocs[ty]) == 12800 and len(blocs[lm]) == 512
-        c += blocs[td]
-        c += bytes((-len(c)) % 4)
+    for k in range(max(paquet) + 1 if prefixe else 0):
+        c = bytearray()
+        if jeux:
+            ty, td, lm = jeux[k]
+            assert len(blocs[ty]) == 12800 and len(blocs[lm]) == 512
+            c += bytearray(blocs[ty]) + bytearray(blocs[lm]) + blocs[td]
+            c += bytes((-len(c)) % 4)
         for o in sorted(morceaux.get(k, {})):
             remap[o] = region + len(c)
             c += data[o - base:o - base + morceaux[k][o]]
@@ -293,20 +316,27 @@ def paquets_zone(blocs, rep, data, zones):
         contenus.append(flux)
         places.append(place)
         print(f"souter1m : paquet {k} : {len(c)} octets ({len(flux)} compresses)")
-    for ty, td, lm in jeux:
+    for ty, td, lm in jeux or ():
         for b in (ty, td, lm):
             blocs[b] = b""
-    taille = (max(places) + 3) & ~3
+    taille = (max(places) + 3) & ~3 if places else 0
+    retirees = 0
     for i in range(nimg):
         w, h, op, om = struct.unpack(">HHLL", rep[16 * i:16 * i + 12])
-        if op != 0xFFFFFFFF:
+        if op == 0xFFFFFFFF:
+            continue
+        if paquet[i] == -2:
+            struct.pack_into(">LL", rep, 16 * i + 4, 0, 0)
+            retirees += 1
+        else:
             struct.pack_into(">LL", rep, 16 * i + 4, remap[op], remap[om])
     blocs[9] = bytes(rep) + bytes(nouv) + bytes(taille)
-    blocs[3] = struct.pack(">LLL", region, taille, len(contenus))
-    for k, flux in enumerate(contenus):
-        with open(os.path.join(SORTIE_DIR, f"SOUTZ{k}.BIN"), "wb") as f:
-            f.write(struct.pack(">L", region) + flux)
-    print(f"souter1m : region des paquets {taille} octets (images communes {len(nouv)})")
+    if prefixe:
+        blocs[3] = struct.pack(">LLLL", region, taille, len(contenus), 1 if jeux else 0)
+        for k, flux in enumerate(contenus):
+            with open(os.path.join(SORTIE_DIR, f"{prefixe}{k}.BIN"), "wb") as f:
+                f.write(struct.pack(">L", region) + flux)
+    print(f"souter1m : region des paquets {taille} octets (images communes {len(nouv)}, {retirees} retirees)")
 
 
 def objets1m(d, une=2, prefixe="OBJZ"):
@@ -400,8 +430,9 @@ def main():
     global SORTIE_DIR
     genre, entree, sortie = sys.argv[1:4]
     SORTIE_DIR = os.path.dirname(os.path.abspath(sortie))
-    global ENTREE_DIR
+    global ENTREE_DIR, NOM
     ENTREE_DIR = os.path.dirname(os.path.abspath(entree))
+    NOM = os.path.basename(entree)
     d = open(entree, "rb").read()
     if genre == "objets1m":
         d = objets1m(d)

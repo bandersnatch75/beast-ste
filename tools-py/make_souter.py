@@ -336,6 +336,8 @@ def chateau_blocs(seuil=6, jet=False):
 
 
 def ecrire_chateau(sortie):
+    global ZONES_DIR
+    ZONES_DIR = sortie
     noms_souter = [b for b, _ in construire_suite(6, True)]
     for nom, jet in (("CHATEAU.BIN", False), ("JETPACK.BIN", True)):
         blocs = chateau_blocs(jet=jet)
@@ -621,6 +623,9 @@ def images_bloc():
                      for v in set(ind[ind > 0].tolist())}
             imgs.append(np.vectorize(lambda v: tab_c[v] if v else 0)(ind).astype(np.uint8))
     cst["SO_DYN"] = "{ " + ", ".join("{ 0x%03x, 0x%03x }" % (mp.ste(a), mp.ste(b)) for a, b in dyn_t) + " }"
+    if PROFIL_CH:                        # (goutte, boule, projectile de l'objet 1 : l'arbre ; au chateau, a d'autres rangs
+        for i in range(cst["SO_GOUTTE"], len(imgs)):    #  que ceux de souter.h : jamais dessines, comme les chenilles)
+            ZONES_IMG[i] = 1
     if PROFIL_CH:
         # chateau : heros arme ($382ea = 3, fichier $386d0 en $20000 ; couleurs 25-27 de l'arme, loc_317a8 : beast-falcon
         # heros8a) : memes rangs que le heros (HEROS_IMAGES, puis les retournees) ; le fichier est tourne vers la gauche
@@ -676,10 +681,9 @@ def images_bloc():
         rep += struct.pack(">HHLLhh", w, hh, o_p, o_m, dx, dy)
     cst["SO_IMG_NB"] = len(imgs)
     cst["_CREA"] = crea
-    if not PROFIL_CH:                    # zone de chaque image (version 1 Mo : paquets de zone, compacte.py souter1m)
-        os.makedirs(ZONES_DIR, exist_ok=True)
-        with open(os.path.join(ZONES_DIR, "souter_zones.bin"), "wb") as f:
-            f.write(bytes(ZONES_IMG.get(i, 0) for i in range(len(imgs))))
+    os.makedirs(ZONES_DIR, exist_ok=True)  # zone de chaque image (version 1 Mo : paquets de zone, compacte.py souter1m)
+    with open(os.path.join(ZONES_DIR, "chateau_zones.bin" if PROFIL_CH else "souter_zones.bin"), "wb") as f:
+        f.write(bytes(ZONES_IMG.get(i, 0) for i in range(len(imgs))))
     return bytes(rep + data), cst
 
 
@@ -931,6 +935,8 @@ def enb_bloc_chateau(imgs, cst):
             b_ = np.frombuffer(mems[zz][adr_ + p_ * plan:adr_ + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
             ind |= np.unpackbits(b_, axis=1) << p_
         entetes += struct.pack(">HHLL", w, hh, 0, len(imgs))
+        if (zz, cle) != (5, ma.EXPLOSION) and not (5, ma.EXPLOSION) <= (zz, cle) < (5, ma.EXPLOSION + ma.EXPLOSION_NB * 0x168):
+            ZONES_IMG[len(imgs)] = zz         # (version 1 Mo : paquets de zone ; l'explosion sert partout : commune)
         imgs.append(ind.astype(np.uint8))
     o_a = 20 + len(d_grp)
     o_scr = o_a + len(d_a)

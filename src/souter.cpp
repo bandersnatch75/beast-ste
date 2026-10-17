@@ -168,6 +168,7 @@ static zone_t zones[2];
 static s16 zone_k;								// jeu en cours
 #ifdef SOUTER_1M
 static bool paquets;							// (1 Mo : paquets de zone, paquet_charger ; paquet en place)
+static char paquet_nom[] = "SOUTZ0.BIN";
 static s16 paquet_charge = -1;
 #endif
 static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
@@ -332,9 +333,11 @@ static s16 tour_nb[TOUR_N];
 
 static u32 plans[SEGS_MAX][12];					// plan de chaque segment (11 tuiles + fin de segment)
 
+static char fichier_initiale;					// (S : l'arbre et le puits, C : le chateau, J : le jetpack)
 static bool charger(const char *nom)
 {
 	long taille;
+	fichier_initiale = nom[0];
 #ifdef SOUTER_1M								// (1 Mo : fond en une version, sans code compile : compacte.py souter1m)
 	nom = nom[0] == 'C' ? "CHAT1M.BIN" : nom[0] == 'J' ? "JET1M.BIN" : "SOUTR1M.BIN";
 	u8 *fond_m = (u8 *)alloc((s32)FOND_LIGNE * FH);	// (le fond : avant le fichier, dont la fin, le bloc FOND, est
@@ -420,18 +423,21 @@ static bool charger(const char *nom)
 #endif
 	}
 #ifdef SOUTER_1M
-	if (offs[SO_CODE + 1] > offs[SO_CODE])		// (paquets de zone : bloc CODE = decalage et taille de la region, depuis
-	{											//  le bloc IMG ; tuiles des deux jeux : dans la region)
+	paquets = false;							// (le jetpack : sans paquets ; l'etat du module est garde d'une visite a l'autre)
+	if (offs[SO_CODE + 1] > offs[SO_CODE])		// (paquets de zone : bloc CODE = decalage et taille de la region, depuis le
+	{											//  bloc IMG, nombre de paquets, tuiles dans les paquets : compacte.py)
 		const u32 *pc = (const u32 *)(dat + offs[SO_CODE]);
 		u8 *region = (u8 *)img_dat + pc[0];
 		paquets = true;
 		paquet_charge = -1;
-		for (s16 k = 0; k < 2; k++)				// (le paquet en place a les tuiles de son jeu au debut de la region)
-		{
-			zones[k].ttypes = region;
-			zones[k].rang = (const u16 *)(region + 12800);
-			zones[k].tdata = (const u32 *)(region + 12800 + 512);
-		}
+		memcpy(paquet_nom, nom[0] == 'C' ? "CHATZ" : "SOUTZ", 5);	// (CHATZ0.BIN... : le chateau, sans tuiles)
+		if (pc[3])								// (tuiles dans les paquets : le paquet en place a celles de son jeu au
+			for (s16 k = 0; k < 2; k++)			//  debut de la region)
+			{
+				zones[k].ttypes = region;
+				zones[k].rang = (const u16 *)(region + 12800);
+				zones[k].tdata = (const u32 *)(region + 12800 + 512);
+			}
 	}
 #endif
 	zone_k = -1;
@@ -487,7 +493,7 @@ static s16 sale_n;
 // suivant : paquet_suivre), les objets de l'ancienne zone retires (leurs images ne sont plus la)
 static bool paquet_charger(s16 k)
 {
-	char nom[] = "SOUTZ0.BIN";
+	char *nom = paquet_nom;
 	nom[5] = (char)('0' + k);
 	long f = Fopen(nom, 0);
 	if (f < 0)
@@ -511,7 +517,7 @@ static void paquet_suivre()
 	if (!paquets)
 		return;
 #if LOGIQUE
-	s16 k = zone_k == 0 ? 0 : a_zone == 3 ? 2 : 1;
+	s16 k = a_chateau ? a_zone - 5 : zone_k == 0 ? 0 : a_zone == 3 ? 2 : 1;	// (chateau : zones 5-7)
 #else
 	s16 k = zone_k;
 #endif
@@ -525,6 +531,8 @@ static void paquet_suivre()
 		chenilles_vider();
 		guerriers_vider();
 		gouttes_vider();
+		if (a_chateau)
+			ea_vider();							// (debris et bonus du systeme A)
 	}
 #endif
 	paquet_charger(k);
@@ -787,7 +795,7 @@ static const u8 *img_entree(s16 img)
 	const u8 *ef = img_dat + IMG_ENTREE * img;
 	if (ll(ef + 4) != 0xffffffffUL)
 		return ef;
-	s16 k = img >= SO_EXT ? 1 : 0;
+	s16 k = img >= SO_EXT && img < SO_COEUR ? 1 : 0;	// (extensions et objets en main ; le heros arme du chateau : le corps)
 	u8 *buf = ret_buf[k];
 	if (ret_img[k] == img)
 		return buf;
@@ -2066,10 +2074,15 @@ static bool tampons_allouer()
 	masque_tampon = (u16 *)alloc(2L * NG * SO_FH);
 	if (!masque_tampon)
 		return false;
-	noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
-	if (!noir_lignes)
-		return false;
-	memset(noir_lignes, 0, 92L * RUBAN_LIGNE + 16);
+#ifdef SOUTER_1M
+	if (fichier_initiale == 'S')				// (1 Mo : le teleporteur n'est que dans l'arbre ; pas au chateau ni au jetpack)
+#endif
+	{
+		noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
+		if (!noir_lignes)
+			return false;
+		memset(noir_lignes, 0, 92L * RUBAN_LIGNE + 16);
+	}
 	{
 		static const u16 pb[8] = SO_BANDEAU_PAL;
 		for (s16 b = 0; b < NB_TAMPONS; b++)

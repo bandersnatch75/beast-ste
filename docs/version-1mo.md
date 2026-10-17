@@ -435,3 +435,27 @@ par zone.
 - **L'arbre tourne dans le jeu complet sur un STE de 1 Mo (TOS 1.62)** (`BEAST1MD` : entree, souterrain, sortie).
   Vitesse (`SOUT1MFP`, profil du script 1, a comparer a `SOUTERFP`) : 416 images a 2 VBL, 4 a 3 (4 Mo, fond colle :
   420 a 2 VBL).
+
+## Chateau et jetpack en 1 Mo (2026-10-17)
+Avant : CHAT1M 686 Ko decompresse (images 457 Ko : tout le chateau, le jetpack, et les images de l'arbre gardees pour
+des rangs constants), JET1M 682 Ko ; dans le jeu, 1 028 et 1 044 Ko (l'arbre : 717).
+- Zone de chaque image du chateau (`make_souter.py` : creatures et systemes A et B par zone, l'explosion commune ;
+  `build/data/chateau_zones.bin`). Goutte, boule et projectile de l'objet 1 (l'arbre) : au chateau, a d'autres rangs que
+  ceux de souter.h, jamais dessines : marques comme l'arbre.
+- `compacte.py souter1m` : `paquets_zone` generalise (une image : dans un paquet, commune, ou retiree : son entree
+  garde w, h, dx, dy) ; bloc CODE : region, taille, nombre, tuiles dans les paquets (0/1). CHAT1M : paquets des zones 5
+  (79 Ko), 6 (94 Ko), 7 (21 Ko), `CHATZ0-2.BIN` (sans tuiles : un seul jeu), relus au changement de zone comme dans
+  l'original (souter.cpp `paquet_suivre` : `a_zone - 5` ; debris et bonus du systeme A retires aussi) ; sans les
+  images de l'arbre ni du jetpack. JET1M : pas de paquets (zones 8-9 communes), sans les images de l'arbre ni du
+  chateau, ni le heros sans arme, ses extensions et objets en main (rangs avant `SO_COEUR` : en vol, seulement
+  `CH_HEROS_A` et `CH_VOL`).
+- Heros arme (`CH_HEROS_A`) : ses 24 images retournees fabriquees au dessin, comme celles du heros (`img_entree` : le
+  tampon du corps).
+- Lignes noires du teleporteur (15 Ko) : allouees seulement pour l'arbre.
+- CHAT1M 686 -> 416 Ko (dont la region 94 Ko), JET1M 682 -> 367 Ko. Dans le jeu (`BEAST1MC` : entree au chateau,
+  a gauche ; `BEAST1MK` : chateau, jetpack ; modules a joystick scripte `SOUTOVLC`, `SOUTOVLJ`) sur un STE de 1 Mo,
+  TOS 1.62 : **le chateau et le jetpack tournent** ; plus haut du tas (`MEM_TAS` : `m $230` du debogueur) : chateau
+  746 732, jetpack 717 712, arbre 720 948, pour 759 442 : marges 12,7 / 41,7 / 38,5 Ko.
+- Verification : 13 nouvelles variantes figees (`SOUTERXB`-`XN` : passage de la zone 5 a la 6, obstacle de l'arme,
+  hydre, heros arme vers la gauche, jetpack, boss) et leurs jumelles : 48 identiques. `JA`/`JB` (vue du fichier du
+  jetpack, sans sa logique : le heros a pied) retirees des jumelles : JET1M n'a plus ses images.

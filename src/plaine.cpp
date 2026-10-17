@@ -377,6 +377,10 @@ void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/sou
 #ifdef MEM_TAS
 		printf("BENCH tas insuffisant : %ld demandes a %ld (limite %ld, taille %ld)\r\n", n, (long)tas_pos, (long)tas_limite,
 			(long)tas_taille);
+		((volatile long *)0x220)[0] = n;		// (la console ne sort plus pendant la partie : m $220-$22c du debogueur)
+		((volatile long *)0x220)[1] = tas_pos;
+		((volatile long *)0x220)[2] = tas_limite;
+		((volatile long *)0x220)[3] = tas_taille;
 #endif
 		return 0;
 	}
@@ -385,6 +389,8 @@ void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/sou
 #ifdef MEM_TAS
 	if (tas_pos > tas_max)
 		tas_max = tas_pos;
+	((volatile long *)0x230)[0] = tas_max;		// (m $230-$238 du debogueur : le plus haut, la limite)
+	((volatile long *)0x230)[1] = tas_limite;
 #endif
 	return p;
 }
