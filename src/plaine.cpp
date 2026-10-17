@@ -313,7 +313,7 @@ extern "C"
 	void copie_rect(const u8 *src, long spas, u8 *dst, long dpas, long nlongs, long nlignes);
 	void liste_vbl();
 	void liste_arret();
-	extern void *vbl_suite;
+	extern void *vbl_suite, *vbl_cmd;
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
 	void son_vbl();
 	void son_musique(long n);
@@ -2944,6 +2944,7 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 		j &= ~J_GAUCHE;
 	return j;
 }
+#include "commandes.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -3138,6 +3139,7 @@ static void plaine_activer()
 #endif
 	musique = -1;
 	vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
+	vbl_cmd = (void *)cmd_vbl;					// (commandes de chaque VBL : src/commandes.h)
 #endif
 #if BANDEAU
 	{										// palette du bandeau (places 1-7, puis degrade des chiffres 8-15)
@@ -3231,7 +3233,7 @@ static void mem_rendre(void *p)					// (module : la fin de sa derniere allocatio
 }
 static ovl_t ovl_table = { mem_alloc, mem_rendre, son_init, son_vbl, son_musique, son_bruitage, son_fin, son_fondu, liste_vbl,
 	liste_arret, liste_rien, liste_mste, boucle_etalon, prof_temps, prof_demarrer, &liste_active, &liste_attente,
-	&liste_rythme, &liste_pal0, &liste_armee, liste_hist, &vbl_suite, &g_vbl, &joy1, key_states, &liste_delai, 0 };
+	&liste_rythme, &liste_pal0, &liste_armee, liste_hist, &vbl_suite, &g_vbl, &joy1, key_states, &liste_delai, 0, &vbl_cmd };
 static u8 *ovl_etat, *ovl_base;					// etat garde, et adresse du module quand il a ete pris
 static u32 ovl_etat_n;
 static bool ovl_etat_ok, ovl_nouvelle = true, ovl_cle2;
@@ -3624,12 +3626,13 @@ int AGT_EntryPoint()
 				continue;
 			}
 #endif
+			cmd_image(ticks);
 			for (s16 t = 0; t < ticks; t++)
 			{
 #if ECRANS
 				if (en_titre)
 				{
-					s16 r = titre_tick(commandes());
+					s16 r = titre_tick(cmd_tick());
 					if (r == 2)
 					{
 						quitter = true;
@@ -3682,7 +3685,7 @@ int AGT_EntryPoint()
 				}
 #endif
 #else
-				j = commandes();
+				j = cmd_tick();
 #ifdef MARCHE_AUTO
 				j = J_DROITE;					// (test : marche a droite en continu, ennemis compris)
 #endif

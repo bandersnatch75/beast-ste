@@ -228,7 +228,7 @@ static u8 anim_t[ANIM_MAX], anim_sale[ANIM_MAX];	// (sale : bit b = a redessiner
 #ifndef SOUTER_OVL								// (module charge a la demande, version 1 Mo : par la table du jeu, souter_ovl.h)
 extern "C"
 {
-	extern void *vbl_suite;
+	extern void *vbl_suite, *vbl_cmd;
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
 	void son_vbl();
 	void son_musique(long n);
@@ -1946,6 +1946,7 @@ static u8 __attribute__((unused)) commandes()
 		j &= ~J_GAUCHE;
 	return j;
 }
+#include "commandes.h"
 
 static void montrer(s16 b)
 {
@@ -2210,6 +2211,7 @@ static int souter_principal()
 		vbl_suite = (void *)son_vbl;			// apres liste_vbl, a chaque VBL
 #endif
 #endif
+		vbl_cmd = (void *)cmd_vbl;				// (commandes de chaque VBL : src/commandes.h)
 #if BENCH
 		liste_rythme = 1;
 		prof_demarrer();
@@ -2277,10 +2279,11 @@ static int souter_principal()
 			if (image >= FIGE)
 				continue;
 #endif
+			cmd_image(ticks);
 			for (s16 t = 0; t < ticks; t++)
 			{
 #if LOGIQUE
-				PROF(9, arbre_tick(commandes()));
+				PROF(9, arbre_tick(cmd_tick()));
 #ifdef SOUTER_MODULE
 				if (souter_sortie != SORTIE_AUCUNE)
 					break;
@@ -2442,6 +2445,7 @@ static int souter_principal()
 			s16 v = g_vbl;
 			while (g_vbl == v) { }
 		}
+		vbl_cmd = 0;							// (le module va etre libere)
 #if SON
 		vbl_suite = 0;
 		son_fin();
@@ -2452,6 +2456,7 @@ static int souter_principal()
 		return 0;
 #endif
 		*(volatile u32 *)0xa0 = 0;
+		vbl_cmd = 0;							// (le module va etre libere)
 #if SON
 		vbl_suite = 0;
 		son_fin();

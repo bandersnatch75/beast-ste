@@ -40,6 +40,7 @@ struct ovl_t									// fourni par le jeu
 	u8 *key_states;
 	u16 *liste_delai;							// (constante en jeu : recopiee dans le module, lue par compo_sout.s)
 	u8 *son_tampons;							// (anneau DMA et tables de volume du jeu : src/son.s)
+	void **vbl_cmd;								// (releve des commandes a chaque VBL : src/commandes.h)
 };
 
 struct ovl_exports_t							// fourni par le module
@@ -73,6 +74,7 @@ extern ovl_t *ovl;
 #define liste_armee (*ovl->liste_armee)
 #define liste_hist (ovl->liste_hist)
 #define vbl_suite (*ovl->vbl_suite)
+#define vbl_cmd (*ovl->vbl_cmd)
 #define g_vbl (*ovl->g_vbl)
 #define joy1 (*ovl->joy1)
 #define key_states (ovl->key_states)

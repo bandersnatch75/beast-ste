@@ -521,3 +521,11 @@ etapes (`INTRO_ETAPES` : m $250, `BEAST1MN` et `BEASTN4`) : identiques a la vers
   tour de la plaine en combat `BEAST1MR` ; titre 686, porte 614, zone 10 761 ; m $244) : marge de la plaine 986 octets.
   (3) Projectile de l'objet 1 contre le monstre de la zone 2 : variantes figees `SOUTERXO`-`XR` (scripts 20, 21) :
   1 Mo identique a la reference (logique comme beast-falcon : disparait a x $dc).
+- Commandes perdues quand le rendu ralentit (retour du proprietaire : trop peu de projectiles atteignent le monstre de la
+  zone 2, "comme si la trajectoire dependait de la performance du jeu") : la logique rattrape jusqu'a 4 ticks par
+  image et chaque tick lisait les commandes du moment : un appui bref (enfonce puis relache entre deux images) etait
+  perdu, d'autant plus que les images prenaient de VBL. `src/commandes.h` : l'interruption VBL releve les commandes a
+  chaque VBL (`vbl_cmd`, src/liste.s) dans un anneau de 8 ; chaque tick prend celles de sa VBL (`cmd_image`,
+  `cmd_tick`) ; plaine (jeu et titre), souterrains (module : `ovl_t.vbl_cmd`, remis a 0 en sortant). Aussi en 4 Mo.
+  (Le projectile lui-meme avance bien a chaque tick, comme l'original dans son interruption VBL : de x $8c a $dc.)
+  Variante `SOUT1MMO` : avant le passage vers le monstre, objet 1 en main, joystick. Marge de la plaine : 810 octets.
