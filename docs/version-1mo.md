@@ -399,3 +399,6 @@ par zone.
   decompresse. Les variantes `Q*` (`FC_LENT` : tout recomposer par le code compile, reference 4 Mo) sortent de la
   liste (et `FC_LENT` est refuse avec `SOUTER_1M`), F2 / FA (SOUTER.BIN) remplacees par FR (SOUTERR6) : 27 jumelles
   identiques (sauf le pixel de `JA`).
+- 2026-10-17 : fond noir (puits, chateau sans la torche) : une ligne nulle relue (`so_pleins_t.pas` = 0, lu par
+  `souter_tous`) au lieu de 75 Ko. Nouvelles variantes figees : `SOUTERWA` / `WB` (puits, descente), `WC` (chateau
+  sans la torche), dans `SOUT1M_BASE` : identiques. Mesure (`SOUT1MMJ`, `MEM_ALLOCS`) : 1,36 -> **1,29 Mo** (arbre).

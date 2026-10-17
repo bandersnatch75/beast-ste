@@ -86,6 +86,7 @@ SP_TDATA	=	20	; u8* : donnees (16 octets : masque.l, plans 0-1.l, 2-3.l) + 16 (w
 SP_FOND		=	24	; u8* : fond de la ligne ya, groupe w
 SP_LY		=	28	; w : ligne de ya dans sa tuile
 SP_N		=	30	; w : lignes
+SP_PAS		=	32	; w : pas du fond (souter_tous : 320 ; 0 : une ligne relue, le fond noir de la version 1 Mo)
 ; --------------------------------------------------------------
 	.globl	_souter_pleins
 _souter_pleins:
@@ -212,7 +213,7 @@ st_tuile:
 	move.l	d0,4(a0)
 .pas:	addq.l	#2,a5
 	lea	32(a3),a3
-	lea	320(a2),a2
+	add.w	SP_PAS(a6),a2
 	lea	168(a0),a0
 	cmp.l	a4,a0
 	blo.s	.dans

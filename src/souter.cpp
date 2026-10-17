@@ -240,7 +240,12 @@ extern "C"
 #endif
 static void *alloc(s32 n) { return mem_alloc(n); }
 #else
+#ifdef MEM_ALLOCS								// (mesure : chaque allocation sur la console, lignes BENCH ; SOUT1MMJ)
+static s32 mem_total;
+static void *alloc(s32 n) { mem_total += n; printf("BENCH alloc %ld (total %ld)\r\n", (long)n, (long)mem_total); return (void *)Malloc(n); }
+#else
 static void *alloc(s32 n) { return (void *)Malloc(n); }
+#endif
 #endif
 #include "fichier.h"
 static void zone_tuiles(s16 k);
@@ -274,7 +279,7 @@ static ev_t *ovl_ev;
 #endif
 struct so_liste_t { u16 *l; const ev_t *ev; s16 n, libre; const u16 *pal1, *pal2; u32 src; u16 pas; s16 libre2; u32 rien;
 	const u16 *pal0; };
-struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n; };
+struct so_pleins_t { u8 *dst; u8 *fin; u32 anneau; const u8 *col, *ttypes, *tdata, *fond; s16 ly, n, pas; };
 extern "C"
 {
 	void souter_composer(const so_compo_t *cfg);
@@ -431,6 +436,7 @@ static bool charger(const char *nom)
 // groupes pleins des groupes [wa, wz) des lignes [ya, yz) du monde : ecrits dans le ruban (une colonne de groupes
 // par appel de souter_pleins, src/compo_sout.s)
 static const u8 *fond_fen;						// fond de l'image : ligne 0 de la fenetre, groupe w0 (fige)
+static bool fen_noir;							// (1 Mo) fond noir : fond_noir n'a qu'une ligne (pas 0)
 static s16 fen_w0, fen_y0;
 
 // tuiles animees (pleines dans l'arbre) : exemplaires de la carte (indice, tuile d'origine) ; a chaque changement
@@ -554,7 +560,8 @@ static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 		p.col = carte + (w >> 1) * SO_RANGEES + ya / 25;
 		p.ttypes = ttypes + (w & 1);
 		p.tdata = (const u8 *)tdata + 16 * (w & 1);
-		p.fond = fond_fen + (s32)FOND_LIGNE * (ya - fen_y0) + 8 * (w - fen_w0);
+		p.pas = fen_noir ? 0 : FOND_LIGNE;		// (souter_tous ; 1 Mo, fond noir : une ligne nulle relue)
+		p.fond = fond_fen + (s32)p.pas * (ya - fen_y0) + 8 * (w - fen_w0);
 #if FOND_COLLE && !defined(FC_LENT)
 		if (fc_tous)
 			souter_tous(&p);					// (fond colle : tous les groupes, une fois quand ils entrent)
@@ -1065,7 +1072,11 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 #if LOGIQUE
 	if (a_puits || ch_noir)						// le puits : fond noir (couleurs du playfield 2 noires) ; le chateau sans la
 	{											//  torche (obscurite)
+#ifdef SOUTER_1M
+		fv = fond_noir;							// (1 Mo : une ligne nulle, relue : pas 0)
+#else
 		fv = fond_noir + (u32)FOND_LIGNE * SO_PAD;
+#endif
 		fv_id = 0;
 	}
 #endif
@@ -1140,7 +1151,11 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 #if FOND_COLLE && !defined(FC_LENT)			// (FC_LENT : verification, tout recomposer a chaque image)
 	{											// fond colle : tout est compose quand il entre (pleins) ; tout redessiner
 		static const u8 *t_id[NB_TAMPONS];		//  si le fond (decalage, noir) ou la carte ont change
+#ifdef SOUTER_1M
+		bool noir = fv == fond_noir;
+#else
 		bool noir = fv == fond_noir + (u32)FOND_LIGNE * SO_PAD;
+#endif
 		const u8 *id = noir ? fond_noir : fond + fc_dx + (s32)FOND_LIGNE * fc_dy;
 		if (id != t_id[b])
 			prec_w[b] = -1000;
@@ -1160,6 +1175,9 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	}
 #endif
 	fond_fen = fv;
+#ifdef SOUTER_1M
+	fen_noir = fv == fond_noir;
+#endif
 	fen_w0 = w0;
 	fen_y0 = y0;
 	fen_q = fcol;
@@ -1797,10 +1815,17 @@ static int souter_principal()
 	{
 		if (!b)
 		{
+#ifdef SOUTER_1M
+			fond_noir = (u8 *)alloc(FOND_LIGNE);	// (1 Mo : une ligne, relue : so_pleins_t.pas = 0)
+			if (!fond_noir)
+				return echec("memoire insuffisante");
+			memset(fond_noir, 0, FOND_LIGNE);
+#else
 			fond_noir = (u8 *)alloc((s32)FOND_LIGNE * (FH + 2 * SO_PAD));
 			if (!fond_noir)
 				return echec("memoire insuffisante");
 			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
+#endif
 		}
 #ifdef SOUTER_1M
 		fondb[b] = 0;							// (1 Mo : pas de mode B)
