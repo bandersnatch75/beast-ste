@@ -262,3 +262,21 @@ leurs donnees ne s'entend pas.
   du lecteur dans `son.py`) : ~68 Ko (-56 Ko).
 - Verification : rendu de reference `son.py musique 2/3` et bruitages, contre l'image modifiee, filtres a 3,1 kHz
   (`compare_son.py` : enveloppes, energie par bande) ; puis a l'ecoute (Hatari).
+
+### Son a mi-frequence : fait (2026-10-17, `tools-py/son_demi.py`, SONPL1M.BIN, avec `PLAINE_1M` ; `-DSON_COMPLET` : l'original)
+- La zone `$14df0`-`$15cac` n'est pas faite de sequences seules : elle est lue relativement a la fin des instruments
+  (`$16e4(a3)` = fin + 64 ; le bruitage `$300` y lit a + `$280`) : elle suit les instruments, puis les bruitages
+  (ecart `$13f40` corrige) : l'ordre de l'original, resserre.
+- Boucles : table des instruments du lecteur (`$c9a`, 12 octets : +4 decalage de la boucle en octets, -1 sans) ;
+  l'instrument 0 boucle sur sa seconde moitie (7418 -> 3708). Bruitages : sans boucle.
+- Un octet sur deux, **sans filtre** : le mixeur du STE prend l'echantillon le plus proche a 6258 Hz, sans filtre ; filtre,
+  le son s'eloignait du STE actuel (la cymbale, instrument 5, presque tout en aigus replies, deux fois plus faible). Les
+  echantillons faits surtout d'aigus restent entiers (la cymbale, 1,5 Ko : un octet sur deux changeait son repli,
+  -6,5 dB entre 62 et 125 Hz dans la musique 2). Hauteur : periode de base exactement double (frequence de l'en-tete
+  choisie pour) ; le vibrato garde son pas (+-1-2) : moitie moins profond.
+- 124 040 -> **83 200 octets (-41 Ko)** ; sur 1 Mo, libre apres les preparations 11 -> 52 Ko : il manque **~68 Ko**.
+- Verifie : lecteur original dans `son.py` (beast-falcon), rendu comme le mixeur du STE (6258 Hz, plus proche) :
+  musiques 2, 3, 0 : enveloppes 0,985-0,997, energie par bande a 0,5 dB pres sauf 2-3,1 kHz (jusqu'a +3,6 dB : un peu
+  plus de repli) ; bruitages `$30x` identiques (les `$38x` restent muets dans `son.py`) ; enregistrements du STE (Hatari,
+  `scripts/son.sh`) : `SONTEST6` / `SONTESTE` (musique 2) enveloppes 0,964, bandes a 0,5 dB ; `SONTESTB` / `SONTESTD`
+  (8 bruitages du jeu, `-DBRUITAGES`) 0,999 ; jeu (`PLAINEXO` / `PLAINEXP`, 30 s) : memes niveaux.

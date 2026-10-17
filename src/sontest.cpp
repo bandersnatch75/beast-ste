@@ -3,7 +3,9 @@
 //	Joue le morceau 2 (depart de la plaine) ; mesure la part du processeur prise par le son (boucle de duree connue,
 //	avec et sans le son) : lignes "BENCH" sur la console.
 //	Variantes : -DFREQ=0 (6258 Hz) / 1 (12517 Hz), -DMORCEAU=n, -DBRUITAGE=code (un bruitage toutes les 2 s),
-//	-DDUREE=n (VBL avant de quitter, defaut 600 ; 0 = Echap), -DSOLO=n (essai : la voix n seule).
+//	-DDUREE=n (VBL avant de quitter, defaut 600 ; 0 = Echap), -DSOLO=n (essai : la voix n seule) ; -DMORCEAU=-1 : sans
+//	musique ; -DBRUITAGES="{ codes }" : ces bruitages a tour de role, toutes les 2 s ; -DSON_DEMI : banque a mi-frequence
+//	de la version 1 Mo (SONPL1M.BIN, tools-py/son_demi.py).
 //======================================================================================================================
 
 #include <mint/sysbind.h>
@@ -95,7 +97,11 @@ int AGT_EntryPoint()
 	printf("Essai du son (STE)\r\n");
 	machinestate.configure();
 	long t_image, t_corr;
+#ifdef SON_DEMI
+	u8 *image = lire("SONPL1M.BIN", &t_image);
+#else
 	u8 *image = lire("SONPLAIN.BIN", &t_image);
+#endif
 	u8 *corr = lire("SONPLAIN.COR", &t_corr);
 	u8 *tampons = (u8 *)Malloc(SON_TAMPONS);
 	if (!image || !corr || !tampons)
@@ -121,7 +127,8 @@ int AGT_EntryPoint()
 		son_masque = 1 << SOLO;			// essai : une seule voix
 #endif
 		son_init(image, corr, t_corr / 6, tampons, FREQ);
-		son_musique(MORCEAU);
+		if (MORCEAU >= 0)
+			son_musique(MORCEAU);
 		son_ok = 1;
 		for (s16 k = 0; k < 25; k++)			// le morceau demarre
 			while (*(volatile u32 *)0x462 % 2) { }
@@ -149,6 +156,17 @@ int AGT_EntryPoint()
 			{
 				son_bruitage(BRUITAGE);
 				dernier = v;
+			}
+#endif
+#ifdef BRUITAGES
+			static const u16 codes[] = BRUITAGES;
+			static u32 dernier_b = 0;
+			static s16 ib = 0;
+			if (v - dernier_b >= 100)
+			{
+				son_bruitage(codes[ib]);
+				ib = (s16)((ib + 1) % (s16)(sizeof(codes) / sizeof(codes[0])));
+				dernier_b = v;
 			}
 #endif
 		}

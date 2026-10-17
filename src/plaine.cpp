@@ -380,7 +380,11 @@ static u8 *son_tampons_allouer()
 static bool __attribute__((unused)) charger_son()
 {
 	long t;
+#if defined(PLAINE_1M) && !defined(SON_COMPLET)	// (1 Mo : echantillons a mi-frequence, tools-py/son_demi.py ; memes corrections)
+	son_image = lire_fichier("SONPL1M.BIN", &t);
+#else
 	son_image = lire_fichier("SONPLAIN.BIN", &t);
+#endif
 	son_corr = lire_fichier("SONPLAIN.COR", &son_t_corr);
 	if (!son_tampons)							// (jeu complet : deja alloues pour l'intro)
 		son_tampons = son_tampons_allouer();
