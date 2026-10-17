@@ -1017,6 +1017,9 @@ static bool ecran_chargement(const char *nom)
 
 static u8 *titre_logo;							// TITREL.BIN (make_ecrans.py)
 static u8 *titre_bande;							// bandeau fixe : TITRE_BANDE lignes de 160 octets
+#ifdef PLAINE_1M
+static u8 *titre_fondh;							// (1 Mo) lignes 0 a FOND_Y0 - 1 du fond (FONDH1M.BIN)
+#endif
 static u16 *pal_origine, *pal_jeu;				// palette des lignes 0-174 : d'origine, en jeu
 #ifdef PLAINE_1M
 static u16 pal_bandeau0[16 * BANDEAU];			// (1 Mo) lignes du bandeau de la palette d'origine (le reste : celle du jeu)
@@ -1101,6 +1104,11 @@ static bool charger_titre()
 #endif
 	titre_logo = lire_fichier("TITREL.BIN", &t);
 	titre_bande = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2);
+#ifdef PLAINE_1M								// (1 Mo : les lignes 0 a FOND_Y0 - 1 du fond, absentes du fichier de la plaine,
+	titre_fondh = lire_fichier("FONDH1M.BIN", &t);	//  sont sous le bandeau du jeu, mais visibles ici : titre_bandeau)
+	if (!titre_fondh)
+		titre_bande = 0;
+#endif
 	menu_obj[0] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
 	menu_obj[1] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
 	pal_origine = (u16 *)alloc(2L * 16 * AP_H);
@@ -1323,6 +1331,10 @@ static void titre_bandeau()
 	for (s16 y = 0; y < TITRE_BANDE; y++)
 	{
 		const u32 *s = (const u32 *)(fond0 + (long)FOND0_LIGNE * y);
+#ifdef PLAINE_1M
+		if (y < FOND_Y0)
+			s = (const u32 *)(titre_fondh + (long)FOND0_LIGNE * y);
+#endif
 		u32 *d = (u32 *)(titre_bande + (long)BANDEAU_LIGNE * y);
 		for (s16 k = 0; k < BANDEAU_LIGNE / 4; k++)
 			d[k] = s[k];

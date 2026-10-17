@@ -1306,7 +1306,7 @@ static void preparer_plan_mur(s16 w0)
 //	par le Timer B a la fin de la ligne qui precede l'entree
 
 #ifdef PLAINE_1M
-static const int LISTE_MOTS = 2048;				// (1 Mo : 809 mots au plus mesures, docs/version-1mo.md)
+static const int LISTE_MOTS = 1280;				// (1 Mo : 848 mots au plus mesures, -DSAUVE_MESURE : m $244 ; docs/version-1mo.md)
 #else
 static const int LISTE_MOTS = 4096;
 #endif
@@ -1679,6 +1679,13 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		n++;
 	}
 	nb_retouches[b] = n;
+#ifdef SAUVE_MESURE
+	{											// (mesure : mots de la liste d'affichage au plus, m $244 du debogueur)
+		u32 u = (u32)(c.p - l);
+		if (u > *(volatile u32 *)0x244)
+			*(volatile u32 *)0x244 = u;
+	}
+#endif
 }
 #endif
 
@@ -1758,9 +1765,11 @@ static u32 essai_n[2];
 #endif
 
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis fond0)
-#ifdef PLAINE_1M								// (1 Mo, mesures : 27 traces, 2592 octets de sauvegardes au plus, zone 10 :
-static const int TRACES = 64, SAUVE_TAILLE = 3400;	//  2624, -DSAUVE_MESURE ; au-dela, l'objet n'est pas dessine ;
-												//  docs/version-1mo.md)
+#ifdef PLAINE_1M								// (1 Mo, mesures : 27 traces ; sauvegardes : 4 328 octets au plus, la porte de
+#ifndef SAUVE_1M								//  l'arbre ouverte, le heros arrive par la droite ; tour de la plaine : 3 176,
+#define SAUVE_1M 4800							//  zone 10 : 2 624 ; -DSAUVE_MESURE : m $240 ; au-dela, l'objet n'est pas
+#endif											//  dessine ; docs/version-1mo.md)
+static const int TRACES = 64, SAUVE_TAILLE = SAUVE_1M;
 #else
 static const int TRACES = 200, SAUVE_TAILLE = 16000;
 #endif
@@ -3659,7 +3668,11 @@ int AGT_EntryPoint()
 				}
 #elif AUTOTEST == 6
 				// droite jusqu'a la camera AUTOTEST_CIBLE, puis saut sur place toutes les 2 s (torche de la zone 4)
+#ifdef AUTOTEST_GAUCHE							// (vers la gauche jusqu'a la camera cible : arrivee par la droite)
+				j = cam > AUTOTEST_CIBLE ? J_GAUCHE : ticks_jeu % 100 < 2 ? J_HAUT : 0;
+#else
 				j = cam < AUTOTEST_CIBLE ? J_DROITE : ticks_jeu % 100 < 2 ? J_HAUT : 0;
+#endif
 #elif AUTOTEST == 5
 				{							// actions : accroupi + poing accroupi, saut + coup de pied, saut en avant
 					u16 t = (u16)(ticks_jeu % 300);

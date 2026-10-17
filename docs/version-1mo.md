@@ -512,3 +512,12 @@ Sur un STE de 1 Mo (TOS 1.62) : 589 Ko au plus (172 Ko libres), toute l'intro pu
 etapes (`INTRO_ETAPES` : m $250, `BEAST1MN` et `BEASTN4`) : identiques a la version 4 Mo sauf le debut de TITRE
 (+61 VBL : la lecture ; la suite retombe aux instants de l'original) ; trames ou le son n'etait pas fini : 15 (4 Mo :
 22). A verifier sur vraie machine (docs/tests-materiel.md).
+- Retours du proprietaire (2026-10-17, suite) : (1) ecran de titre : ses lignes 0-21 (le ciel en haut) etaient lues
+  avant le fond de PLAIN1M.BIN (qui ne les a plus) : `FONDH1M.BIN` (compacte.py plaine1m : ces 22 lignes, 7 Ko), lu
+  avec le titre dans la region des images de zone (`titre_fondh`). (2) Heros invisible a l'ouverture de la porte de
+  l'arbre, arrive par la droite : la porte, "IT OPENS" et le heros en foret demandent 4 328 octets de sauvegardes
+  (variantes `BEAST1MG` / `BEAST4G` : vers la gauche jusqu'a la porte, `AUTOTEST_GAUCHE` ; mesure `BEAST1MQ`,
+  `-DSAUVE_MESURE` : m $240) : sauvegardes 4 800 octets par tampon ; liste d'affichage 2 048 -> 1 280 mots (848 au plus :
+  tour de la plaine en combat `BEAST1MR` ; titre 686, porte 614, zone 10 761 ; m $244) : marge de la plaine 986 octets.
+  (3) Projectile de l'objet 1 contre le monstre de la zone 2 : variantes figees `SOUTERXO`-`XR` (scripts 20, 21) :
+  1 Mo identique a la reference (logique comme beast-falcon : disparait a x $dc).
