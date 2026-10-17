@@ -949,7 +949,10 @@ static u16 *pal_origine, *pal_jeu;				// palette des lignes 0-174 : d'origine, e
 static u16 pal_bandeau0[16 * BANDEAU];			// (1 Mo) lignes du bandeau de la palette d'origine (le reste : celle du jeu)
 #endif
 static u8 *bandeau_jeu[NB_TAMPONS];
-static s16 difficulte;
+#ifndef DIFFICULTE
+#define DIFFICULTE 0							// (-DDIFFICULTE=n : au lancement, 0 Normal, 1 Easy, 2 Story ; variantes sans titre)
+#endif
+static s16 difficulte = DIFFICULTE;
 static s16 titre_bouton;						// 0, ou ticks restants du fondu de la musique
 static bool titre_echap;						// Echap relachee depuis l'arrivee sur l'ecran de titre
 static u8 titre_joy;							// commandes au tick precedent
