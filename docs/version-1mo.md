@@ -376,3 +376,8 @@ son du jeu (-61 Ko) ; fond colle en miroir (`FOND_COLLE=2`, accepte) en une vers
 (~-800 Ko ; le mode B demanderait par tampon le motif repete, 177 Ko : toutes les lignes depuis le ruban, a mesurer) ;
 tuiles sans code compile, en flux, le jeu de la zone seul (~-1,4 Mo) ; images : heros retourne, une variante, creatures
 par zone.
+- 2026-10-17 : double tampon (`SOUTER_1M`) : -139 Ko. Verification : `scripts/jumelles1m.sh` fait les jumelles
+  `SOUT1Mxx` (= `SOUTERxx` + `SOUTER_1M`) de 37 variantes figees (`SOUT1M_BASE` du Makefile : cle, creatures, chenille,
+  scripts 11-20, systeme B, chateau, jetpack, diagonales, fond colle lent `Q*` et rapide `V*`), `scripts/compare1m.sh`
+  les compare au pixel pres : 36 identiques ; `JA` (jetpack, image 1) : 1 pixel, le premier de la ligne 16 aux couleurs
+  du bandeau dans la reference (le defaut des 4 pixels de la ligne 22 de la plaine, ici a la ligne 16 : a corriger aussi).

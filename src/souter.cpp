@@ -157,9 +157,15 @@ static s16 zone_k;								// jeu en cours
 static bool cles_invalides;						// (composer_fenetre : tuiles de la fenetre a relire)
 static u16 decor_ver;							// change avec la carte (composer_fenetre : rubans plus a jour)
 
+#ifdef SOUTER_1M								// (version 1 Mo, docs/version-1mo.md : double tampon, comme la plaine)
+static const int NB_TAMPONS = 2;
+#define PAR_TAMPON(x) { x, x }
+#else
 static const int NB_TAMPONS = 3;
+#define PAR_TAMPON(x) { x, x, x }
+#endif
 static u8 *ruban[NB_TAMPONS];
-static s16 prec_w[NB_TAMPONS] = { -1000, -1000, -1000 }, prec_y[NB_TAMPONS] = { -1000, -1000, -1000 };
+static s16 prec_w[NB_TAMPONS] = PAR_TAMPON(-1000), prec_y[NB_TAMPONS] = PAR_TAMPON(-1000);
 static u8 *bandeau[NB_TAMPONS];					// lignes 0-15 : le compteur d'energie (palette pal_bandeau)
 static u16 pal_bandeau[NB_TAMPONS][16];			// ligne 0 : places 0-7 du compteur (make_souter.py), 8-15 fixes (fond, heros ;
 												//  8 et 14 : couleurs de la creature active)
@@ -925,7 +931,7 @@ static void image_fixe(u8 *tampon, s16 img, s16 x, s16 y)
 	objet_passe(&p);
 }
 
-static s16 bandeau_sig[NB_TAMPONS] = { -1, -1, -1 };	// (signature de ce qu'affiche le bandeau de chaque tampon)
+static s16 bandeau_sig[NB_TAMPONS] = PAR_TAMPON(-1);	// (signature de ce qu'affiche le bandeau de chaque tampon)
 static s16 bandeau_sig_raz()
 {
 	for (s16 b = 0; b < NB_TAMPONS; b++)
