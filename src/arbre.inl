@@ -1267,6 +1267,13 @@ static void arme_logique()
 // (coordonnees d'ecran), y $90 (accroupi $9c). A chaque tick (loc_35a5a) : image suivante tous les 5 ticks (2 images),
 // x + / - 3 ; vers la droite : disparait a x >= $dc (le monstre de la zone 2 : pas encore) ; vers la gauche : les
 // guerriers venant de la gauche a moins de $a s'enfoncent (son $306, sub_35b16), disparait a x <= $32.
+// L'original fait avancer le projectile dans son interruption VBL (50 Hz reels), le reste du jeu dans sa boucle
+// principale, qui attend la VBL et ralentit quand l'image est lourde : dans ce combat, le projectile y va plus vite que
+// le jeu (constate par le proprietaire, 2026-10-17 : il touche plus souvent, a la meme position). Ici, tout est a 50 Hz :
+// PROJ_PAS pas du projectile par tick (2 : comme une boucle a 25 Hz ; -DPROJ_PAS=1 : un pas par tick)
+#ifndef PROJ_PAS
+#define PROJ_PAS 2
+#endif
 static void proj_lance()
 {
 	if (arme != 1 || p_actif)
@@ -3104,7 +3111,8 @@ fin:
 	arbre_levier();
 	arbre_retraits();
 	arbre_boule();
-	arbre_proj();
+	for (s16 k = 0; k < PROJ_PAS; k++)			// (projectile : PROJ_PAS pas par tick, voir PROJ_PAS)
+		arbre_proj();
 	arbre_gouttes();
 	PROF_L(5, creatures_logique());
 	evt_63a();

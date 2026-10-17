@@ -529,3 +529,7 @@ etapes (`INTRO_ETAPES` : m $250, `BEAST1MN` et `BEASTN4`) : identiques a la vers
   `cmd_tick`) ; plaine (jeu et titre), souterrains (module : `ovl_t.vbl_cmd`, remis a 0 en sortant). Aussi en 4 Mo.
   (Le projectile lui-meme avance bien a chaque tick, comme l'original dans son interruption VBL : de x $8c a $dc.)
   Variante `SOUT1MMO` : avant le passage vers le monstre, objet 1 en main, joystick. Marge de la plaine : 810 octets.
+- Projectile de l'objet 1 (proprietaire, apres comparaison avec l'original dans FS-UAE : il y touche plus souvent, a la
+  meme position) : l'original le fait avancer dans son interruption VBL, le reste dans la boucle principale (qui
+  ralentit quand l'image est lourde) ; ici tout est a 50 Hz : `PROJ_PAS` = 2 pas par tick (arbre.inl ; aussi en 4 Mo).
+  (Les etats sauvegardes ne mesurent pas la cadence de l'original : le TOD du CIA y est fige.)
