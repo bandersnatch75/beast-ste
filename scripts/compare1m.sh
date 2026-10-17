@@ -1,13 +1,14 @@
 #!/bin/bash
 # Version 1 Mo des souterrains : capture chaque variante figee SOUTERxx et sa jumelle SOUT1Mxx (scripts/jumelles1m.sh) a
 # VBL (defaut 4000) et compare au pixel pres. Usage : scripts/compare1m.sh [VBL] [xx ...]   (defaut : SOUT1M_BASE)
-# REF=0 : ne recapture pas les originales (shots/c1m/ref_xx.png deja faites).
+# References : SOUTFCxx (fond colle en miroir recompose en entier : REFPRG=SOUTER pour les originales) ; REF=0 : ne les
+# recapture pas (shots/c1m/ref_xx.png deja faites).
 cd "$(dirname "$0")/.."
 VBL="${1:-4000}"; shift
 LISTE="${*:-$(make -s -p -n 2>/dev/null | sed -n 's/^SOUT1M_BASE := //p')}"
 mkdir -p shots/c1m
 for n in $LISTE; do
-  [ "${REF:-1}" = 0 ] && [ -f shots/c1m/ref_$n.png ] || echo "SOUTER$n.PRG shots/c1m/ref_$n.png"
+  [ "${REF:-1}" = 0 ] && [ -f shots/c1m/ref_$n.png ] || echo "${REFPRG:-SOUTFC}$n.PRG shots/c1m/ref_$n.png"
   echo "SOUT1M$n.PRG shots/c1m/1m_$n.png"
 done | xargs -P 4 -L 1 bash -c 'NOMAKE=1 scripts/shot.sh "$0" '"$VBL"' "$1" >/dev/null 2>&1'
 "${PY:-$HOME/Projets/beast-falcon/tools/venv/bin/python}" - $LISTE <<'PY'

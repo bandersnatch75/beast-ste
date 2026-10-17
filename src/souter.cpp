@@ -109,6 +109,14 @@ AGT_MAIN;
 #define LOGIQUE 1
 #endif
 #endif
+#ifdef SOUTER_1M								// (version 1 Mo : fond colle au decor en miroir, accepte par le proprietaire ;
+#ifndef FOND_COLLE								//  sans mode B : le fond repete de chaque tampon prendrait 177 Ko)
+#define FOND_COLLE 2
+#endif
+#ifndef MODE_B
+#define MODE_B 0
+#endif
+#endif
 #ifndef FOND_COLLE								// 1 : essai de la version 1 Mo (docs/version-1mo.md) : fond colle au decor (il
 #define FOND_COLLE 0							//  defile avec les murs, dans les deux sens : une seule version decalee ;
 #endif											//  lignes deja justes gardees tant que la fenetre reste sur le meme groupe ;

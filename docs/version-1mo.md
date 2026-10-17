@@ -386,3 +386,8 @@ par zone.
   boucle ; boucles des instruments par la table `$c9a`) ; enregistrements du STE (`SONTESTP`-`V`, morceau 1) : enveloppes
   0,972 / 0,992 / 0,996, bandes a 0,4 dB. Le module des souterrains prend les tampons du son du jeu (`ovl_t.son_tampons`,
   -20 Ko).
+- 2026-10-17 : `SOUTER_1M` impose le fond colle en miroir (`FOND_COLLE 2`, version rapide) sans mode B (`MODE_B 0`).
+  References : `SOUTFCxx` (= `SOUTERxx` + fond colle en miroir recompose en entier a chaque image, sans mode B :
+  `FC_LENT`), faites par `scripts/jumelles1m.sh` ; `scripts/compare1m.sh` compare `SOUT1Mxx` a `SOUTFCxx`
+  (`REFPRG=SOUTER` : aux originales) : 37 identiques (sauf le pixel de la ligne 16 de `JA`). A arbitrer a la fin : le
+  chateau et le jetpack prennent aussi le fond colle (accepte pour l'arbre et le puits).

@@ -257,9 +257,11 @@ $(HD)/SOUTER%.PRG: $(BUILD_DIR)/src/var/SOUTER%.prg
 # version 1 Mo des souterrains : jumelles des variantes figees (SOUTER_1M, scripts/jumelles1m.sh), comparees au pixel
 # pres aux originales
 SOUT1M_BASE := C9 CA CB CD O1 O2 O3 O4 O5 O6 B9 L8 N1 N2 N3 JA JB F2 FA Q3 Q4 Q5 Q6 Q7 Q8 Q9 QA QB V3 V4 V5 V6 V7 V8 V9 VA VB
-SOUT1M_VAR := $(SOUT1M_BASE:%=SOUT1M%)
+SOUT1M_VAR := $(SOUT1M_BASE:%=SOUT1M%) $(SOUT1M_BASE:%=SOUTFC%)
 all: $(SOUT1M_VAR:%=$(HD)/%.PRG)
 $(HD)/SOUT1M%.PRG: $(BUILD_DIR)/src/var/SOUT1M%.prg
+	cp $< $@
+$(HD)/SOUTFC%.PRG: $(BUILD_DIR)/src/var/SOUTFC%.prg
 	cp $< $@
 $(SOUT1M_VAR:%=$(BUILD_DIR)/src/var/%.o): src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h \
 	build/data/chateau.h build/data/souter_tour.h
