@@ -479,3 +479,10 @@ premier plan, que `SANS_ARBRES 3` retirait (le boss aurait ete invisible).
   depart, combat, squelettes, creature, a gauche, boss, boss abattu) : identiques (les trois).
 - Sur un STE de 1 Mo (TOS 1.62, `BEAST1MP` : a droite en frappant, boss abattu, "Congratulations", ecran de titre) :
   tout s'enchaine ; zone 10 : 638 812 octets au plus pour 760 098 (marge 121 Ko). `BEAST1MF` : zone 10 au joystick.
+- Retours du proprietaire (2026-10-17) : (1) bande de fond a droite du boss, au bout de la zone (aussi en 4 Mo : le STE
+  montre 320 px, l'original 288) : zone 10 vue 16 px plus a gauche (`PF_VUE`, finale.inl ; heros et squelettes
+  dessines d'autant plus a droite), comme le puits ; (2) sursaut aux passages parallaxe / ancre (rocher, boss : tout le
+  ciel changeait de vitesse) : seules les bandes du fond qui depassent la premiere ligne du premier plan de
+  l'intervalle sont ancrees (`ANCRES_FIN_Y0` : chateau 0, rocher 75, boss 100) ; (3) chauves-souris et oiseaux bruns
+  sur le fond brun et rouge (aussi en 4 Mo) : en gris clair, mauve et brun sombre (`FIN_BRUNS` -> `FIN_GRIS`,
+  make_objets.py). 8 cas figes toujours identiques (reference, 1 Mo).

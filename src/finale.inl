@@ -15,6 +15,9 @@
 // "Congratulations" (plaine.cpp ecran_felicitations), puis l'ecran de titre.
 
 static const s16 PF_BASE0 = 0x64;				// base a l'arrivee ($291b6 ; camera $c8)
+static const s16 PF_VUE = 16;					// vue 16 px plus a gauche (camera de rendu ; heros et squelettes dessines d'autant plus
+												//  a droite) : le STE montre 320 px, l'original 288 (x 16-303) ; sans, une bande de
+												//  fond a droite du boss, au bout de la zone (comme le puits, PUITS_DEC des souterrains)
 static const s32 PF_CARTE_DEC = 461 * 32 + 20;	// decalage de la carte (pixels) par rapport a la zone 0
 static const s16 PF_FOND_DEC = 0x60e - PF_BASE0;	// fond : comme la zone 0 a son depart ($1eb2a, $5b442)
 static const s16 PF_MUSIQUE4 = 0xc27, PF_MUSIQUE3 = 0xbc4;	// ($32426, $32430)

@@ -410,6 +410,8 @@ LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
 # systemes B et A, creatures de la zone 10 ; premier plan selon la position de la zone 10 ; squelettes (images des
 # guerriers de l'arbre, contenu de la zone 10). Constantes : finale.h (FIN_*).
 FIN = False
+FIN_BRUNS = ((0x211, 0x322, 0x433), (0x544, 0x433, 0x322))   # zone 10 : couleurs des chauves-souris, des oiseaux
+FIN_GRIS = (0x999, 0x656, 0x211)                           # -> gris clair, mauve, brun sombre (creatures)
 
 
 def creatures(imgs, cst):
@@ -496,6 +498,12 @@ def creatures(imgs, cst):
         if os.environ.get("TOUTES_ZONES"):  # verification : toutes les variantes (avant le 2026-10-13)
             zs = None
         c29 = list(coul[:3])
+        if FIN and sorted(c29) in (sorted(FIN_BRUNS[0]), sorted(FIN_BRUNS[1])):
+            # zone 10 : chauves-souris et oiseaux, bruns sur le fond brun et rouge (choix du proprietaire, 2026-10-17) :
+            # en gris clair et mauve, de la plus claire a la plus sombre (couleurs de la bande des montagnes)
+            lum = sorted(range(3), key=lambda k_: -sum((c29[k_] >> s_) & 15 for s_ in (0, 4, 8)))
+            for k_, c_ in zip(lum, FIN_GRIS):
+                c29[k_] = c_
         c25 = [c or ma.HEROS_PAL[9 + k] for k, c in enumerate(coul[3:])]
         if att == 1:  # attaches : 16 couleurs (heros ; 25-27 et 29-31 de la fiche)
             ind = sprite2(m, adr, hh) | (sprite2(m, adr + 4 * hh + 8, hh) << 2)

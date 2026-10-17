@@ -98,6 +98,10 @@ static const s32 ancres_p[][3] = ANCRES;		// fond ancre : intervalles de cameras
 #define ANCRES_FIN { { -32000, 15200, 14972 }, { 17568, 18464, 17568 }, { 21184, 32767, 21184 } }	//  (colonnes 461-473,
 #endif											//  reference : le depart), le rocher (560-575) et le boss (673-676), references a
 static const s32 ancres_f[][3] = ANCRES_FIN;	//  leur entree ; entre eux, la parallaxe
+#ifndef ANCRES_FIN_Y0							// (zone 10) premiere ligne du premier plan de chaque intervalle : seules les bandes
+#define ANCRES_FIN_Y0 { 0, 75, 100 }			//  du fond qui la depassent sont ancrees (rocher : rangees 3-6, boss : 4-6 ; les
+#endif											//  nuages du haut gardent leur parallaxe)
+static const s16 ancres_f_y[] = ANCRES_FIN_Y0;
 static const s16 NA_P = sizeof(ancres_p) / sizeof(ancres_p[0]), NA_F = sizeof(ancres_f) / sizeof(ancres_f[0]);
 static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #endif
@@ -2206,7 +2210,7 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		{
 			const guer_t &g = k == 0 ? ens_a : k == 1 ? ensg_a : k == 2 ? ensg_b : ens_b;
 			if (g.d >= 0 && g.h > 0)
-				objet((k == 0 || k == 3 ? FIN_GUERRIER : FIN_GUERRIERG) + g.img, k == 0 || k == 3 ? 113 + g.d : 144 - g.d,
+				objet((k == 0 || k == 3 ? FIN_GUERRIER : FIN_GUERRIERG) + g.img, PF_VUE + (k == 0 || k == 3 ? 113 + g.d : 144 - g.d),
 					PF_GUER_Y + GUER_H - g.h, 0, g.h, SOL);
 		}
 	// sprites 6-7 de l'original : pic > creature > piege (un seul a la fois)
@@ -2228,7 +2232,9 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	// niveau), sous le heros
 	if (porte_x)
 		objet(OB_PORTE, porte_x, PORTE_Y);
-	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu
+	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu ; zone 10 : la vue
+	// est decalee (PF_VUE)
+	const s16 HEROS_X = ::HEROS_X + (zone == 10 ? PF_VUE : 0);
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
 		s16 dg = direction < 0 ? OB_HEROS_NB : 0;
@@ -2325,6 +2331,8 @@ static void effacer_premier_plan(s32 camera);
 // et le mur a la base de la zone 0 qui lui correspond
 static void composer(s16 b, s32 camera_jeu)
 {
+	if (zone == 10)
+		camera_jeu -= PF_VUE;					// (zone 10 : vue decalee, src/finale.inl)
 	s32 camera = camera_jeu;
 #ifdef ANCRES
 	const s16 tf = zone == 10;					// (table des intervalles : la plaine, ou la zone 10)
@@ -2352,7 +2360,7 @@ static void composer(s16 b, s32 camera_jeu)
 		for (s16 i = 0; i < NA; i++)
 		{
 			s32 a = ancres[i][0], bb = ancres[i][1];
-			s32 bmax = tf ? 2L * PF_DROITE + PF_CARTE_DEC : 2L * ZONE4_FIN;	// (camera la plus a droite)
+			s32 bmax = tf ? 2L * PF_DROITE + PF_CARTE_DEC - PF_VUE : 2L * ZONE4_FIN;	// (camera la plus a droite)
 			if (bb > bmax)
 				bb = bmax;
 			s16 ga = a <= 0 ? 0 : (s16)((a + 3) >> 4), gb = (s16)((bb + 3) >> 4) + 16, g0 = (s16)(ga - 8);
@@ -2461,6 +2469,12 @@ static void composer(s16 b, s32 camera_jeu)
 					s16 d = 0;
 					for (s16 i = 0; i < NA; i++)
 					{
+						if (tf && bandes_y0[j + 1] <= ancres_f_y[i])	// (bande au-dessus du premier plan de l'intervalle :
+						{												//  pas ancree, son ecart ne change pas)
+							anc_u[i][j] = 0;
+							anc_d[i][j] = d;
+							continue;
+						}
 						s32 r = ancres[i][2], bb = ancres[i][1];
 						s32 fd = tf ? PF_FOND_DEC - (PF_CARTE_DEC >> 1) : 0;	// (base du fond d'une camera du premier
 						s16 u = (s16)((decalage16(j, (u16)((r >> 1) + fd)) + d - (r + 19) % 320 + 640) % 320);	//  plan)
@@ -2478,6 +2492,8 @@ static void composer(s16 b, s32 camera_jeu)
 			{
 				if (camera <= ancres[i][1])
 				{
+					if (tf && y1 <= ancres_f_y[i])		// (zone 10 : bande au-dessus du premier plan de l'intervalle)
+						break;
 					o = (s16)((c + anc_u[i][k]) % 320);
 					dans = true;
 #ifdef PLAINE_1M
