@@ -370,10 +370,13 @@ def objets1m(d, une=2, prefixe="OBJZ"):
         zones = bytes([255]) * nb
     heros = set(range(cst["OB_HEROS"], cst["OB_HEROS"] + cst["OB_HEROS_NB"]))
     heros |= set(range(cst["OB_EXT"], cst["OB_EXT"] + cst["OB_EXT_NB"]))
-    if une is not None:                  # (une variante : celle de la zone une, dans les 4 decalages ; le heros garde les
-        for i in set(range(nb)) - heros:  #  siennes : sa tete, au saut, monte dans la zone 1)
-            ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])
-            struct.pack_into(">4L", rep, 28 * i + 8, *[ov[une]] * 4)
+    if une is not None:                  # (une variante : celle de la zone une, dans les 4 decalages ; le heros garde
+        for i in range(nb):              #  celles des zones 1 (sa tete au sommet d'un saut) et 2 ; la zone 3 (ses pieds,
+            ov = struct.unpack(">4L", rep[28 * i + 8:28 * i + 24])   #  lignes 170-174) prend celle de la zone 2 (choix
+            if i in heros:                                            #  du proprietaire, 2026-10-17, pour TOS 2.06)
+                struct.pack_into(">4L", rep, 28 * i + 8, ov[0], ov[1], ov[2], ov[2])
+            else:
+                struct.pack_into(">4L", rep, 28 * i + 8, *[ov[une]] * 4)
     morceaux = {255: {}, 0: {}, 4: {}}    # zone -> {debut -> longueur} (plans d'une variante, masque) des images gardees
     for i in range(nb):
         w, h, om = struct.unpack(">HHL", rep[28 * i:28 * i + 8])

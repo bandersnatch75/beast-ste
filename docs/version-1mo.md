@@ -543,3 +543,18 @@ Memoire libre au lancement (1 Mo, programme charge, `BEAST1MJ`) : TOS 1.62 765 3
   et la place du code des modes "nickel" / surbalayage (`codegen_space`, 2 x 2 304) : ni l'une ni l'autre ne servent au
   jeu (mode STLow200, liste d'affichage a lui). Variantes 1 Mo : copie modifiee de display.s et dispxs.s
   (`build/agt1m`, Makefile `DISPLAY_1M`), liee avant la bibliotheque : 928 octets ; +10,5 Ko libres (1.62 : 775 818).
+- Heros en deux variantes de couleur (choix du proprietaire) : zones 1 (sa tete au sommet d'un saut) et 2 ; la zone 3
+  (ses pieds, lignes 170-174) prend celle de la zone 2 (`compacte.py objets1m`, aussi OBJF1M) ; une seule variante
+  rendait sa tete blanchatre au sommet des sauts (variantes `PLAINESJ`/`SK` toutes les variantes, `PLAINEUJ`/`UK` :
+  identiques au saut). OBJ1M 174 824 -> 156 936 ; tampon du heros retourne 3 072 -> 2 176 octets.
+- Souterrains : sauvegardes sous les objets 30 -> 20 Ko par tampon (mesures `SOUT1MZ*`, `-DSAUVE_MESURE` : m $248 ;
+  boss du jetpack 16 752 au plus, explosion du monstre 15 216, gardien 12 880, hydre 12 120). Jumelles identiques
+  (sauf `XL` : le defaut connu de la ligne 16).
+- **Le jeu complet tient sous TOS 1.62, EmuTOS et TOS 2.06 sur 1 Mo** (marges, `MEM_TAS` : m $230) :
+  | | 1.62 | EmuTOS | 2.06 |
+  |---|---|---|---|
+  | plaine | 30,1 Ko | 16,1 Ko | 4,7 Ko |
+  | chateau | 45,9 Ko | 31,9 Ko | 20,5 Ko |
+  | jetpack | 74,9 Ko | 61,0 Ko | 49,6 Ko |
+  | zone 10 | 150,6 Ko | 136,7 Ko | 125,3 Ko |
+  Intro, titre, chateau verifies a l'image sous 2.06 et EmuTOS (scripts : `TOS=206`, `TOS=` pour EmuTOS).

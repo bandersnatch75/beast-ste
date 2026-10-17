@@ -2067,7 +2067,8 @@ static const u8 *heros_retourne(s16 img, s16 img_n, u8 *buf, s32 taille, s16 &de
 	deja = img;
 	return buf;
 }
-static u8 ret_heros[3072], ret_ext[640];		// (le plus grand : heros 2 944 octets, extension 512 ; trop petit : pas dessinee)
+static u8 ret_heros[2176], ret_ext[640];		// (le plus grand : heros 2 112 octets, deux variantes de couleur ; extension 512 ;
+												//  trop petit : pas dessinee)
 #endif
 
 #ifdef PLAINE_1M

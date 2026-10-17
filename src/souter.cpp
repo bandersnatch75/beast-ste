@@ -205,8 +205,12 @@ struct passe_t
 	s16 debut;									// 1 : le premier mot dessine est le mot 0 de l'objet
 };
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis le fond)
+#ifdef SOUTER_1M								// (1 Mo, mesures : boss du jetpack 16 752 octets au plus, explosion du monstre de
+static const int TRACES = 64, SAUVE_TAILLE = 20 * 1024;	//  la zone 2 15 216, gardien 12 880, hydre 12 120 ; -DSAUVE_MESURE :
+#else													//  m $248 ; SOUT1MZ*)
 static const int TRACES = 64, SAUVE_TAILLE = 30 * 1024;	// (heros, extension, creature ; monstre de la zone 2 : 12 groupes de 150
 																//  lignes ; explosion : 26 eclats de 3 groupes x 30 lignes)
+#endif
 #ifdef SOUTER_OVL								// (module charge a la demande : dans le tas, alloue a l'entree, souterrain)
 static trace_t (*traces)[TRACES];
 #else
@@ -967,6 +971,13 @@ static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0
 			copie_rect(pa.dst, pas, d_sauve, 8 * pa.mots, t.nlongs, n);
 			t.sauve = d_sauve;
 			d_sauve += taille;
+#ifdef SAUVE_MESURE
+			{							// (mesure : le plus de sauvegardes dans une image, m $248 ; tentatives refusees : $24c)
+				u32 u = (u32)(d_sauve - sauve[b]);
+				if (u > *(volatile u32 *)0x248)
+					*(volatile u32 *)0x248 = u;
+			}
+#endif
 		}
 		objet_passe(&pa);
 		L = z;
