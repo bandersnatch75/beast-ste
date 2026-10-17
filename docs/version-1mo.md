@@ -533,3 +533,13 @@ etapes (`INTRO_ETAPES` : m $250, `BEAST1MN` et `BEASTN4`) : identiques a la vers
   meme position) : l'original le fait avancer dans son interruption VBL, le reste dans la boucle principale (qui
   ralentit quand l'image est lourde) ; ici tout est a 50 Hz : `PROJ_PAS` = 2 pas par tick (arbre.inl ; aussi en 4 Mo).
   (Les etats sauvegardes ne mesurent pas la cadence de l'original : le TOD du CIA y est fige.)
+
+## Memoire pour TOS 2.06 et EmuTOS (2026-10-17)
+Memoire libre au lancement (1 Mo, programme charge, `BEAST1MJ`) : TOS 1.62 765 338, EmuTOS 751 392 (-13,9 Ko), TOS 2.06
+739 998 (-25,3 Ko). Marge de la plaine sous 1.62 : 0,8 Ko ; du chateau : 12,7 Ko. Inventaire du tas de la plaine
+(`BEAST1ML`, `-DMEM_ALLOCS` : chaque allocation) : PLAIN1M 217 860, OBJ1M 198 364, copies du fond `fond0b` 97 920, son
+83 396, `anc_buf` 48 960, rubans 2 x 35 816, mur, bandeau, sauvegardes 2 x 12 780, divers 16 556.
+- AGT `display.o` : 11,4 Ko non initialises dont les 40 lignes noires de la console de debogage (`rsilence_`, 6,6 Ko)
+  et la place du code des modes "nickel" / surbalayage (`codegen_space`, 2 x 2 304) : ni l'une ni l'autre ne servent au
+  jeu (mode STLow200, liste d'affichage a lui). Variantes 1 Mo : copie modifiee de display.s et dispxs.s
+  (`build/agt1m`, Makefile `DISPLAY_1M`), liee avant la bibliotheque : 928 octets ; +10,5 Ko libres (1.62 : 775 818).

@@ -382,6 +382,9 @@ static s32 tas_limite;							// (tas_taille ; moins l'ecran de chargement pendan
 void *mem_alloc(long n)							// (aussi pour le moteur des souterrains : src/souter_mod.h)
 {
 	n = (n + 3) & ~3;
+#ifdef MEM_ALLOCS								// (mesure : chaque allocation et son appelant, console ; BEAST1ML)
+	printf("BENCH alloc %ld a %ld par %lx\r\n", n, (long)tas_pos, (long)__builtin_return_address(0));
+#endif
 	if (tas_pos + n > tas_limite)
 	{
 #ifdef MEM_TAS
