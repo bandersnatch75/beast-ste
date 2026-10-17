@@ -411,7 +411,7 @@ LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
 # guerriers de l'arbre, contenu de la zone 10). Constantes : finale.h (FIN_*).
 FIN = False
 FIN_BRUNS = ((0x211, 0x322, 0x433), (0x544, 0x433, 0x322),    # zone 10 : couleurs des chauves-souris, des oiseaux,
-             (0x334, 0x223, 0x112))                            #  du demon aile (bruns sombres sur le STE)
+             (0x334, 0x223, 0x112), (0x343, 0x232, 0x121))     #  du demon aile, de la goule (bruns sombres sur le STE)
 FIN_GRIS = (0x999, 0x656, 0x211)                           # -> gris clair, mauve, brun sombre (creatures)
 
 

@@ -484,6 +484,6 @@ premier plan, que `SANS_ARBRES 3` retirait (le boss aurait ete invisible).
   dessines d'autant plus a droite), comme le puits ; (2) sursaut aux passages parallaxe / ancre (rocher, boss : tout le
   ciel changeait de vitesse) : seules les bandes du fond qui depassent la premiere ligne du premier plan de
   l'intervalle sont ancrees (`ANCRES_FIN_Y0` : chateau 0, rocher 75, boss 100) ; (3) chauves-souris et oiseaux bruns
-  sur le fond brun et rouge (aussi en 4 Mo), puis le demon aile (bleu-violet a l origine) : en gris clair, mauve et
+  sur le fond brun et rouge (aussi en 4 Mo), puis le demon aile (bleu-violet) et la goule (verte) : en gris clair, mauve et
   brun sombre (`FIN_BRUNS` -> `FIN_GRIS`,
   make_objets.py). 8 cas figes toujours identiques (reference, 1 Mo).
