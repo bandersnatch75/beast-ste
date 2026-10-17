@@ -410,9 +410,12 @@ LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
 # systemes B et A, creatures de la zone 10 ; premier plan selon la position de la zone 10 ; squelettes (images des
 # guerriers de l'arbre, contenu de la zone 10). Constantes : finale.h (FIN_*).
 FIN = False
-FIN_BRUNS = ((0x211, 0x322, 0x433), (0x544, 0x433, 0x322),    # zone 10 : couleurs des chauves-souris, des oiseaux,
-             (0x334, 0x223, 0x112), (0x343, 0x232, 0x121))     #  du demon aile, de la goule (bruns sombres sur le STE)
-FIN_GRIS = (0x999, 0x656, 0x211)                           # -> gris clair, mauve, brun sombre (creatures)
+# zone 10 : creatures brunes ou sombres sur le fond brun et rouge (choix du proprietaire, 2026-10-17) : couleurs de la
+# fiche -> de la plus claire a la plus sombre, couleurs de la bande des montagnes
+FIN_RECOLORE = {(0x211, 0x322, 0x433): (0x999, 0x656, 0x211),     # chauves-souris : gris clair, mauve, brun sombre
+                (0x544, 0x433, 0x322): (0x999, 0x656, 0x211),     # oiseaux
+                (0x334, 0x223, 0x112): (0x999, 0xA00, 0x211),     # demon aile (bleu-violet) : rouge
+                (0x343, 0x232, 0x121): (0x999, 0xA00, 0x211)}     # goule (verte) : rouge
 
 
 def creatures(imgs, cst):
@@ -499,11 +502,10 @@ def creatures(imgs, cst):
         if os.environ.get("TOUTES_ZONES"):  # verification : toutes les variantes (avant le 2026-10-13)
             zs = None
         c29 = list(coul[:3])
-        if FIN and sorted(c29) in [sorted(b_) for b_ in FIN_BRUNS]:
-            # zone 10 : chauves-souris et oiseaux, bruns sur le fond brun et rouge (choix du proprietaire, 2026-10-17) :
-            # en gris clair et mauve, de la plus claire a la plus sombre (couleurs de la bande des montagnes)
+        rec = next((v for k_, v in FIN_RECOLORE.items() if sorted(k_) == sorted(c29)), None) if FIN else None
+        if rec:                          # (zone 10 : FIN_RECOLORE)
             lum = sorted(range(3), key=lambda k_: -sum((c29[k_] >> s_) & 15 for s_ in (0, 4, 8)))
-            for k_, c_ in zip(lum, FIN_GRIS):
+            for k_, c_ in zip(lum, rec):
                 c29[k_] = c_
         c25 = [c or ma.HEROS_PAL[9 + k] for k, c in enumerate(coul[3:])]
         if att == 1:  # attaches : 16 couleurs (heros ; 25-27 et 29-31 de la fiche)

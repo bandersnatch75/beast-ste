@@ -231,6 +231,7 @@ static u32 *ctab;								// tuiles compilees : [variante 3][tuile][ligne 25] adr
 static u8 *fond0;								// fond, version 0, 320 octets par ligne (mode B) : l'original
 #ifdef PLAINE_1M
 static s16 anc_calc = -1;						// (1 Mo) intervalle ancre dont anc_buf a le fond (composer)
+static s16 anc_prep_i = -1, anc_prep_y;			// (1 Mo) preparation de anc_buf en cours : intervalle, prochaine ligne
 static const u8 *fondh;							// (1 Mo) l'herbe, lignes 175-199 : version 0, 42 groupes par ligne
 static const int HERBE_PAS = 42 * 8;
 static u8 *anc_buf;								// (1 Mo) fond ancre : lignes 0-174, chaque bande a la version de son decalage
@@ -661,7 +662,7 @@ static bool preparer()
 	// compacte.py plaine1m)
 	const u32 *ix = (const u32 *)ttypes;
 	anc_buf = (u8 *)alloc((s32)(AP_H - FOND_Y0) * ANC_PAS);	// (sans les lignes du bandeau : virtuel, comme fond)
-	anc_calc = -1;
+	anc_calc = anc_prep_i = -1;
 	if (!anc_buf)
 		return false;
 	anc_buf -= (s32)FOND_Y0 * ANC_PAS;
@@ -1757,8 +1758,9 @@ static u32 essai_n[2];
 #endif
 
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis fond0)
-#ifdef PLAINE_1M								// (1 Mo, mesures : 27 traces, 2592 octets de sauvegardes au plus ; au-dela,
-static const int TRACES = 64, SAUVE_TAILLE = 4000;	//  l'objet n'est pas dessine ; docs/version-1mo.md)
+#ifdef PLAINE_1M								// (1 Mo, mesures : 27 traces, 2592 octets de sauvegardes au plus, zone 10 :
+static const int TRACES = 64, SAUVE_TAILLE = 3400;	//  2624, -DSAUVE_MESURE ; au-dela, l'objet n'est pas dessine ;
+												//  docs/version-1mo.md)
 #else
 static const int TRACES = 200, SAUVE_TAILLE = 16000;
 #endif
@@ -1933,6 +1935,13 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 #endif
 					t.sauve = d_sauve;
 					d_sauve += taille;
+#ifdef SAUVE_MESURE
+					{							// (mesure : le plus de sauvegardes dans une image, m $240 du debogueur)
+						u32 u = (u32)(d_sauve - (d_sauve_fin - SAUVE_TAILLE));
+						if (u > *(volatile u32 *)0x240)
+							*(volatile u32 *)0x240 = u;
+					}
+#endif
 				}
 			}
 			if (ok && (u32)p.mots * n <= sizeof(masque_tampon) / 2)
@@ -2327,6 +2336,54 @@ static void preparer_palettes_objets()
 
 static void effacer_premier_plan(s32 camera);
 
+#ifdef ANCRES
+static s16 anc_ut[2][NA_MAX][16], anc_dt[2][NA_MAX][16];	// fond ancre, par table (plaine, zone 10) : position de chaque
+static bool anc_faits[2];									//  bande par rapport au premier plan ; ecart apres l'intervalle
+#endif
+#ifdef PLAINE_1M
+// (1 Mo) fond ancre de l'intervalle i dans anc_buf : chaque bande a sa version (Blitter), n lignes de plus au plus ;
+// anc_calc : l'intervalle prepare (-1 au chargement de la plaine : anc_buf neuf). Prepare par tranches avant d'entrer
+// dans l'intervalle (composer : ANC_TRANCHE lignes par image ; en une fois, ~150 lignes : une image en retard, un
+// a-coup a la premiere entree)
+#ifndef ANC_TRANCHE
+#define ANC_TRANCHE 24							// (-DANC_TRANCHE=0 : sans preparation a l'approche, pour mesurer)
+#endif
+static bool anc_preparer(s16 (*anc_u)[16], s16 i, s16 n)
+{
+	if (anc_calc == i)
+		return true;
+	if (anc_prep_i != i)
+	{
+		anc_calc = -1;							// (anc_buf va changer)
+		anc_prep_i = i;
+		anc_prep_y = FOND_Y0;					// (lignes du bandeau : pas dans anc_buf)
+	}
+	s16 j = 0;
+	while (anc_prep_y < AP_H && n > 0)
+	{
+		while (bandes_y0[j + 1] <= anc_prep_y)
+			j++;
+		s16 ya = anc_prep_y, yb = bandes_y0[j + 1] < AP_H ? bandes_y0[j + 1] : AP_H;
+		if (yb > ya + n)
+			yb = ya + n;
+		u8 *src = (u8 *)fond + (s32)ya * FOND0_LIGNE, *dst = anc_buf + (s32)ya * ANC_PAS;
+		s16 sv = anc_u[i][j] & 15;
+		if (sv)
+			fond_version_une(src, (u32)(yb - ya), FOND0_LIGNE, (u32)(dst - src), (u32)sv);
+		else
+			for (s32 q = 0; q < (s32)(yb - ya) * FOND0_LIGNE / 4; q++)
+				((u32 *)dst)[q] = ((const u32 *)src)[q];
+		n -= yb - ya;
+		anc_prep_y = yb;
+	}
+	if (anc_prep_y < AP_H)
+		return false;
+	anc_calc = i;
+	anc_prep_i = -1;
+	return true;
+}
+#endif
+
 // camera : celle du jeu (2 x base) ; zone 10 (src/finale.inl) : le premier plan d'une camera decalee (cr), le fond
 // et le mur a la base de la zone 0 qui lui correspond
 static void composer(s16 b, s32 camera_jeu)
@@ -2458,8 +2515,6 @@ static void composer(s16 b, s32 camera_jeu)
 		// (le fond n'est plus a la position de l'original apres un intervalle de reference a : invisible)
 		if (y0 < AP_H)							// (zone 10 aussi : 1 Mo, le premier plan lit le fond ancre)
 		{
-			static s16 anc_ut[2][NA_MAX][16], anc_dt[2][NA_MAX][16];	// position par rapport au premier plan ; ecart
-			static bool anc_faits[2];									//  apres l'intervalle (par table)
 			s16 (*anc_u)[16] = anc_ut[tf], (*anc_d)[16] = anc_dt[tf];
 			bool &anc_fait = anc_faits[tf];
 			if (!anc_fait)
@@ -2497,27 +2552,8 @@ static void composer(s16 b, s32 camera_jeu)
 					o = (s16)((c + anc_u[i][k]) % 320);
 					dans = true;
 #ifdef PLAINE_1M
-					// (1 Mo) fond ancre de l'intervalle i : chaque bande a sa version (Blitter) ; anc_calc : -1 au
-					// chargement de la plaine (anc_buf neuf : retour d'un souterrain)
-					if (anc_calc != i)
-					{
-						for (s16 j = 0; j < nb_bandes && bandes_y0[j] < AP_H; j++)
-						{
-							s16 ya = bandes_y0[j], yb = bandes_y0[j + 1] < AP_H ? bandes_y0[j + 1] : AP_H;
-							if (ya < FOND_Y0)			// (lignes du bandeau : pas dans anc_buf)
-								ya = FOND_Y0;
-							if (ya >= yb)
-								continue;
-							u8 *src = (u8 *)fond + (s32)ya * FOND0_LIGNE, *dst = anc_buf + (s32)ya * ANC_PAS;
-							s16 sv = anc_u[i][j] & 15;
-							if (sv)
-								fond_version_une(src, (u32)(yb - ya), FOND0_LIGNE, (u32)(dst - src), (u32)sv);
-							else
-								for (s32 q = 0; q < (s32)(yb - ya) * FOND0_LIGNE / 4; q++)
-									((u32 *)dst)[q] = ((const u32 *)src)[q];
-						}
-						anc_calc = i;
-					}
+					// (1 Mo) fond ancre de l'intervalle i (le reste, s'il n'a pas ete prepare avant d'y entrer)
+					anc_preparer(anc_u, i, AP_H);
 #endif
 					break;
 				}
@@ -2558,6 +2594,28 @@ static void composer(s16 b, s32 camera_jeu)
 #endif
 		cfg.nb++;
 	}
+#if defined(PLAINE_1M) && defined(ANCRES)
+	{											// (1 Mo) hors des intervalles ancres : celui qui approche (a moins de 640 px)
+		s16 proche = -1;						//  est prepare par tranches (anc_preparer)
+		s32 dmin = 640;
+		for (s16 i = 0; i < NA; i++)
+		{
+			s32 dist = camera < ancres[i][0] ? ancres[i][0] - camera : camera > ancres[i][1] ? camera - ancres[i][1] : -1;
+			if (dist < 0)
+			{
+				proche = -1;
+				break;
+			}
+			if (dist < dmin)
+			{
+				dmin = dist;
+				proche = i;
+			}
+		}
+		if (proche >= 0 && anc_faits[tf] && ANC_TRANCHE)
+			anc_preparer(anc_ut[tf], proche, ANC_TRANCHE);
+	}
+#endif
 	PROF(1);
 #if BENCH_PARTIE != 9
 #ifdef ANCRES
@@ -2589,10 +2647,13 @@ static void composer(s16 b, s32 camera_jeu)
 #endif
 				bl[y].src = &cfg.b[k].src;
 			}
-		for (s16 w = w0; w < w0 + NG; w++)
+		s16 r0 = tf ? ancres_f_y[anc_i] / (AP_H / RANGEES) - 1 : 0;	// (zone 10 : rangees au-dessus du premier plan de
+		if (r0 < 0)										//  l'intervalle, vides : lignes du fond, jamais lues dans le
+			r0 = 0;										//  ruban, sauf la derniere ligne au-dessus : une rangee de
+		for (s16 w = w0; w < w0 + NG; w++)				//  marge)
 			if (w < pa || w >= pa + NG)
 				COMPOSER_BORD(r + 8 * (s32)w, carte_r + (s32)(w >> 1) * RANGEES, w & 1, bl, 8 * (w - w0),
-					RANGEES, 0, 1);
+					RANGEES - r0, r0, 1);
 	}
 	if (!meme)
 		anc_prec[b] = en_titre ? -1 : anc_i;
@@ -3422,6 +3483,8 @@ int AGT_EntryPoint()
 	static u32 etalon_vbl;
 #if BENCH_TOUR
 	static long tour_hist[8], tour_vbl;
+	static s32 tour_lent_cam[256];				// (images de 4 VBL et plus : camera, duree)
+	static s16 tour_lent_d[256], tour_lent_n;
 #endif
 
 	{
@@ -3494,6 +3557,11 @@ int AGT_EntryPoint()
 					s16 d = (s16)(v_prec - g_vbl);
 					tour_hist[d > 7 ? 7 : d]++;
 					tour_vbl += d;
+					if (d >= 4 && tour_lent_n < 256 && camera >= 2500)
+					{
+						tour_lent_cam[tour_lent_n] = camera;
+						tour_lent_d[tour_lent_n++] = d;
+					}
 				}
 				v_prec = g_vbl;
 				if (camera >= BENCH_FIN || camera <= BENCH_DEBUT)
@@ -3734,6 +3802,10 @@ int AGT_EntryPoint()
 			tour_vbl * 100 / n % 100);
 		for (s16 k = 0; k < 8; k++)
 			printf(" %ld", tour_hist[k]);
+		printf("\r\n");
+		printf("BENCH images lentes (camera:VBL) :");
+		for (s16 k = 0; k < tour_lent_n; k++)
+			printf(" %ld:%d", (long)tour_lent_cam[k], tour_lent_d[k]);
 		printf("\r\n");
 		printf("BENCH affichage : images par duree a l'ecran (0-7 VBL) :");
 		for (s16 k = 0; k < 8; k++)

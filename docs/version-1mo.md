@@ -487,3 +487,14 @@ premier plan, que `SANS_ARBRES 3` retirait (le boss aurait ete invisible).
   sur le fond brun et rouge (aussi en 4 Mo), puis le demon aile (bleu-violet) et la goule (verte) : en gris clair, mauve et
   brun sombre (`FIN_BRUNS` -> `FIN_GRIS`,
   make_objets.py). 8 cas figes toujours identiques (reference, 1 Mo).
+- Couleurs (suite, choix du proprietaire) : chauves-souris et oiseaux en gris clair et mauve, demon aile et goule en
+  rouge (999 / a00 / 211) : `FIN_RECOLORE` (make_objets.py).
+- A-coup a la premiere entree dans le rocher et le boss (une "perte de synchronisation") : mesure (`BEAST1MX`,
+  `BENCH_TOUR` : images de 4 VBL et plus, avec la camera ; `BEAST1MY` : sans la preparation) : 12 + 8 VBL a l'entree du
+  rocher, 11 + 7 au boss (4 Mo : 5-6). (1) Le fond ancre (`anc_buf`, ~150 lignes au Blitter) est prepare par tranches de
+  24 lignes par image a l'approche de l'intervalle (`anc_preparer`, a moins de 640 px) ; (2) en zone 10, le ruban d'un
+  intervalle n'est compose qu'a partir de la rangee au-dessus de son premier plan (rocher : rangees 2-6, boss : 3-6).
+  Apres : 6 + 7 VBL au rocher, 5 + 6 au boss. Identique.
+- Memoire : la plaine 1 Mo n'avait plus de marge (158 octets dans `BEAST1MD`) ; sauvegardes sous les objets 4 000 ->
+  3 400 octets par tampon (mesure en zone 10 : 2 624 au plus, `-DSAUVE_MESURE` : m $240 ; plaine : 2 592) : marge 898
+  octets.
