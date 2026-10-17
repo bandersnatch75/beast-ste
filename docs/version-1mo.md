@@ -419,3 +419,6 @@ par zone.
   de place) ; sauvegardes a la taille mesuree. Puis le chateau (images 477 Ko), le jetpack, la zone 10, l'intro.
 - 2026-10-17 : module (1 Mo) : tampons d'image alloues apres la fin de l'ecran de chargement (`tampons_allouer`), le
   haut du tas rendu : +54 Ko de place pendant la lecture. `BEAST1MD` : entree, souterrain, sortie.
+- 2026-10-17 : images retournees du heros (24), des extensions (3) et des objets en main (8 + 10) fabriquees au dessin
+  (`img_entree` : deux tampons de 4 Ko, corps et extension ; entree du fichier : plans `$ffffffff`, masque = rang de
+  l'image normale ; `compacte.py souter1m`) : -29,6 Ko par fichier. Identique.

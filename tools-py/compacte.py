@@ -196,6 +196,34 @@ def souter1m(d):
         blocs[td] = b"".join(tdat[t, :, :, :12].tobytes() for t in gard)
         blocs[lm] = rang.tobytes()
         print(f"souter1m : tuiles gardees {len(gard)} ({len(blocs[td])} octets)")
+    # images retournees du heros, des extensions et des objets en main (memes rangs dans les trois fichiers) : fabriquees
+    # au dessin depuis l'image normale (souter.cpp, img_entree) ; leur entree garde w, h, dx, dy, plans = $ffffffff,
+    # masque = le rang de l'image normale ; leurs donnees sont retirees du bloc IMG
+    img = blocs[9]
+    nimg = min(struct.unpack(">L", img[16 * i + 4:16 * i + 8])[0] for i in range(8)) // 16
+    ret = {}
+    for a_, b_, nb in ((29, 0, 24), (56, 53, 3), (67, 59, 8), (85, 75, 10)):
+        for i in range(nb):
+            ret[a_ + i] = b_ + i
+    rep, morceaux = bytearray(img[:16 * nimg]), {}
+    for i in range(nimg):
+        w, h, op, om = struct.unpack(">HHLL", img[16 * i:16 * i + 12])
+        if i in ret:
+            continue
+        morceaux[op] = w * h * 8
+        morceaux[om] = (w + 2) * h * 2
+    data, remap = bytearray(), {}
+    for o in sorted(morceaux):
+        remap[o] = 16 * nimg + len(data)
+        data += img[o:o + morceaux[o]]
+    for i in range(nimg):
+        w, h, op, om = struct.unpack(">HHLL", img[16 * i:16 * i + 12])
+        if i in ret:
+            struct.pack_into(">LL", rep, 16 * i + 4, 0xFFFFFFFF, ret[i])
+        else:
+            struct.pack_into(">LL", rep, 16 * i + 4, remap[op], remap[om])
+    print(f"souter1m : images {len(img)} -> {len(rep) + len(data)} octets ({len(ret)} retournees au dessin)")
+    blocs[9] = bytes(rep) + bytes(data)
     ordre = [k for k in range(n) if k != 7] + [7]   # (FOND en dernier : rendu au tas apres sa copie, souter.cpp)
     off, res = 4 * n, [0] * n
     for k in ordre:

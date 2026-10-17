@@ -700,6 +700,86 @@ static inline u32 ll(const u8 *p) { return *(const u32 *)p; }
 // fin de l'anneau ; B : fond du tampon) ; ce qu'elle recouvre dans le ruban est sauve (heros_effacer le remet).
 static u8 *d_sauve;
 static const int IMG_ENTREE = 16;				// repertoire IMG : w, h, plans, masque, dx, dy (images recadrees)
+#ifdef SOUTER_1M
+// (1 Mo) images retournees du heros, des extensions et des objets en main : le fichier n'a que leur entree (w, h, dx, dy ;
+// plans = $ffffffff, masque = rang de l'image normale : compacte.py souter1m) ; fabriquees dans un tampon (le corps, ou
+// l'extension : dessines dans la meme image), refait quand l'image change : groupes dans l'ordre inverse, bits retournes
+// (comme heros_retourne de la plaine) ; l'image retournee est recadree sur ses pixels : le bloc commence 16 w - (colonne
+// apres le dernier pixel) plus a gauche
+static u8 rev8[256];
+static u8 ret_buf[2][4096];
+static s16 ret_img[2] = { -1, -1 };
+static const u8 *img_entree(s16 img)
+{
+	const u8 *ef = img_dat + IMG_ENTREE * img;
+	if (ll(ef + 4) != 0xffffffffUL)
+		return ef;
+	s16 k = img >= SO_EXT ? 1 : 0;
+	u8 *buf = ret_buf[k];
+	if (ret_img[k] == img)
+		return buf;
+	if (!rev8[1])
+		for (s16 i = 0; i < 256; i++)
+		{
+			u8 r = 0;
+			for (s16 j = 0; j < 8; j++)
+				if (i & (1 << j))
+					r |= (u8)(0x80 >> j);
+			rev8[i] = r;
+		}
+	const u8 *en = img_dat + IMG_ENTREE * (s16)ll(ef + 8);
+	s16 w = lw(en), h = lw(en + 2);
+	const u16 *ms = (const u16 *)(img_dat + ll(en + 8)), *ps = (const u16 *)(img_dat + ll(en + 4));
+	u32 om = IMG_ENTREE + 8, op = om + 2L * (w + 2) * h;	// (8 octets avant le masque : le mot lu d'avance des plans
+	if (op + 8L * w * h > sizeof(ret_buf[0]))				//  tombe dans le masque)
+		return en;
+	s16 col = 0;								// colonne a droite du dernier pixel de l'image
+	for (s16 y = 0; y < h; y++)
+		for (s16 g = w; g >= 1; g--)
+		{
+			u16 m = ms[(s32)y * (w + 2) + g];
+			if (m)
+			{
+				s16 c = 16 * g;
+				while (!(m & 1))
+				{
+					m >>= 1;
+					c--;
+				}
+				if (c > col)
+					col = c;
+				break;
+			}
+		}
+	for (s16 i = 0; i < IMG_ENTREE; i++)
+		buf[i] = ef[i];
+	*(u32 *)(buf + 4) = (u32)(buf + op) - (u32)img_dat;
+	*(u32 *)(buf + 8) = (u32)(buf + om) - (u32)img_dat;
+	*(s16 *)(buf + 12) = (s16)(*(const s16 *)(ef + 12) - (16 * w - col));
+	u16 *md = (u16 *)(buf + om);
+	for (s16 y = 0; y < h; y++, ms += w + 2, md += w + 2)
+	{
+		md[0] = md[w + 1] = 0;
+		for (s16 i = 0; i < w; i++)
+		{
+			u16 m = ms[w - i];
+			md[1 + i] = (u16)((rev8[m & 255] << 8) | rev8[m >> 8]);
+		}
+	}
+	u16 *pd = (u16 *)(buf + op);
+	for (s16 y = 0; y < h; y++, ps += 4 * w, pd += 4 * w)
+		for (s16 i = 0; i < w; i++)
+			for (s16 p = 0; p < 4; p++)
+			{
+				u16 m = ps[4 * (w - 1 - i) + p];
+				pd[4 * i + p] = (u16)((rev8[m & 255] << 8) | rev8[m >> 8]);
+			}
+	ret_img[k] = img;
+	return buf;
+}
+#else
+static inline const u8 *img_entree(s16 img) { return img_dat + IMG_ENTREE * img; }
+#endif
 
 // lignes [l0, l0 + h) de l'image d'origine (h < 0 : jusqu'a la fin), son pixel 0 en x et sa ligne l0 en y -> les memes
 // pour l'image recadree (coin dx, dy dans l'origine) ; faux s'il ne reste aucune ligne
@@ -720,7 +800,7 @@ static bool recadrer(const u8 *e, s16 &x, s16 &y, s16 &l0, s16 &h)
 
 static void dessiner_image(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, s16 l0 = 0, s16 h = -1, s16 coul = -1)
 {
-	const u8 *e = img_dat + IMG_ENTREE * img;
+	const u8 *e = img_entree(img);
 	if (!recadrer(e, x, y, l0, h))
 		return;
 	s16 w = lw(e);
@@ -876,7 +956,7 @@ static void image_derriere(s16 b, s16 cam, s16 y0, s16 img, s16 x, s16 y, bool h
 	dessiner_image(b, cam, y0, img, x, y, l0, h, coul);
 	if (!haut && !bas)
 		return;
-	const u8 *e = img_dat + IMG_ENTREE * img;
+	const u8 *e = img_entree(img);
 	if (!recadrer(e, x, y, l0, h))
 		return;
 	s16 wpx = 16 * lw(e), ya = haut ? y : 150, yz = bas ? y + h : 150;
@@ -1026,7 +1106,7 @@ static void heros_dessiner(s16 b, s16 cam, s16 y0)
 // a change depuis la derniere image de ce tampon
 static void image_fixe(u8 *tampon, s16 img, s16 x, s16 y)
 {
-	const u8 *e = img_dat + IMG_ENTREE * img;
+	const u8 *e = img_entree(img);
 	x += lw(e + 12);
 	y += lw(e + 14);
 	s16 w = lw(e), s = x & 15;
