@@ -417,3 +417,5 @@ par zone.
   systeme B, chenilles, guerriers ; zones 2-3 : jeu 1, creatures, systeme B, monstre ; ~220 Ko chacun, relus aux
   passages : -217 Ko) ; heros retourne au dessin (-34 Ko) ; tampons d'image alloues apres l'ecran de chargement (+54 Ko
   de place) ; sauvegardes a la taille mesuree. Puis le chateau (images 477 Ko), le jetpack, la zone 10, l'intro.
+- 2026-10-17 : module (1 Mo) : tampons d'image alloues apres la fin de l'ecran de chargement (`tampons_allouer`), le
+  haut du tas rendu : +54 Ko de place pendant la lecture. `BEAST1MD` : entree, souterrain, sortie.

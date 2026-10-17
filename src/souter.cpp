@@ -1852,6 +1852,77 @@ static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banq
 }
 #endif
 
+// tampons d'image (rubans, fond noir, bandeaux, sauvegardes, listes...) ; module charge a la demande (1 Mo) : apres la
+// fin de l'ecran de chargement, qui occupe le haut du tas pendant la lecture (souterrain, plaine.cpp)
+static bool tampons_allouer()
+{
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		u8 *m = (u8 *)alloc(ruban_taille() + 512);
+		if (!m)
+			return false;
+		ruban[b] = (u8 *)(((u32)m + 256 + 255) & ~255);	// (256 octets avant : fenetre qui commence avant la colonne 0)
+	}
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		if (!b)
+		{
+#ifdef SOUTER_1M
+			fond_noir = (u8 *)alloc(FOND_LIGNE);	// (1 Mo : une ligne, relue : so_pleins_t.pas = 0)
+			if (!fond_noir)
+				return false;
+			memset(fond_noir, 0, FOND_LIGNE);
+#else
+			fond_noir = (u8 *)alloc((s32)FOND_LIGNE * (FH + 2 * SO_PAD));
+			if (!fond_noir)
+				return false;
+			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
+#endif
+		}
+#ifdef SOUTER_1M
+		fondb[b] = 0;							// (1 Mo : pas de mode B)
+#elif FOND_COLLE
+		// (dans la place des versions decalees 4-15, inutiles : le motif repete, FOND_PERIODE + FH lignes)
+		fondb[b] = (u8 *)fond + (u32)FOND_LIGNE * (4 * FH + b * (FOND_PERIODE + FH));
+		memcpy(fondb[b], fond, (u32)FOND_LIGNE * (FOND_PERIODE + FH));
+#else
+		fondb[b] = (u8 *)alloc((s32)FOND_LIGNE * FH);
+		if (!fondb[b])
+			return false;
+		memcpy(fondb[b], fond, (s32)FOND_LIGNE * FH);
+#endif
+	}
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		u8 *m = (u8 *)alloc(BANDEAU_LIGNE * Y_DECOR + 256);
+		if (!m)
+			return false;
+		bandeau[b] = (u8 *)(((u32)m + 255) & ~255);
+		memset(bandeau[b], 0, BANDEAU_LIGNE * Y_DECOR);
+	}
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		sauve[b] = (u8 *)alloc(SAUVE_TAILLE);
+		listes[b] = (u16 *)alloc(2L * LISTE_MOTS);
+		if (!sauve[b] || !listes[b])
+			return false;
+	}
+	masque_tampon = (u16 *)alloc(2L * NG * SO_FH);
+	if (!masque_tampon)
+		return false;
+	noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
+	if (!noir_lignes)
+		return false;
+	memset(noir_lignes, 0, 92L * RUBAN_LIGNE + 16);
+	{
+		static const u16 pb[8] = SO_BANDEAU_PAL;
+		for (s16 b = 0; b < NB_TAMPONS; b++)
+			for (s16 k = 0; k < 16; k++)
+				pal_bandeau[b][k] = k < 8 ? pb[k] : pal[k];
+	}
+	return true;
+}
+
 #ifdef SOUTER_MODULE
 static souter_param_t *so_param;				// (jeu complet : entree, energie, difficulte ; au retour : sortie, energie)
 static u16 so_liste_noire[12];					// liste sans entree, palette noire : montree avant de rendre la main (le tas
@@ -1888,70 +1959,10 @@ static int souter_principal()
 	if (!charger_son(fichier[0]))				// (CHATEAU.BIN, JETPACK.BIN : leurs banques)
 		return echec("son des souterrains : lecture impossible");
 #endif
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-	{
-		u8 *m = (u8 *)alloc(ruban_taille() + 512);
-		if (!m)
-			return echec("memoire insuffisante");
-		ruban[b] = (u8 *)(((u32)m + 256 + 255) & ~255);	// (256 octets avant : fenetre qui commence avant la colonne 0)
-	}
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-	{
-		if (!b)
-		{
-#ifdef SOUTER_1M
-			fond_noir = (u8 *)alloc(FOND_LIGNE);	// (1 Mo : une ligne, relue : so_pleins_t.pas = 0)
-			if (!fond_noir)
-				return echec("memoire insuffisante");
-			memset(fond_noir, 0, FOND_LIGNE);
-#else
-			fond_noir = (u8 *)alloc((s32)FOND_LIGNE * (FH + 2 * SO_PAD));
-			if (!fond_noir)
-				return echec("memoire insuffisante");
-			memset(fond_noir, 0, (s32)FOND_LIGNE * (FH + 2 * SO_PAD));
-#endif
-		}
-#ifdef SOUTER_1M
-		fondb[b] = 0;							// (1 Mo : pas de mode B)
-#elif FOND_COLLE
-		// (dans la place des versions decalees 4-15, inutiles : le motif repete, FOND_PERIODE + FH lignes)
-		fondb[b] = (u8 *)fond + (u32)FOND_LIGNE * (4 * FH + b * (FOND_PERIODE + FH));
-		memcpy(fondb[b], fond, (u32)FOND_LIGNE * (FOND_PERIODE + FH));
-#else
-		fondb[b] = (u8 *)alloc((s32)FOND_LIGNE * FH);
-		if (!fondb[b])
-			return echec("memoire insuffisante");
-		memcpy(fondb[b], fond, (s32)FOND_LIGNE * FH);
-#endif
-	}
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-	{
-		u8 *m = (u8 *)alloc(BANDEAU_LIGNE * Y_DECOR + 256);
-		if (!m)
-			return echec("memoire insuffisante");
-		bandeau[b] = (u8 *)(((u32)m + 255) & ~255);
-		memset(bandeau[b], 0, BANDEAU_LIGNE * Y_DECOR);
-	}
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-	{
-		sauve[b] = (u8 *)alloc(SAUVE_TAILLE);
-		listes[b] = (u16 *)alloc(2L * LISTE_MOTS);
-		if (!sauve[b] || !listes[b])
-			return echec("memoire insuffisante");
-	}
-	masque_tampon = (u16 *)alloc(2L * NG * SO_FH);
-	if (!masque_tampon)
+#ifndef SOUTER_OVL
+	if (!tampons_allouer())
 		return echec("memoire insuffisante");
-	noir_lignes = (u16 *)alloc(92L * RUBAN_LIGNE + 16);
-	if (!noir_lignes)
-		return echec("memoire insuffisante");
-	memset(noir_lignes, 0, 92L * RUBAN_LIGNE + 16);
-	{
-		static const u16 pb[8] = SO_BANDEAU_PAL;
-		for (s16 b = 0; b < NB_TAMPONS; b++)
-			for (s16 k = 0; k < 16; k++)
-				pal_bandeau[b][k] = k < 8 ? pb[k] : pal[k];
-	}
+#endif
 #ifndef SOUTER_MODULE
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
 #endif
@@ -2008,6 +2019,10 @@ static int souter_principal()
 			so_param->sortie = SO_SORTIE_ECHAP;
 			return 0;
 		}
+#endif
+#ifdef SOUTER_OVL								// (1 Mo : apres l'ecran de chargement, le haut du tas rendu)
+		if (!tampons_allouer())
+			return echec("memoire insuffisante");
 #endif
 		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;
