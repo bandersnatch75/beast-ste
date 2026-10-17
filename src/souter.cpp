@@ -333,9 +333,9 @@ static bool charger(const char *nom)
 	long taille;
 #ifdef SOUTER_1M								// (1 Mo : fond en une version, sans code compile : compacte.py souter1m)
 	nom = nom[0] == 'C' ? "CHAT1M.BIN" : nom[0] == 'J' ? "JET1M.BIN" : "SOUTR1M.BIN";
-	u8 *fond_m = (u8 *)alloc((s32)FOND_LIGNE * (SO_PAD + 3 * FH));	// (le miroir : avant le fichier, dont la fin, le
-	if (!fond_m)																//  bloc FOND, est rendue apres sa copie)
-		return false;
+	u8 *fond_m = (u8 *)alloc((s32)FOND_LIGNE * FH);	// (le fond : avant le fichier, dont la fin, le bloc FOND, est
+	if (!fond_m)										//  rendue apres sa copie ; le miroir est lu a l'envers :
+		return false;									//  fond_bande)
 #endif
 	dat = lire_fichier(nom, &taille);
 	if (!dat)
@@ -346,13 +346,13 @@ static bool charger(const char *nom)
 	fond = dat + offs[SO_FOND];
 #ifdef SOUTER_1M								// (1 Mo : le fichier n'a que la version 0 ; le miroir, ses marges : ici, 3 FH
 	{											//  lignes, ce que la fenetre peut lire : ligne y0 mod 2 FH, puis FH lignes)
-		memcpy(fond_m + (u32)SO_PAD * FOND_LIGNE, fond, (u32)FOND_LIGNE * FH);
+		memcpy(fond_m, fond, (u32)FOND_LIGNE * FH);
 #ifdef SOUTER_OVL								// (le bloc FOND, le dernier du fichier : rendu au tas)
 		mem_rendre((void *)fond);
 #elif !defined(SOUTER_MODULE)
 		Mshrink((void *)dat, (long)(fond - dat));
 #endif
-		fond = fond_m;
+		fond = fond_m - (s32)SO_PAD * FOND_LIGNE;	// (FH lignes ; plus loin : fond += SO_PAD lignes)
 	}
 #else
 	fond_regenerer((u8 *)fond + (u32)SO_PAD * FOND_LIGNE, FH, FOND_LIGNE, (u32)FOND_LIGNE * FH);	// (1-15)
@@ -421,7 +421,7 @@ static bool charger(const char *nom)
 	for (s16 v = 1; v < 4; v++)					// fond colle : version 0 recopiee a la place des versions 1-3 (lignes
 		memcpy((u8 *)fond + (u32)v * FH * FOND_LIGNE, fond, (u32)FH * FOND_LIGNE);	//  0-735 : le fond qui se repete
 												//  verticalement, lu a partir de la ligne FH + y0 mod FH)
-#elif FOND_COLLE == 2
+#elif FOND_COLLE == 2 && !defined(SOUTER_1M)		// (1 Mo : le miroir n'est pas recopie, il est lu a l'envers : fond_bandes)
 	{											// miroir : lignes 0-183 le fond, 184-367 retourne, 368-735 encore une fois ;
 		u8 *f = (u8 *)fond;						//  les SO_PAD lignes de marge avant la ligne 0 : la fin du motif (retourne)
 		for (s16 y = 0; y < FH; y++)
@@ -553,10 +553,55 @@ static void tuiles_animees_dessiner(s16 b, s16 w0, s16 y0)	// cellules visibles 
 #if FOND_COLLE
 static bool fc_tous = true;						// pleins_rect : tous les groupes (sinon les pleins seuls)
 #endif
+#ifdef SOUTER_1M
+// (1 Mo) le fond n'a que ses FH lignes : la ligne r du motif en miroir (periode 2 FH) est la ligne r, ou 2 FH - 1 - r
+// lue a l'envers ; fen_yf : ligne du motif en haut de la fenetre, fen_col : colonne (octets, version 0)
+static s16 fen_yf, fen_col;
+static void fond_bande(s16 a, s16 yz, const u8 **f, s16 *pas, s16 *n)	// lignes du monde [a, yz) : la premiere bande
+{
+	s16 r = (s16)((fen_yf + (a - fen_y0)) % (2 * FH));
+	if (r < 0)
+		r += 2 * FH;
+	s16 phys, run;
+	if (r < FH)
+	{
+		phys = r;
+		run = FH - r;
+		*pas = FOND_LIGNE;
+	}
+	else
+	{
+		phys = 2 * FH - 1 - r;
+		run = 2 * FH - r;
+		*pas = -FOND_LIGNE;
+	}
+	*n = run < yz - a ? run : yz - a;
+	*f = fond + (s32)FOND_LIGNE * phys + fen_col;
+}
+static void pleins_bande(s16 b, s16 wa, s16 wz, s16 ya, s16 yz, const u8 *fy, s16 pas);
+#endif
 static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 {
 	if (wa >= wz || ya >= yz)
 		return;
+#ifdef SOUTER_1M
+	if (!fen_noir)								// (1 Mo : par bandes du miroir)
+	{
+		for (s16 a = ya; a < yz; )
+		{
+			const u8 *f;
+			s16 pas, n;
+			fond_bande(a, yz, &f, &pas, &n);
+			pleins_bande(b, wa, wz, a, a + n, f, pas);
+			a += n;
+		}
+		return;
+	}
+	pleins_bande(b, wa, wz, ya, yz, fond_fen, 0);
+}
+static void pleins_bande(s16 b, s16 wa, s16 wz, s16 ya, s16 yz, const u8 *fy, s16 pas)	// (fy : fond de la ligne ya,
+{																						//  colonne w0)
+#endif
 	static so_pleins_t p;
 	p.anneau = (u32)RUBAN_LIGNE * R;
 	p.ly = ya % 25;
@@ -574,8 +619,13 @@ static void pleins_rect(s16 b, s16 wa, s16 wz, s16 ya, s16 yz)
 #else
 		p.tdata = (const u8 *)tdata + 16 * (w & 1);
 #endif
-		p.pas = fen_noir ? 0 : FOND_LIGNE;		// (souter_tous ; 1 Mo, fond noir : une ligne nulle relue)
-		p.fond = fond_fen + (s32)p.pas * (ya - fen_y0) + 8 * (w - fen_w0);
+#ifdef SOUTER_1M
+		p.pas = pas;							// (souter_tous12 : FOND_LIGNE, a l'envers -FOND_LIGNE ; fond noir : 0)
+		p.fond = fy + 8 * (w - fen_w0);
+#else
+		p.pas = FOND_LIGNE;
+		p.fond = fond_fen + (s32)FOND_LIGNE * (ya - fen_y0) + 8 * (w - fen_w0);
+#endif
 #if FOND_COLLE && !defined(FC_LENT)
 		if (fc_tous)
 #ifdef SOUTER_1M
@@ -1080,6 +1130,10 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 	s16 cf = (s16)((16 * w0 - cam + fcol + 640) % 320);	// colonne du fond au debut du groupe w0
 #if FOND_COLLE
 	s16 yf = (s16)((y0 + fc_dy) % FOND_PERIODE);	// (ligne du fond en haut de la fenetre)
+#ifdef SOUTER_1M
+	fen_yf = yf;
+	fen_col = (s16)(8 * (cf >> 4));
+#endif
 #if FOND_COLLE == 2
 	const u8 *fv = fond + (u32)FOND_LIGNE * yf + 8 * (cf >> 4);	// (cf : multiple de 16, version 0)
 #else
@@ -1254,9 +1308,17 @@ static void composer_fenetre(s16 b, s16 cam, s16 y0, s16 fcol)
 			s16 p = (s16)((y0 + L - Y_DECOR) % R), n = Y_DECOR + EB_SOL - L;
 			if (p + n > R)
 				n = R - p;						// (fin de l'anneau)
-			copie_rect(fond_fen + (s32)FOND_LIGNE * (L - Y_DECOR), FOND_LIGNE,
-				ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0, RUBAN_LIGNE, 2 * NG, n);
-			L += n;
+			const u8 *f;
+			s16 pas, nb;
+			fond_bande(y0 + L - Y_DECOR, y0 + L - Y_DECOR + n, &f, &pas, &nb);	// (une bande du miroir)
+			if (fen_noir)
+			{
+				f = fond_fen;
+				pas = 0;
+				nb = n;
+			}
+			copie_rect(f, pas, ruban[b] + (u16)(RUBAN_LIGNE * p) + 8 * w0, RUBAN_LIGNE, 2 * NG, nb);
+			L += nb;
 		}
 	}
 #endif

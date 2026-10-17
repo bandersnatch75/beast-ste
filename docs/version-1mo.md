@@ -409,3 +409,6 @@ par zone.
   `$d2`-`$d9`), par rang (table a la place de LMASK ; une tuile absente -> la tuile 0) : `souter_tous12`
   (src/compo_sout.s) et l'objet derriere le premier plan. TDATA 205 -> 126 et 115 Ko (arbre), 111 (chateau), 72
   (jetpack). SOUTR1M 810 -> 642 Ko decompresse. Identique.
+- 2026-10-17 : le fond n'a plus que ses 184 lignes (59 Ko au lieu de 185) : le motif en miroir est lu par bandes
+  (`fond_bande`), a l'envers dans la seconde moitie (`so_pleins_t.pas` = -320, `souter_tous12` ; l'explosion :
+  `copie_rect` au pas negatif). Identique.
