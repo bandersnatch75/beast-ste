@@ -308,3 +308,11 @@ lignes), masques des groupes melanges et figes en un mot (`composer_bord1m` le d
 9 paires S/R, `PLAINEUA`-`UQ`, `PLAINEHA`-`HQ`, 7 images figees de la marche dans la foret avec le bandeau (avant /
 apres) ; vitesse 2.32 (2.31). Sur 1 Mo : libre apres les preparations 78 -> **98 Ko** ; tampons d'image 99,6 Ko :
 il manque **1,6 Ko**.
+
+## La plaine tient dans un STE de 1 Mo (2026-10-17)
+Sauvegardes a 4 000 octets par tampon (2 592 mesures au plus) : sur un STE de 1 Mo (`MEMSIZE=1`), `PLAINEXM` charge tout,
+tampons d'image compris : **2,4 Ko de libre**. `PLAINEXV` (tour de la zone 0) tourne sur 1 Mo a la meme vitesse
+(2.31 VBL) ; passages zone 0 -> 4 -> 0 (`PLAINEUH`, `UK`, `UO`, `UQ`) : images de 1 Mo = images de 4 Mo. Identique :
+9 paires S/R, `PLAINEUH`/`UL`/`UO`. Jouer : `MEMSIZE=1 scripts/run.sh PLAINEXP.PRG`.
+Reste pour un jeu complet en 1 Mo : ecran de titre, ecrans de chargement, fin de partie, souterrains, chateau, et la
+marge (TOS reel, accessoires) : 2,4 Ko ne suffiront pas.

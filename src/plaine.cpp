@@ -1666,7 +1666,7 @@ static u32 essai_n[2];
 
 struct trace_t { u8 *dst; s16 pas, nlongs, n; u8 *sauve; };	// sauve = 0 : ligne B (remise depuis fond0)
 #ifdef PLAINE_1M								// (1 Mo, mesures : 27 traces, 2592 octets de sauvegardes au plus ; au-dela,
-static const int TRACES = 64, SAUVE_TAILLE = 6000;	//  l'objet n'est pas dessine ; docs/version-1mo.md)
+static const int TRACES = 64, SAUVE_TAILLE = 4000;	//  l'objet n'est pas dessine ; docs/version-1mo.md)
 #else
 static const int TRACES = 200, SAUVE_TAILLE = 16000;
 #endif
