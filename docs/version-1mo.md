@@ -280,3 +280,15 @@ leurs donnees ne s'entend pas.
   plus de repli) ; bruitages `$30x` identiques (les `$38x` restent muets dans `son.py`) ; enregistrements du STE (Hatari,
   `scripts/son.sh`) : `SONTEST6` / `SONTESTE` (musique 2) enveloppes 0,964, bandes a 0,5 dB ; `SONTESTB` / `SONTESTD`
   (8 bruitages du jeu, `-DBRUITAGES`) 0,999 ; jeu (`PLAINEXO` / `PLAINEXP`, 30 s) : memes niveaux.
+
+## Tampons et programme : mesures (2026-10-17, instrumentation temporaire, `PLAINEXV` zone 0 et un tour de la zone 4)
+| poste | reserve | maximum mesure | proposition | gain |
+|---|---|---|---|---|
+| sauvegardes sous les objets (lignes de mode A : foret, chateau), par tampon | 16 000 | 2 592 (zone 4 : 0) | 6 000 (au-dela : l'objet n'est pas dessine) | 2 x 10 Ko |
+| pile (AGT_CONFIG_STACK, zeroboot : interruptions comprises) | 16 Ko | ~1,4 Ko | 4 Ko | 12 Ko |
+| liste d'affichage (`LISTE_MOTS`), par tampon | 4 096 mots | 809 | 2 048 | 2 x 4 Ko |
+| `masque_tampon` | 6 000 octets | 1 170 ; la plus grande image : 1 700 (rang 257, 9 x 85) | 1 800 (exact) | 4 Ko |
+| traces par tampon (14 octets) | 200 | 27 | 64 | 3,7 Ko |
+Total ~48 Ko. Puis, sans changement d'image, dans PLAIN1M.BIN : lignes 0-21 du fond (sous le bandeau, jamais lues ;
+les versions ancrees en derivent ?) ~7 Ko, PALPF (zone 10) 6 Ko, masques des groupes melanges en mots ~6 Ko : ~19 Ko.
+AGT `display.o` (tire par `shifter_ste`) : `rsilence_` 6,6 Ko, `codegen_space` 4,6 Ko, a voir.
