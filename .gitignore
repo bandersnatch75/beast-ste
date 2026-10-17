@@ -13,6 +13,7 @@ emu/hd/*.DAT
 emu/hd/*.BIN
 emu/hd/*.COR
 emu/hd/*.PCS
+emu/hd/*.OVL
 shots/
 # genere par config.sh d AGT
 hostinfo.txt
