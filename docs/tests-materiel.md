@@ -14,6 +14,13 @@
 - Ecran du materiel : TOS 1.62 / 2.06 (version, annee), Mega STE, STF (message), moniteur monochrome
   (message en haute resolution, texte du TOS : brouille sous Hatari, a voir sur vraie machine), 1 / 2 Mo (message),
   retour au bureau dans la bonne resolution ; bureau en basse resolution (40 colonnes : bloc de 38).
+- **Falcon030 refuse, retour au bureau** (2026-10-24, `bureau_noter` / `bureau_rendre`, src/ecrans.inl) : sur le vrai
+  Falcon (TOS 4.04), message "AN ATARI STE OR MEGA STE", puis une touche : 2 bombes au retour au bureau (AGT avait
+  passe l'ecran en moyenne resolution ST, le GEM revenait dans un mode qui n'etait plus le sien). Maintenant le mode du
+  bureau (VsetMode, ecran, palettes ST et Falcon) est note avant AGT et remis. A verifier : bureau intact, sans bombe,
+  dans ses couleurs, en RGB et en VGA, avec un bureau en mode Falcon (16 ou 256 couleurs, chemin VsetRGB : Hatari
+  impose un bureau compatible ST avec `--auto`, non teste) et en mode compatible ST ; idem sur STE refuse (1 Mo,
+  monochrome) : bureau dans sa resolution d'origine (avant : moyenne resolution, couleurs 1-3 noires).
 - **Ecran de chargement** (`BEASTL.PRG`, ou BEASTSTE.PRG : bouton sur l'ecran de titre) : passage en moyenne
   resolution a la ligne 175 et retour en basse a la ligne 192 (sous Hatari, effet des la ligne precedente ; sur vrai
   STE, a confirmer : la queue des f, g, y doit etre entiere sur la ligne 190) (ecriture de `$ff8260` par la liste, dans la bordure

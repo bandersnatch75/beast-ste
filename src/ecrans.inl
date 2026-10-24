@@ -252,6 +252,46 @@ static long intro_t_corr;
 #define MATERIEL_VBL 150						// ecran du materiel : au moins 3 s (une touche l'abrege)
 #endif
 
+// Bureau tel qu'au lancement, avant AGT (superviseur, par Supexec depuis main) : ecran, resolution, mode du Falcon,
+// palettes ST et Falcon
+static void *bur_log, *bur_phys;
+static s16 bur_rez, bur_mode = -1;			// (bur_mode : Falcon seulement)
+static u16 bur_pal[16];
+static u32 bur_rgb[256];
+
+static long bureau_noter()
+{
+	bur_log = Logbase();
+	bur_phys = Physbase();
+	bur_rez = Getrez();
+	for (s16 c = 0; c < 16; c++)
+		bur_pal[c] = (u16)Setcolor(c, -1);
+	u32 mch;
+	if (cookie(0x5f4d4348, &mch) && (mch >> 16) == 3)	// '_MCH' : Falcon
+	{
+		bur_mode = (s16)VsetMode(-1);
+		VgetRGB(0, 256, bur_rgb);
+	}
+	return 0;
+}
+
+// materiel refuse : retour au bureau dans son mode (le Falcon ne garde pas le mode ST qu'AGT a mis). L'ecran ST
+// (32000 octets) ne depasse pas celui du bureau : VsetScreen en un temps (cf. beast-falcon falcon.i)
+static void bureau_rendre()
+{
+	if (bur_mode >= 0)
+		VsetScreen(bur_log, bur_phys, 3, bur_mode);
+	else
+		Setscreen(bur_log, bur_phys, bur_rez);
+	Setpalette(bur_pal);						// (ecrite a la VBL : avant celle du Falcon)
+	Vsync();
+	if (bur_mode >= 0 && !(bur_mode & 0x80))	// mode du Falcon (en mode compatible ST, STMODES : palette ST seule)
+	{
+		VsetRGB(0, 256, bur_rgb);
+		Vsync();
+	}
+}
+
 static void tos_restaurer()
 {
 	Setscreen(tos_log, tos_phys, tos_rez);
@@ -442,6 +482,8 @@ static bool ecran_materiel()
 		mt_centre(y, "PRESS A KEY TO RETURN TO THE DESKTOP");
 		mt_vider();
 		Bconin(2);
+		mt_txt("\033E\033e");					// (ecran efface, curseur rendu)
+		bureau_rendre();
 		return false;
 	}
 	mt_centre(y, "LOADING...");

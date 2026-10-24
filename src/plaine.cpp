@@ -44,7 +44,22 @@ machine machinestate;
 
 S_SUPER_SSP(AGT_CONFIG_STACK);
 
+#if ECRANS
+// AGT passe en moyenne resolution ST (AGT_EntryPointPre) avant AGT_EntryPoint : le mode du bureau est note avant
+// (bureau_noter, src/ecrans.inl), pour le remettre si le materiel est refuse (sur Falcon, le GEM revenait dans un mode
+// qui n'etait plus le sien : 2 bombes)
+static long bureau_noter();
+#define main agt_main
 AGT_MAIN;
+#undef main
+int main(int argc, char **argv)
+{
+	Supexec(bureau_noter);
+	return agt_main(argc, argv);
+}
+#else
+AGT_MAIN;
+#endif
 
 #ifndef CAMERA
 #define CAMERA (2 * PL_BASE_DEPART)			// depart de l'original : camera $c1c = 2 x base $60e
