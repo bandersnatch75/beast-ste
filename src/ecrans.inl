@@ -240,7 +240,6 @@ static void pcs_palier(const image_pcs_t &p, s16 k)
 
 static void *tos_log, *tos_phys;
 static s16 tos_rez;
-static u16 tos_pal[16];
 
 static const int INTRO_NB = 4;
 static image_pcs_t intro_img[INTRO_NB];
@@ -275,7 +274,8 @@ static long bureau_noter()
 	return 0;
 }
 
-// materiel refuse : retour au bureau dans son mode (le Falcon ne garde pas le mode ST qu'AGT a mis). L'ecran ST
+// retour au bureau dans son mode (fin du jeu, echec au chargement, materiel refuse) : AGT est passe en moyenne
+// resolution, et le Falcon ne garde pas le mode ST qu'AGT a mis. L'ecran ST
 // (32000 octets) ne depasse pas celui du bureau : VsetScreen en un temps (cf. beast-falcon falcon.i)
 static void bureau_rendre()
 {
@@ -292,15 +292,8 @@ static void bureau_rendre()
 	}
 }
 
-static void tos_restaurer()
-{
-	Setscreen(tos_log, tos_phys, tos_rez);
-	Setpalette(tos_pal);
-	Vsync();
-}
-
-// apres l'intro : ecran du bureau, palette noire jusqu'a la fin (AGT sauve cet etat ; tos_restaurer remet la
-// palette du bureau)
+// apres l'intro : ecran du bureau, palette noire jusqu'a la fin (AGT sauve cet etat ; bureau_rendre remet la
+// resolution et la palette du bureau)
 static void tos_rendre()
 {
 	static const u16 noir[16] = { 0 };
@@ -393,8 +386,6 @@ static bool ecran_materiel()
 	tos_log = Logbase();
 	tos_phys = Physbase();
 	tos_rez = Getrez();
-	for (s16 c = 0; c < 16; c++)
-		tos_pal[c] = (u16)Setcolor(c, -1);
 	materiel_t m;
 	detecter(m);
 	son_tampons = son_tampons_allouer();		// (avant les donnees de l'intro, liberees ensuite)

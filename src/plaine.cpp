@@ -2437,7 +2437,7 @@ static void titre_dessiner() { }
 static int echec(const char *m, const char *nom = "")
 {
 #if ECRANS
-	tos_restaurer();
+	bureau_rendre();
 #endif
 	printf("%s%s\r\n", nom, m);
 	Crawcin();
@@ -3048,7 +3048,7 @@ int AGT_EntryPoint()
 		machinestate.restore();
 	}
 #if ECRANS
-	tos_restaurer();								// palette du bureau
+	bureau_rendre();								// resolution et palette du bureau (notees avant AGT)
 #ifdef TITRE_ENTREES
 	printf("BENCH entrees du titre :");
 	for (s16 y = 1; y < H; y++)

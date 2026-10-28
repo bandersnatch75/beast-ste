@@ -21,6 +21,10 @@
   dans ses couleurs, en RGB et en VGA, avec un bureau en mode Falcon (16 ou 256 couleurs, chemin VsetRGB : Hatari
   impose un bureau compatible ST avec `--auto`, non teste) et en mode compatible ST ; idem sur STE refuse (1 Mo,
   monochrome) : bureau dans sa resolution d'origine (avant : moyenne resolution, couleurs 1-3 noires).
+- **Fin du jeu, retour au bureau** (2026-10-28, Echap sur l'ecran de titre ; aussi un echec au chargement) : meme
+  `bureau_rendre` (avant : le bureau revenait en moyenne resolution, dans la geometrie de la basse, deux couleurs ;
+  corrige sous Hatari, EmuTOS et TOS 1.62 : `BEASTQ.PRG`). A verifier sur STE et Mega STE : bureau en basse
+  resolution, dans ses couleurs, sans bombe.
 - **Ecran de chargement** (`BEASTL.PRG`, ou BEASTSTE.PRG : bouton sur l'ecran de titre) : passage en moyenne
   resolution a la ligne 175 et retour en basse a la ligne 192 (sous Hatari, effet des la ligne precedente ; sur vrai
   STE, a confirmer : la queue des f, g, y doit etre entiere sur la ligne 190) (ecriture de `$ff8260` par la liste, dans la bordure
