@@ -68,10 +68,11 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   `-DSANS_SAUT` pour tout recomposer (verification au pixel : images figees `-DFIGE=n`, avec et sans).
 - Tonneau de la zone 2 (systeme A des souterrains, `SO_EA_NB`, fiches apres celles du chateau) : `SOUTERTO` (script 39),
   `SOUTERTA` (`-DTRACE_EA`), `SOUTERTJ` (joystick) ; voir `docs/ecarts-falcon.md`.
-- **Mega STE** : intro PhotoChrome par une routine a part (`pc6_timera_mste`, src/pcs.s, a 8 MHz) ; le jeu passe le
-  Mega STE a 16 MHz avec le cache (`liste_mste`, src/liste.s ; AGT le mettait a 8 MHz) et les entrees de liste attendent
-  `LISTE_DELAI_MSTE` tours de plus (`-DMSTE16=0` : 8 MHz) ; tests : `MACHINE=megaste HATARI_EXTRA="--cpuclock 16"`
-  (docs/mesures-niveaux.md).
+- **Mega STE** : intro PhotoChrome par une routine a part (`pc6_timera_mste`, src/pcs.s, a 8 MHz) ; le jeu reste a
+  8 MHz sans cache, comme AGT le laisse (`MSTE16` = 0 par defaut depuis le 2026-10-30 : echec sur un vrai Mega STE,
+  docs/tests-materiel.md) ; `-DMSTE16=1` : 16 MHz avec le cache (`liste_mste`, src/liste.s) et les entrees de liste
+  attendent `LISTE_DELAI_MSTE` tours de plus ; tests : `MACHINE=megaste TOS=206` (+ `HATARI_EXTRA="--cpuclock 16"`
+  pour 16 MHz ; docs/mesures-niveaux.md).
 - Joypad STE / Jaguar du port A (2026-10-17, comme beast-falcon) : `src/joypad.h` (`pad_lire`, interruptions masquees
   sauf pendant l'intro PhotoChrome ; `pad_dir`, `pad_boutons`, `pad_touches`) ; dans `commandes()` (plaine.cpp,
   souter.cpp : relevees a chaque VBL) : A = feu, B = saut, C = saut puis coup de pied ; titre : touches 1-3 du joypad ;
