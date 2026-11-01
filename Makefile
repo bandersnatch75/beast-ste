@@ -42,6 +42,9 @@ include $(AGTROOT)/makedefs
 # optimisation du C++ : -O2 (AGT : -Ofast, dont l'inlining triple presque la taille du code : 72 Ko de plus pour le jeu
 # complet, qui ne tiendrait plus en 4 Mo ; vitesse presque la meme) ; OPT=-Ofast pour comparer
 OPT ?= -O2
+# en-tetes et .inl locaux : toute modification recompile les objets C++ (avant : joypad.h, commandes.h...
+#  absents ; le kit du 2026-10-31 n'avait pas le correctif du joypad)
+SRC_H := $(wildcard src/*.h src/*.inl)
 CODEOPTFLAGS = $(TARGETFLAGS) $(OPT) -fomit-frame-pointer -fstrict-aliasing
 
 # en-tetes generes (build/data/plaine.h)
@@ -109,13 +112,13 @@ $(HD)/BEASTSTE.PRG: $(BUILD_DIR)/src/beast.prg
 	cp $< $@
 
 # jeu complet (src/beast.cpp = plaine.cpp + src/ecrans.inl) : ecran du materiel, intro, ecran de titre, fin de partie
-$(BUILD_DIR)/src/beast.o: src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
+$(BUILD_DIR)/src/beast.o: $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
 	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
 
 # variantes du jeu complet (src/var/BEAST*.cpp)
 $(HD)/BEAST%.PRG: $(BUILD_DIR)/src/var/BEAST%.prg
 	cp $< $@
-$(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
+$(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
 	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
 
 # images PhotoChrome de l'intro (tools-py/make_pcs.py, affichage src/pcs.s)
@@ -152,7 +155,7 @@ $(HD)/PCSCAL.PRG: $(BUILD_DIR)/src/pcscal.prg
 $(HD)/PCSCALM.PRG: $(BUILD_DIR)/src/var/PCSCALM.prg
 	cp $< $@
 
-$(BUILD_DIR)/src/var/PCSCALM.o: src/pcscal.cpp
+$(BUILD_DIR)/src/var/PCSCALM.o: $(SRC_H) src/pcscal.cpp
 
 $(HD)/BENCHC.PRG: $(BUILD_DIR)/src/benchc.prg
 	@mkdir -p $(HD)
@@ -204,17 +207,17 @@ $(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/TITREL.BIN: $(HD)/%.BIN: build/data/%.BI
 $(HD)/%.BIN: build/data/%.BIN
 	cp $< $@
 
-$(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): src/plaine.cpp src/jeu.inl build/data/plaine.h build/data/objets.h
+$(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl build/data/plaine.h build/data/objets.h
 
 # moteur des souterrains dans le jeu complet : src/souter.cpp sans programme principal (src/souter_mod.h), lie aux seuls
 # programmes BEAST (version 1 Mo, module charge a la demande SOUTER.OVL : depot beast-ste-1m)
 
-$(BUILD_DIR)/src/souter_mod.o: src/souter_mod.cpp src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
+$(BUILD_DIR)/src/souter_mod.o: $(SRC_H) src/souter_mod.cpp src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 # (BEASTPM, BEASTAM, BEASTCM : module a joystick scripte, src/var/SOUTMODP.cpp, SOUTMODA.cpp, SOUTMODC.cpp)
 BEAST_MOD := $(filter-out BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM,$(BEAST_VAR))
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): $(BUILD_DIR)/src/souter_mod.o
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): PROJECT_OBJ += $(BUILD_DIR)/src/souter_mod.o
-$(BUILD_DIR)/src/var/SOUTMODP.o $(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o $(BUILD_DIR)/src/var/SOUTMODJ.o $(BUILD_DIR)/src/var/SOUTMODF.o: src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
+$(BUILD_DIR)/src/var/SOUTMODP.o $(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o $(BUILD_DIR)/src/var/SOUTMODJ.o $(BUILD_DIR)/src/var/SOUTMODF.o: $(SRC_H) src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 $(BUILD_DIR)/src/var/BEASTPM.tos: $(BUILD_DIR)/src/var/SOUTMODP.o
 $(BUILD_DIR)/src/var/BEASTPM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODP.o
 $(BUILD_DIR)/src/var/BEASTAM.tos: $(BUILD_DIR)/src/var/SOUTMODA.o
@@ -239,7 +242,7 @@ SOUTFC_VAR := $(SOUTFC_BASE:%=SOUTFC%)
 all: $(SOUTFC_VAR:%=$(HD)/%.PRG)
 $(HD)/SOUTFC%.PRG: $(BUILD_DIR)/src/var/SOUTFC%.prg
 	cp $< $@
-$(SOUTFC_VAR:%=$(BUILD_DIR)/src/var/%.o): src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h \
+$(SOUTFC_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h \
 	build/data/chateau.h build/data/souter_tour.h
 build/data/SOUTER.BIN build/data/souter.h build/data/souter_tour.h: tools-py/make_souter.py tools-py/make_plaine.py
 	$(PY) tools-py/make_souter.py build/data
@@ -257,7 +260,7 @@ build/data/SOUTERR%.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 # trous figes de n pixels au plus
 build/data/SOUTER%.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 	$(PY) tools-py/make_souter.py build/data $*
-$(BUILD_DIR)/src/souter.o $(SOUTER_VAR:%=$(BUILD_DIR)/src/var/%.o): src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h build/data/chateau.h build/data/souter_tour.h
+$(BUILD_DIR)/src/souter.o $(SOUTER_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 
 # objets (heros, ennemis, creatures...) : images pour le Blitter et tables (make_objets.py)
 build/data/OBJETS.BIN build/data/objets.h: tools-py/make_objets.py tools-py/make_plaine.py
