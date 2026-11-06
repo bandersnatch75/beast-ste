@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-FALCON = os.path.expanduser("~/Projets/beast-falcon")
+FALCON = os.environ.get("BEAST_FALCON") or os.path.expanduser("~/Projets/beast-falcon")
 sys.path.insert(0, os.path.join(FALCON, "tools-py"))
 sys.path.insert(0, ICI)
 import make_assets as fa  # noqa: E402

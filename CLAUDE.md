@@ -17,6 +17,10 @@ retires d'ici en V0.5 (`unifdef` : les programmes de la version 4 Mo sont restes
 l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se reportent a la main d'un depot a l'autre.
 
 ## Commandes
+- **Le joueur apporte ses disques** (`docs/byod-ste.md`) : `scripts/byod-kit.sh [dossier]` fait le convertisseur PC/Mac
+  (`build/byod/beast-ste-convert` : outils de beast-ste et de beast-falcon cote a cote), `tools-py/install_ste.py disques jeu [image]`
+  (`tools-py/disques.py` : `convert.i` de beast-falcon en Python, `tools-py/lzm.py` : `tools-c/lzm.c` en Python) ; refuse de tourner
+  dans un depot (efface `assets/` a cote de lui). `INSTALL.PRG` sur le STE : a faire ; les deux chemins resteront, au choix du joueur.
 - `make` : compile `src/beast.cpp` (+ `PROJECT_SRC_LIST`) avec AGT -> `build/src/beast.prg`,
   copie dans `emu/hd/BEASTSTE.PRG` (`emu/hd` = disque C: de Hatari).
 - **Jeu complet `BEASTSTE.PRG`** (`src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1`, `src/ecrans.inl`,

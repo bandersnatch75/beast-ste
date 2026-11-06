@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-FALCON = os.path.expanduser("~/Projets/beast-falcon")
+FALCON = os.environ.get("BEAST_FALCON") or os.path.expanduser("~/Projets/beast-falcon")
 sys.path.insert(0, os.path.join(FALCON, "tools-py"))
 sys.path.insert(0, ICI)
 import make_assets as fa  # noqa: E402  (constantes et chemins de beast-falcon)
@@ -70,10 +70,24 @@ def centrer(img):
     return toile
 
 
+def tableau_disque():
+    """Le tableau des disques (le joueur n'a pas apporte d'image) : 640 x 400 x 16 couleurs ($69220 en $32000), palette
+    $68e3a du chargeur (comme make_assets.py painting_disk8)."""
+    from planar import planar_to_indices
+    d = open(os.path.join(fa.EXTRACTED, "032000_brut_128k.bin"), "rb").read()
+    ld = open(os.path.join(fa.EXTRACTED, "loader_68000.bin"), "rb").read()
+    a = fa.INTRO_PAINTING_PAL - fa.INTRO_LOADER
+    pal = struct.unpack(">16H", ld[a:a + 32])
+    rgb = np.array([[((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17] for c in pal], np.uint8)
+    return Image.fromarray(rgb[planar_to_indices(d, 640, 400, 4)])
+
+
 def source(nom):
     if nom == "tableau":
-        im = Image.open(TABLEAU).convert("RGB").resize(TABLEAU_TAILLE, Image.LANCZOS)
-        return centrer(np.array(im))
+        # (beast-falcon : capture du proprietaire ; chez le joueur : son image, BEAST_TABLEAU, ou celle des disques)
+        chemin = os.environ.get("BEAST_TABLEAU") or TABLEAU
+        im = Image.open(chemin).convert("RGB") if os.path.exists(chemin) else tableau_disque()
+        return centrer(np.array(im.resize(TABLEAU_TAILLE, Image.LANCZOS)))
     fichier = dict(fa.INTRO_IMAGES)[{"titre": "title"}.get(nom, nom)]  # (noms anglais de beast-falcon)
     d = open(os.path.join(fa.EXTRACTED, fichier), "rb").read()
     return centrer(amiga5(d, palettes_intro()[nom]))

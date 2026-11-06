@@ -3,12 +3,16 @@
                               version 0.5
 ==============================================================================
 
-A personal, non-distributed port of Shadow of the Beast (Amiga, Psygnosis /
+A personal port of Shadow of the Beast (Amiga, Psygnosis /
 Reflections, 1989) to the Atari STE with 4 MB of memory. The port follows
 the original as closely as possible: same levels, same enemies, same speeds
 and animations, original music and sound effects. Built with AGT (Atari
 Game Tools, by Douglas Little), developed and tested under the Hatari
 emulator. A sibling of the Atari Falcon030 port.
+
+The game's data are not provided: bring your own copy of the game. A tool
+run on a PC or a Mac makes the data files from your disks (see 2). This
+project is not affiliated with or endorsed by the rights holders of the game.
 
 
 ------------------------------------------------------------------------------
@@ -39,10 +43,23 @@ Between levels: loading screens with the original scrolling texts.
     the game: smoother), with its Blitter;
   - 4 MB of memory;
   - colour monitor or TV (RGB, PAL 50 Hz);
-  - hard disk or memory card (about 3.5 MB of data).
+  - hard disk or memory card (about 3.5 MB of data);
+  - your own copy of the game (below).
 
-Installation: copy BEASTSTE.PRG and the data files (.BIN, .COR, .PCS) into
-the same folder (any folder), then run BEASTSTE.PRG from the desktop.
+Installation:
+  1. On a PC or a Mac, with Python 3 and its packages numpy, pillow and
+     capstone, put your disks in a folder: either the 2 IPF images of the
+     original disks (DISK1.IPF, DISK2.IPF), or the files of a WHDLoad install
+     (Init, Disk.1, Disk.2). The US (NTSC) and the European (PAL, SPS 1357)
+     releases are recognised; any other files are refused.
+  2. Run, from the folder of the conversion tool:
+       python3 tools-py/install_ste.py <your disks> <folder of the game>
+     Optional third argument: your own picture of the painting of the
+     introduction (PNG, BMP...), instead of the 16-colour one of the disks.
+     It takes less than a few minutes.
+  3. Copy BEASTSTE.PRG and the data files written (.BIN, .COR, .PCS) into the
+     same folder of the Atari (any folder), then run BEASTSTE.PRG from the
+     desktop.
 
 At startup, a text screen shows the machine found (computer, processor and
 its frequency, TOS, monitor, memory, Blitter). If the machine is not
@@ -150,7 +167,8 @@ Shadow of the Beast (Amiga, 1989)
 
 All graphics, music, sounds, texts and game design are those of the
 original and belong to their authors and rights holders. This port is a
-personal learning project, non-commercial and not distributed.
+personal learning project, non-commercial; it holds none of the game's
+graphics, music or texts, which are made from the player's own copy.
 
 Third-party code the port directly relies on
   - AGT, Atari Game Tools (Douglas Little, "dml"): the system layer of the
@@ -166,7 +184,7 @@ Third-party code the port directly relies on
     rewritten; tables and values are taken as they are. The analysis was
     done for the Falcon030 port and is shared with it.
   - ByteKiller: decompression of the original files is a transcription of
-    the routine in the game's bootblock (extraction tool only, not in the
+    the routine in the game's bootblock (conversion tool only, not in the
     program).
 
 Tools used (not included in the program)
@@ -175,6 +193,7 @@ Tools used (not included in the program)
     Thorsten Otto), MiNTLib headers, fdlibm;
   - Hatari: Atari emulator; EmuTOS: free TOS;
   - FS-UAE: Amiga emulator (analysis of the original);
-  - WHDLoad: installable version of the original, source of the data;
+  - WHDLoad: installable version of the original, one of the sources of the
+    data;
   - Capstone (disassembler), machine68k (68000 emulator for Python),
     lhasa, Python, NumPy, Pillow.

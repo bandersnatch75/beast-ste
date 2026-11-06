@@ -34,7 +34,7 @@ import sys
 
 import numpy as np
 
-FALCON = os.path.expanduser("~/Projets/beast-falcon")
+FALCON = os.environ.get("BEAST_FALCON") or os.path.expanduser("~/Projets/beast-falcon")
 sys.path.insert(0, os.path.join(FALCON, "tools-py"))
 sys.path.insert(0, os.path.dirname(__file__))
 import hero_img as h  # noqa: E402
