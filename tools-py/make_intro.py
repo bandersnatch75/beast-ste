@@ -3,7 +3,7 @@
 Intro (loader $68000 de l'original) : "Psygnosis presents", "An Amiga game by Reflections", titre "Beast"
 (320 x 200 x 32 couleurs) et le grand tableau (capture fournie par le proprietaire, beast-falcon
 assets/intro/tableau.png) : images PhotoChrome (tools-py/make_pcs.py, affichage src/pcs.s) de 408 x 199,
-calees sur la fenetre normale 320 x 200 (pixels de meme forme : basse resolution PAL des deux machines ; ligne 0
+calees sur la fenetre normale 320 x 200 (les 3 premieres, 32 couleurs : make_pcs.convertir_exact ; pixels de meme forme : basse resolution PAL des deux machines ; ligne 0
 de l'ecran perdue : synchronisation), tableau reduit a 320 x 240 puis coupe a 199 lignes.
 
 Usage : make_intro.py <dossier de sortie> [nom...]  (noms : psy refl titre tableau ; defaut : tous)
@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(FALCON, "tools-py"))
 sys.path.insert(0, ICI)
 import make_assets as fa  # noqa: E402  (constantes et chemins de beast-falcon)
 import make_pcs  # noqa: E402
+from reduire import reduire  # noqa: E402
 
 H = make_pcs.LIGNES_MAX
 W = make_pcs.LARGEUR
@@ -87,7 +88,10 @@ def source(nom):
         # (beast-falcon : capture du proprietaire ; chez le joueur : son image, BEAST_TABLEAU, ou celle des disques)
         chemin = os.environ.get("BEAST_TABLEAU") or TABLEAU
         im = Image.open(chemin).convert("RGB") if os.path.exists(chemin) else tableau_disque()
-        return centrer(np.array(im.resize(TABLEAU_TAILLE, Image.LANCZOS)))
+        if im.size != (640, 400):            # (ce qu'accepte aussi INSTALL.PRG : BMP de 640 x 400)
+            im = im.resize((640, 400), Image.LANCZOS)
+        a = np.array(im)
+        return centrer(reduire(a, np.ones(a.shape[:2], bool), *TABLEAU_TAILLE)[0])
     fichier = dict(fa.INTRO_IMAGES)[{"titre": "title"}.get(nom, nom)]  # (noms anglais de beast-falcon)
     d = open(os.path.join(fa.EXTRACTED, fichier), "rb").read()
     return centrer(amiga5(d, palettes_intro()[nom]))
@@ -103,7 +107,7 @@ def main():
     for nom in noms:
         img = source(nom)
         chemin = os.path.join(sortie, FICHIERS[nom])
-        make_pcs.ecrire(chemin, img)
+        make_pcs.ecrire(chemin, img, exact=nom != "tableau")  # (32 couleurs de l'Amiga : telles quelles sur le STE)
         if os.environ.get("APERCU"):
             Image.fromarray(img).save(os.path.join(sortie, f"{nom}_src.png"))
             Image.fromarray(make_pcs.rendu(chemin)[:, make_pcs.XMIN:]).save(os.path.join(sortie, f"{nom}_pcs.png"))

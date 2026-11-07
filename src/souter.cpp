@@ -233,6 +233,7 @@ static u32 prof_l[8];
 #else
 #define PROF_L(k, x) x
 #endif
+#include "tables.h"
 #include "arbre.inl"
 
 static shifter_ste shift;
@@ -1775,6 +1776,8 @@ static int souter_principal()
 	if (so_param->entree == SO_ENTREE_JETPACK)
 		fichier = "JETPACK.BIN";
 #endif
+	if (!tables_lire())
+		return echec("TABLES.BIN : lecture impossible");
 	if (!charger(fichier))
 		return echec("donnees des souterrains : lecture impossible");
 #if SON

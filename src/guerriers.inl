@@ -22,7 +22,7 @@ static void guerriers_vider()
 }
 
 static const u8 guer_enfonce[] = { 1,1,2,2,3,3,4,4,5,5,6,6,7,0 };			// ($2b2b8)
-static const s16 guer_marche[] = { 0, 1, 2, 1 };							// ($2b2d4)
+static const s16 guer_marche[] = { 0, 1, 2, 1 };							// (rangs de nos images, $2b2d4)
 static const s16 guer_attaque[] = { 4, 8, 0, 3, 4, 0, 5, 16, 0 };			// ($2b2e4 : image, ticks)
 
 static void guerrier_init(guer_t &g)

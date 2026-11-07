@@ -39,14 +39,14 @@ Between levels: loading screens with the original scrolling texts.
 2. REQUIREMENTS
 ------------------------------------------------------------------------------
 
-  - Atari STE (8 MHz) or Mega STE (switched to 16 MHz with its cache by
-    the game: smoother), with its Blitter;
+  - Atari STE or Mega STE (8 MHz, its cache off), with its Blitter;
   - 4 MB of memory;
   - colour monitor or TV (RGB, PAL 50 Hz);
   - hard disk or memory card (about 3.5 MB of data);
   - your own copy of the game (below).
 
-Installation:
+Installation: two ways, on a PC or a Mac (below, under a minute) or on the
+Atari itself (INSTALL.PRG, further below, about 30 minutes).
   1. On a PC or a Mac, with Python 3 and its packages numpy, pillow and
      capstone, put your disks in a folder: either the 2 IPF images of the
      original disks (DISK1.IPF, DISK2.IPF), or the files of a WHDLoad install
@@ -61,6 +61,19 @@ Installation:
      same folder of the Atari (any folder), then run BEASTSTE.PRG from the
      desktop.
 
+Or on the Atari, with INSTALL.PRG (no other computer needed):
+  1. Put in one folder of the hard disk or memory card: BEASTSTE.PRG,
+     INSTALL.PRG, and your disks, as DISK1.IPF and DISK2.IPF or as INIT, DISK.1
+     and DISK.2 (same releases as above). Optional: PAINTING.BMP (640 x 400,
+     24 bits), your own picture of the painting of the introduction.
+  2. Run INSTALL.PRG. It needs 3.5 MB of free memory (a 4 MB machine, with few
+     accessories or AUTO programs: it says so at the start; if it does not
+     fit, use a PC or a Mac) and 24 MB free on the drive during the
+     installation. It takes about 30 minutes on an STE, half that on a Mega
+     STE. Nothing is written next
+     to the game before the end, and any other disks are refused.
+  3. Run BEASTSTE.PRG. You can then remove your disks' files from the folder.
+
 At startup, a text screen shows the machine found (computer, processor and
 its frequency, TOS, monitor, memory, Blitter). If the machine is not
 suitable (not an STE or Mega STE, monochrome monitor, less than 4 MB, no
@@ -71,6 +84,7 @@ press.
   PSY, REFL, TITRE,
   TABLEAU .PCS             introduction screens (PhotoChrome images)
   TITREL.BIN               title screen logo
+  TABLES.BIN               small tables of the game
   PLAINM8.BIN              the plains (scenery)
   OBJETS.BIN, OBJFIN.BIN   hero, enemies and objects (plains, final plains)
   SOUTERR6.BIN             the tree, the well and the caverns
@@ -142,9 +156,8 @@ Below the BEAST logo, the DIFFICULTY selector:
   - Data loaded per level, like the original, to fit in 4 MB; compressed
     files (3.4 MB instead of 11.8), read while the loading screen text
     scrolls.
-  - Mega STE: run at 16 MHz with its cache (25 frames/s almost
-    everywhere); the PhotoChrome introduction has its own Mega STE
-    timing.
+  - Mega STE: run at 8 MHz without its cache, like an STE; the PhotoChrome
+    introduction has its own Mega STE timing.
   - Clean return to the desktop (video, palette, sound and keyboard
     restored).
 

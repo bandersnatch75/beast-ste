@@ -35,8 +35,6 @@ static const s16 pf_oeuf_etapes[] = { 1, 19, 37, 55, 73, -1 };
 // eclats de l'explosion du boss ($3642c : decalages dans le playfield 1 -> dx, dy, sens des images)
 static const s16 pf_eclats[] = { 0,10,0, 32,0,1, 64,4,0, 96,11,1, 16,40,0, 48,30,1 };
 // tables des squelettes (format des guerriers : rangee, bases min et max, x limite, distances d'attaque et de coup)
-static const s16 pf_guerriers[6] = { 0, 0x220, 0x3c0, 0x48c, 0x30, 0x30 };	// ($3249a)
-static const s16 pf_guerriersg[6] = { 0, 0x260, 0x400, 0x7d0, 0x38, 0x38 };	// ($32572)
 
 #if ECRANS
 // arrivee dans la zone 10 (OBJFIN.BIN lu) : la plaine, a la base PF_BASE0, vers la droite

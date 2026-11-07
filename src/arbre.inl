@@ -93,8 +93,6 @@ static const s16 acc_descente[] = { 0, H_BAS_A, H_BAS };									// $2e320
 static const s16 acc_releve[] = { H_BAS_A, 0 };											// $2e330
 enum { PIED_TEST = -1, PIED_FIN = -2 };
 static const s16 pied_etapes[] = { H_PIED_A, PIED_TEST, H_PIED, H_PIED_A, H_SAUT, PIED_FIN };	// $2d854
-static const s8 fosse_marche[] = { 1,0,1,0,1,0,1,1,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,	// $2c7fa
-								   5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };	// $2c813 (apres un saut)
 
 // Points de passage (table $366f2) : base, rangee, couleurs des bandes 0-2 en regardant a gauche, puis a droite
 // (-1 : inchangee ; le 4e octet de l'original, priorite du heros, n'est pas encore pris)
@@ -415,7 +413,6 @@ static void frapper_heros()						// coup recu (sub_2ca1e)
 static const u8 *ob_crea;						// (SOUTER.BIN, CREA : make_souter.py creatures_bloc)
 static const int CF_TAILLE = 24, CR_ETAPE = 20;	// (fiche : make_souter.py creatures_bloc)
 static const s16 M_VSTART = 44;					// y de l'original (VSTART) de la ligne 0 de la fenetre
-static const s8 m_chute8[] = { -5,-4,-3,-3,-2,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,2,3,3,4,5,6 };	// $29c24
 
 static inline s16 aw(const u8 *p) { return *(const s16 *)p; }
 static inline u32 al(const u8 *p) { return *(const u32 *)p; }
@@ -709,8 +706,6 @@ struct eb_t
 static const int EB_NB = 12, EB_ETAPE = 16, EB_OBJ = 18, EB_CHUTE_NB = 20, EB_SOL = 150;
 static eb_t enb[EB_NB];
 static const u8 *ob_enb;						// (SOUTER.BIN, ENB : make_souter.py enb_bloc)
-static const s8 eb_chute_tombe[] = { 1,2,3,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };				// $2951c
-static const s8 eb_chute_proj[] = { -6,-5,-4,-3,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,3,4,5,6 };		// $294e4
 static const s16 POING_D = 0x1a8, POING_G = 0x170, POING_MARGE_B = 0xc;
 
 static inline s16 arbre_camera() { return a_chateau ? a_x + 2 * (a_zone >= 8 ? 0x2500 - 3 * 32 / 2 : CHATEAU_BASE0) : a_x + 468 + (a_zone >= 2 ? ARBRE_Z2_CAM : 0); }	// $382d4
@@ -1142,8 +1137,6 @@ static void arbre_tele()
 // boule_coup) dans la main a moins de 22 px : choc (son $306, images 1-4, 3 ticks chacune) ; au 8e : bris (son $308,
 // couleurs du feu, images 5-8, 8 ticks chacune), puis l'objet 1 est en main ($382ea = 1), $382e8, morceau 2.
 static const s16 B_REPOS = 0x46;
-static const s8 b_rebond[] = { 7,7,7,6,6,6,5,5,5,4,4,4,3,3,2,2,2,1,1,0,1,0,0,-1,0,-1,-1,-2,-2,-2,	// ($2c4ce)
-	-3,-3,-4,-4,-4,-5,-5,-5,-6,-6,-6,-7,20,-7,50 };
 static s16 b_repos, b_cpt, b_coups, b_choc, b_choc_cpt, b_img, b_wx, b_y;
 
 static void arbre_boule()
@@ -1426,11 +1419,6 @@ static void arbre_gouttes()
 // $30 d'ecart ; a portee : attaque (images 8, 4, 16 ticks, son $388, coup a la poussee si a la distance de coup),
 // $32 ticks de repos. Touches par un coup : ils s'enfoncent (table $2b2b8). Images de 64 px collees dans le premier
 // plan (ici : dessinees par-dessus), lignes 93-149 : x ecran 113 + d (a droite), 144 - d (a gauche).
-static const s16 guerrier_table[3][6] = { { 0x1e, 0x6a3, 0x7c0, 0x326, 0x2c, 0x30 },	// ($32476)
-	{ 0x2e, 0x6b0, 0x7c0, 0x330, 0x2c, 0x30 }, { 0xc, 0x1cca, 0x1ec9, 0x2f80, 0x2e, 0x30 } };
-static const s16 guerg_table[4][6] = { { 0x26, 0x748, 0x7a0, 0x4e4, 0x34, 0x38 },		// ($32542)
-	{ 0x2e, 0x69a, 0x7e0, 0x552, 0x34, 0x38 }, { 0xc, 0x1cca, 0x1ea0, 0x32e0, 0x36, 0x38 },
-	{ 6, 0x1e50, 0x1e97, 0x32e0, 0x38, 0x38 } };
 
 
 static void guerriers_logique(guer_t &a, guer_t &b, const s16 (*table)[6], s16 n, bool gauche)
@@ -2139,7 +2127,6 @@ static bool arbre_passages()					// passages entre les zones (loc_31d8e, loc_31d
 static void monstre_mort();
 static void arbre_monstre()
 {
-	static const s16 mon2_table[][2] = { { -1, 300 }, { 1, 220 }, { -1, 190 }, { 1, 160 }, { -1, 1000 } };
 	mon_vis = 0;
 	if (!mon_x)
 		return;

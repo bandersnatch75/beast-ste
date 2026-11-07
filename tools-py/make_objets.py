@@ -85,11 +85,19 @@ def plans4(idx):
 # zone des images ajoutees (version 1 Mo : objets_zones.bin, compacte.py objets1m) : None = toujours en memoire, 0 ou 4 :
 # celles des creatures et ennemis d'une seule zone (chargees au passage de zone)
 ZONE_IMG = None
+# d'ou vient l'image suivante (recette du convertisseur, tools-py/recette_ste.py) : (memoire, operation, parametres...)
+SOURCE = None
+
+
+def source(*a):
+    global SOURCE
+    SOURCE = a
 
 
 class Images:
     def __init__(self, zones):
         self.zones = zones
+        self.sources = []
         self.dir, self.data = [], bytearray()
         self.zone_img = []
 
@@ -124,6 +132,7 @@ class Images:
         self.data += plans4(op.reshape(hh, w + 2, 16))[..., 0].tobytes()
         self.dir.append(struct.pack(">HHL4Lhh", w, hh, o_m, *o_var, dx, dy))
         self.zone_img.append(ZONE_IMG)
+        self.sources.append(SOURCE)
         return len(self.dir) - 1
 
     def ajouter_couleurs(self, mots, alpha, places=None, zones=None):
@@ -173,6 +182,7 @@ def heros(imgs, cst):
     r0 = None
     for sens in (False, True):
         for i, f in zip(HEROS_IMAGES, frames):
+            source("f385f0", "spr", 0x4 + i * 2 * h.FRAME, 2, h.BAND, 2, h.FRAME, h.H, sens)
             r = imgs.ajouter_pal(np.fliplr(f) if sens else f, gris if i in HEROS_MORTS else ma.HERO_PAL,
                                  ZONES_HEROS)
             r0 = r if r0 is None else r0
@@ -194,6 +204,7 @@ def heros(imgs, cst):
     r0 = None
     for sens in (False, True):
         for i, e in exts:
+            source("f385f0", "spr", ma.HERO8_EXTENSIONS[i] + 4 - 0x20000, 1, 0, 2, h.BAND, h.H, sens)
             r = imgs.ajouter_pal(np.fliplr(e) if sens else e, ma.HERO_PAL, ZONES_HEROS)
             r0 = r if r0 is None else r0
     cst["OB_EXT"] = r0
@@ -242,12 +253,16 @@ def hud(imgs, cst):
 
     def chiffre(ind):
         return imgs.ajouter_indices([np.where(ind > 0, mp.PLACES['chiffres'], 0).astype(np.uint8)], ind > 0)
+    source("etat5", "spr", 0x594F0 + 4, 1, 0, 1, 0, 14, False)
     cst["OB_CHIFFRES"] = chiffre(bits(0x594F0, 14))
     for u in range(1, 10):
+        source("etat5", "spr", 0x594F0 + u * 0x40 + 4, 1, 0, 1, 0, 14, False)
         chiffre(bits(0x594F0 + u * 0x40, 14))
+    source("etat5", "spr", ma.HUD_HEART + 4, 1, 0, 2, 0x44, 15, False)
     cst["OB_COEUR"] = image(bits(ma.HUD_HEART, 15) | (bits(ma.HUD_HEART + 0x44, 15) << 2), 0)
     for k in range(1, ma.HUD_HEART_IMAGES):
         a2 = ma.HUD_HEART + k * 0x88
+        source("etat5", "spr", a2 + 4, 1, 0, 2, 0x44, 15, False)
         image(bits(a2, 15) | (bits(a2 + 0x44, 15) << 2), 0)
     cst["OB_COEUR_NB"] = ma.HUD_HEART_IMAGES
     cst["HUD_DIZ_X"], cst["HUD_UNI_X"], cst["HUD_COEUR_X"] = ma.HUD_TENS_X, ma.HUD_UNITS_X, ma.HUD_HEART_X
@@ -259,6 +274,7 @@ def hud(imgs, cst):
     deg = np.array([8 + (ly * len(BANDEAU_DEGRADE)) // 14 for ly in range(14)], np.uint8)[:, None]
     for u in range(10):
         ind = bits(0x594F0 + u * 0x40, 14)
+        source("etat5", "spr", 0x594F0 + u * 0x40 + 4, 1, 0, 1, 0, 14, False)
         r = imgs.ajouter_indices([np.where(ind > 0, deg, 0).astype(np.uint8)], ind > 0)
         if u == 0:
             cst["OB_BCHIFFRES"] = r
@@ -270,9 +286,11 @@ def hud(imgs, cst):
                 if ind[y, x]:
                     mots[y, x] = pal5[y][16 + ind[y, x]]
         return imgs.ajouter_couleurs(mots, ind > 0, places_b)
+    source("etat5", "spr", ma.HUD_HEART + 4, 1, 0, 2, 0x44, 15, False)
     cst["OB_BCOEUR"] = image_b(bits(ma.HUD_HEART, 15) | (bits(ma.HUD_HEART + 0x44, 15) << 2))
     for k in range(1, ma.HUD_HEART_IMAGES):
         a2 = ma.HUD_HEART + k * 0x88
+        source("etat5", "spr", a2 + 4, 1, 0, 2, 0x44, 15, False)
         image_b(bits(a2, 15) | (bits(a2 + 0x44, 15) << 2))
     # icone de la torche (zone 4, $3c328 recopiee dans les sprites 6-7 de l'affichage : lignes 1-14, x 280,
     # couleurs 16-31 du haut de l'ecran), dans les couleurs du bandeau
@@ -285,6 +303,7 @@ def hud(imgs, cst):
         for x in range(16):
             if ind[y, x]:
                 mots[y, x] = pal5[1 + y][16 + ind[y, x]]
+    source(ma.ZONE4_STATE, "spr", ma.HUD_TORCH, 1, 0, 2, 56, 14, False)
     cst["OB_BTORCHE"] = imgs.ajouter_couleurs(mots, ind > 0, places_b)
     cst["HUD_TORCHE_X"], cst["HUD_TORCHE_Y"] = ma.HUD_TORCH_X, 1
     cst["BANDEAU_PAL"] = "{ " + ", ".join(f"0x{mp.ste(c):03x}" for c in BANDEAU_PAL[1:]) + " }"
@@ -301,10 +320,12 @@ def welcome(imgs, cst):
     # ses lignes ont une place rouge (make_plaine.py, WELCOME_ROUGE, le rouge du "IN" du puits) : le
     # degrade rouge du message en rouge et noir (les gris du ciel le delaveraient)
     places = {0: 0, mp.PLACES['welcome']: mp.WELCOME_ROUGE}
+    source(etat, "sprites", y0, y1, x0, x1, num)
     cst["OB_WELCOME"] = imgs.ajouter_couleurs(mots, alpha, places)
     cst["WELCOME_X"], cst["WELCOME_Y"] = ma.WELCOME_X if hasattr(ma, "WELCOME_X") else x0 + 16, y0
     # "IT OPENS" (porte de l'arbre-maison, etat maison1) : meme place, memes couleurs
     mots, alpha = ma.sprite_crop(*ma.OPENS)
+    source(ma.OPENS[0], "sprites", *ma.OPENS[1:])
     cst["OB_OUVRE"] = imgs.ajouter_couleurs(mots, alpha, places)
     # porte ouverte de l'arbre-maison (sub_2dd8e : $3aea0, 32x46, 3 plans du premier plan) : couleurs f du premier
     # plan -> places 8 + f (qui suivent sa palette du moment)
@@ -312,6 +333,7 @@ def welcome(imgs, cst):
     m1 = open(os.path.join(ETAT, "maison1.bin"), "rb").read()
     porte = planar.planar_to_indices(m1[ma.DOOR_ADR:ma.DOOR_ADR + 3 * ma.DOOR_H * ma.DOOR_L // 8],
                                      ma.DOOR_L, ma.DOOR_H, 3)
+    source("maison1", "plan", ma.DOOR_ADR, ma.DOOR_L, ma.DOOR_H, 3, None, None, None)
     cst["OB_PORTE"] = imgs.ajouter_indices([np.where(porte > 0, porte + 8, 0).astype(np.uint8)], porte > 0)
 
 
@@ -320,6 +342,8 @@ def welcome(imgs, cst):
 
 def ennemis(imgs, cst):
     """enb8 de beast-falcon, images remplacees : couleurs du premier plan 1-7 -> places 9-15."""
+    noms_e = {10: ma.PF_STATE} if FIN else {0: "etat7", 4: ma.ZONE4_STATE}
+
     def images_ste(images, mems):
         entetes = bytearray()
         global ZONE_IMG
@@ -332,6 +356,7 @@ def ennemis(imgs, cst):
             for p_ in range(3):
                 b_ = np.frombuffer(mem[adr + p_ * plan:adr + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
                 ind |= np.unpackbits(b_, axis=1) << p_
+            source(noms_e[z], "plan", adr, 16 * w, hh, 3, None, plan, None)
             r = imgs.ajouter_indices([np.where(ind > 0, ind + 8, 0).astype(np.uint8)], ind > 0)
             entetes += struct.pack(">HHLL", w, hh, 0, r)
         ZONE_IMG = None
@@ -433,6 +458,7 @@ def creatures(imgs, cst):
         table_zones = ([(0, ma.CREATURES_TABLE + 0x28 * i) for i in range(ma.CREATURES_NB)]
                        + [(4, ma.CREATURES_Z4 + 0x28 * i) for i in range(ma.CREATURES_Z4_NB)])
         liste = table_zones + [(0, ma.MONSTER_CARD), (4, ma.LIGHT_CARD)]
+    noms_c = {10: ma.PF_STATE} if FIN else {0: "statue", 4: ma.ZONE4_STATE}
     fiches = [(z, mems[z][a:a + 0x28]) for z, a in liste]
     tables, images = {}, []
     lignes = {}  # (zone, adresse de l'etape) -> (ligne min, ligne max) : zones de palette des images
@@ -501,6 +527,10 @@ def creatures(imgs, cst):
         z_premiere = zs[0]
         if os.environ.get("TOUTES_ZONES"):  # verification : toutes les variantes (avant le 2026-10-13)
             zs = None
+        if att == 1:
+            source(noms_c[z], "spr", adr + 4, 1, 0, 2, 4 * hh + 8, hh, False)
+        else:
+            source(noms_c[z], "spr", adr + 4, 2, 4 * hh + 8, 1, 0, hh, False)
         c29 = list(coul[:3])
         rec = next((v for k_, v in FIN_RECOLORE.items() if sorted(k_) == sorted(c29)), None) if FIN else None
         if rec:                          # (zone 10 : FIN_RECOLORE)
@@ -562,15 +592,18 @@ def pieges(imgs, cst):
     pal_pic = list(ma.HERO_PAL)
     pal_pic[9:12], pal_pic[13:16] = [0xAAA, 0x999, 0x888], [0x666, 0x555, 0x444]
     pic = sprite2(m, ma.SPIKE_IMAGE, ma.SPIKE_H) | (sprite2(m, ma.SPIKE_IMAGE + 4 * ma.SPIKE_H + 8, ma.SPIKE_H) << 2)
+    source("statue", "spr", ma.SPIKE_IMAGE + 4, 1, 0, 2, 4 * ma.SPIKE_H + 8, ma.SPIKE_H, False)
     cst["OB_PIC"] = imgs.ajouter_pal(pic, pal_pic, [1, 2, 3])
     cst["PIC_H"] = ma.SPIKE_H
     cst["OB_PIEGE"] = None
     for adr in ma.HAZARD_IMAGES:
+        source("statue", "spr", adr + 4, 1, 0, 1, 0, ma.HAZARD_H, False)
         r = imgs.ajouter_pal(sprite2(m, adr, ma.HAZARD_H), [0, 0x555, 0x444, 0x333], [2, 3])
         cst["OB_PIEGE"] = cst["OB_PIEGE"] if cst["OB_PIEGE"] is not None else r
     cst["OB_FOSSE"] = None
     for adr in ma.PIT_IMAGES:
         ind = np.hstack([sprite2(m, adr, ma.PIT_H), sprite2(m, adr + 0x14, ma.PIT_H)])
+        source("statue", "spr", adr + 4, 2, 0x14, 1, 0, ma.PIT_H, False)
         r = imgs.ajouter_pal(ind, [0, 0x450, 0x340, 0x230], [3])
         cst["OB_FOSSE"] = cst["OB_FOSSE"] if cst["OB_FOSSE"] is not None else r
 
@@ -621,6 +654,7 @@ def construire():
                 boite = np.zeros((ma.WARRIOR_H, 64), np.uint8)
                 x0 = 64 - larg if droite else 0
                 boite[:, x0:x0 + larg] = ind
+                source(ma.PF_STATE, "plan", a, larg, ma.WARRIOR_H, 3, None, None, (64, ma.WARRIOR_H, x0, 0))
                 imgs.ajouter_indices([np.where(boite > 0, boite + 8, 0).astype(np.uint8)], boite > 0)
         cst["FIN_GUERRIER_H"] = ma.WARRIOR_H
     saut, mort = tables_heros()

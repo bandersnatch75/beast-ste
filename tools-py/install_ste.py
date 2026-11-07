@@ -31,7 +31,7 @@ sys.path.insert(0, ICI)
 # fichiers du jeu : comme le Makefile (regles $(HD)/...)
 PCS = ["PSY.PCS", "REFL.PCS", "TITRE.PCS", "TABLEAU.PCS"]
 CHARGEMENT = ["CHMARAIS", "CHPUITE", "CHPUITC", "CHPUITS", "CHARBRE", "CHARBRS", "CHCHATE", "CHCHATT", "CHCHATS", "CHJETS"]
-BRUT = ["CRANE.BIN", "FELIC.BIN"] + [n + ".BIN" for n in CHARGEMENT]
+BRUT = ["TABLES.BIN", "CRANE.BIN", "FELIC.BIN"] + [n + ".BIN" for n in CHARGEMENT]
 LZM = [("PLAINM8.BIN", "plaine"), ("SOUTERR6.BIN", "souter"), ("CHATEAU.BIN", "souter"), ("JETPACK.BIN", "souter"),
        ("OBJETS.BIN", "brut"), ("OBJFIN.BIN", "brut"), ("TITREL.BIN", "brut")] + [(n, "brut") for n in PCS]
 SONS = {"SONPLAIN": "plain", "SONPUITS": "well", "SONCHAT": "castle", "SONJET": "jetpack", "SONINTRO": "intro",
@@ -83,6 +83,7 @@ def main():
         if image:
             env["BEAST_TABLEAU"] = image
         o = os.path.join(ICI, "%s")
+        outil(env, o % "make_tables.py", donnees)
         etape("Sounds")
         outil(env, o % "make_assets.py", "sound")
         etape("The plains (scenery)")

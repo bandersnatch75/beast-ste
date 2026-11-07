@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(FALCON, "tools-py"))
 sys.path.insert(0, ICI)
 import make_assets as fa  # noqa: E402
 import make_intro  # noqa: E402
+from reduire import reduire  # noqa: E402
 
 GLYPHES = {
     "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
@@ -236,7 +237,8 @@ def logo():
             c = pals[sy0 + y][k]
             rgba[y][p2[y] == k] = [((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17, 255]
     w, h = round(w0 * LOGO_ECHELLE), round(h0 * LOGO_ECHELLE)
-    r = np.array(Image.fromarray(rgba, "RGBA").resize((w, h), Image.LANCZOS)).astype(np.int32)
+    rvb_r, cou = reduire(rgba[..., :3], rgba[..., 3] > 0, w, h)
+    r = np.dstack([rvb_r.astype(np.int32), cou.astype(np.int32)])
     xc = (320 - w) // 2                         # centre au pixel pres : decalage dans le premier groupe
     x = xc & ~15
     dx = xc - x
@@ -303,7 +305,8 @@ def arbre():
     rgba[..., 3] = alpha * 255
     h0, w0 = alpha.shape
     hh, ww = round(h0 * ARBRE_ECHELLE), round(w0 * ARBRE_ECHELLE)
-    r = np.array(Image.fromarray(rgba, "RGBA").resize((ww, hh), Image.LANCZOS)).astype(np.int32)
+    rvb_r, cou = reduire(rgba[..., :3], alpha, ww, hh)
+    r = np.dstack([rvb_r.astype(np.int32), cou.astype(np.int32)])
     alpha = r[..., 3] > 110
     cc = np.array([[((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17] for c in coul])
     k = (((r[..., None, :3] - cc[None, None]) ** 2).sum(3)).argmin(2)

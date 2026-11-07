@@ -44,7 +44,7 @@ include $(AGTROOT)/makedefs
 OPT ?= -O2
 # en-tetes et .inl locaux : toute modification recompile les objets C++ (avant : joypad.h, commandes.h...
 #  absents ; le kit du 2026-10-31 n'avait pas le correctif du joypad)
-SRC_H := $(wildcard src/*.h src/*.inl)
+SRC_H := $(wildcard src/*.h src/*.inl) build/data/tables.h
 CODEOPTFLAGS = $(TARGETFLAGS) $(OPT) -fomit-frame-pointer -fstrict-aliasing
 
 # en-tetes generes (build/data/plaine.h)
@@ -100,7 +100,7 @@ BEAST_VAR := BEASTL BEASTZM BEAST4G BEASTN4 BEASTZRI BEASTZRG BEASTZRH BEASTZRA 
 # ecrans de chargement (make_ecrans.py CHARG_ECRANS)
 CHARG_BIN := CHMARAIS.BIN CHPUITE.BIN CHPUITC.BIN CHPUITS.BIN CHARBRE.BIN CHARBRS.BIN CHCHATE.BIN CHCHATT.BIN CHCHATS.BIN CHJETS.BIN
 INTRO_PCS := PSY.PCS REFL.PCS TITRE.PCS TABLEAU.PCS
-PROGS := $(HD)/BEASTSTE.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(CHARG_BIN:%=$(HD)/%) $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONTESTB.PRG $(HD)/SONTESTP.PRG $(HD)/SONTESTR.PRG $(HD)/SONTESTU.PRG $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/PLAINQ8.BIN $(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/FELIC.BIN \
+PROGS := $(HD)/BEASTSTE.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/TABLES.BIN $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(CHARG_BIN:%=$(HD)/%) $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONTESTB.PRG $(HD)/SONTESTP.PRG $(HD)/SONTESTR.PRG $(HD)/SONTESTU.PRG $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/PLAINQ8.BIN $(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/FELIC.BIN \
 	$(HD)/SOUTER.PRG $(SOUTER_VAR:%=$(HD)/%.PRG) $(HD)/SOUTER.BIN $(HD)/SOUTER6.BIN $(HD)/SOUTERR6.BIN $(HD)/CHATEAU.BIN $(HD)/JETPACK.BIN $(HD)/SOUTNR6.BIN $(HD)/SONPUITS.BIN $(HD)/SONPUITS.COR $(HD)/SONCHAT.BIN $(HD)/SONCHAT.COR $(HD)/SONJET.BIN $(HD)/SONJET.COR
 
 all: $(PROGS)
@@ -120,6 +120,25 @@ $(HD)/BEAST%.PRG: $(BUILD_DIR)/src/var/BEAST%.prg
 	cp $< $@
 $(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
 	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
+
+# convertisseur des disques du joueur en 68000 (src/install, docs/byod-ste.md) : vasm de beast-falcon ; tables des etats
+# (tools-py/states_table.py) : celles de beast-falcon
+VASM := $(HOME)/Projets/beast-falcon/tools/bin/vasmm68k_mot
+INSTALL_SRC := $(wildcard src/install/*.i src/install/*.s) $(FALCON_DATA)/states.i build/data/recette_data.i
+build/data/recette_data.i: tools-py/recette_ste.py tools-py/make_objets.py tools-py/make_souter.py tools-py/make_plaine.py \
+	tools-py/make_ecrans.py build/data/OBJETS.BIN build/data/OBJFIN.BIN build/data/PLAINM8.BIN build/data/SOUTERR6.BIN \
+	build/data/CHATEAU.BIN build/data/JETPACK.BIN build/data/TITREL.BIN build/data/TABLES.BIN
+	$(PY) tools-py/recette_ste.py asm $@
+build/CONVT.PRG: $(INSTALL_SRC)
+	$(VASM) -m68000 -nowarn=2048 -Ftos -nosym -quiet -Isrc/install -Ibuild/data -I$(FALCON_DATA) -o $@ src/install/convt.s
+build/INSTALL.PRG: $(INSTALL_SRC)
+	$(VASM) -m68000 -nowarn=2048 -Ftos -nosym -quiet -Isrc/install -Ibuild/data -I$(FALCON_DATA) -o $@ src/install/install.s
+build/INSTALA.PRG: $(INSTALL_SRC)
+	$(VASM) -m68000 -nowarn=2048 -Ftos -nosym -quiet -DINSTALL_AUTO -Isrc/install -Ibuild/data -I$(FALCON_DATA) -o $@ src/install/install.s
+
+# petites tables de l'original (src/tables.h)
+build/data/TABLES.BIN build/data/tables.h: tools-py/make_tables.py
+	$(PY) tools-py/make_tables.py build/data
 
 # images PhotoChrome de l'intro (tools-py/make_pcs.py, affichage src/pcs.s)
 build/data/intro.fait: tools-py/make_intro.py tools-py/make_pcs.py

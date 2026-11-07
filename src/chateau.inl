@@ -35,7 +35,6 @@ struct ea_t
 static const int EA_NB = 9, ENA_REC = 40, EA_BONUS_TICKS = 200, CHUTE_NB = 42;
 static ea_t ena[EA_NB];
 static u8 ea_detruits[CH_EA_FICHES + SO_EA_FICHES];	// (chateau, puis souterrains : le tonneau de la zone 2)
-static const s8 ch_chute[CHUTE_NB] = CH_CHUTE;	// debris : dy par tick ($2bebc)
 static const s16 ea_debris_dx[] = { -2, -4, 0, 1, 2, 4 };	// $2c110
 static const s16 ea_debris_chute[] = { 3, 6, 0, 2, 6, 3 };	// $2d222
 

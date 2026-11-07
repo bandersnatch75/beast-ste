@@ -77,11 +77,6 @@ static const s16 acc_descente[] = { 0, HEROS_BAS_A, HEROS_BAS };						// $2e320
 static const s16 acc_releve[] = { HEROS_BAS_A, 0 };									// $2e330
 enum { PIED_TEST = -1, PIED_FIN = -2 };
 static const s16 pied_etapes[] = { HEROS_PIED_A, PIED_TEST, HEROS_PIED, HEROS_PIED_A, HEROS_SAUT, PIED_FIN };	// $2d854
-static const s8 fosse_marche[] = { 1,0,1,0,1,0,1,1,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5 };	// $2c7fa
-static const s8 fosse_saut[] = { 5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };		// $2c813
-static const s8 m_chute8[] = { -5,-4,-3,-3,-2,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,2,3,3,4,5,6 };	// $29c24
-static const s8 eb_chute_tombe[] = { 1,2,3,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5 };				// $2951c
-static const s8 eb_chute_proj[] = { -6,-5,-4,-3,-2,-2,-1,-1,-1,0,0,1,1,1,2,2,3,4,5,6 };		// $294e4
 static const s16 expl_eclats[] = { 0,4,0, 32,0,1, 0,38,1, 32,34,0 };						// $284d4
 static const s16 ea_debris_dx[] = { -2,-4,0,1,2,4 };										// $2c110
 static const s16 ea_debris_chute[] = { 3,6,0,2,6,3 };										// $2d222

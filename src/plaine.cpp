@@ -301,6 +301,7 @@ static s16 titre_ciel;							// ecran de titre : lignes bandeau_h a titre_ciel -
 static bool finale;								// zone 10 (src/finale.inl) : OBJFIN.BIN et la palette PALPF chargees
 static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de compteur
 
+#include "tables.h"
 #include "jeu.inl"
 #if ECRANS
 #include "souter_mod.h"
@@ -2467,6 +2468,8 @@ static const char *plaine_charger(const char *ecran = 0)
 	(void)ecran;
 #endif
 	CHRONO_PAS("debut");
+	if (!tables_lire())
+		return "TABLES.BIN : lecture impossible";
 	if (!charger(FICHIER))
 		return FICHIER " : lecture impossible";
 	MEM_TRACE("plaine chargee");
