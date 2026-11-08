@@ -20,7 +20,7 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
 - **Le joueur apporte ses disques** (`docs/byod-ste.md`) : `scripts/byod-kit.sh [dossier]` fait le convertisseur PC/Mac
   (`build/byod/beast-ste-convert` : outils de beast-ste et de beast-falcon cote a cote), `tools-py/install_ste.py disques jeu [image]`
   (`tools-py/disques.py` : `convert.i` de beast-falcon en Python, `tools-py/lzm.py` : `tools-c/lzm.c` en Python) ; refuse de tourner
-  dans un depot (efface `assets/` a cote de lui). `INSTALL.PRG` sur le STE (`src/install/`, recettes `tools-py/recette_ste.py`) : `scripts/install_test.sh CAS`, `scripts/conv_test.sh` ; les deux chemins restent, au choix du joueur.
+  dans un depot (efface `assets/` a cote de lui). `INSTALL.PRG` sur le STE (`src/install/`, recettes `tools-py/recette_ste.py`) : `scripts/install_test.sh CAS`, `scripts/install_fat.sh [CAS]` (vraie image FAT16, EmuTOS, IDE : le disque GEMDOS de Hatari cache les erreurs de chemin et de `Frename` ; vasm garde `\\` en deux octets : ecrire `"DOSSIER",92,"NOM"`), `scripts/conv_test.sh` ; les deux chemins restent, au choix du joueur.
 - `make` : compile `src/beast.cpp` (+ `PROJECT_SRC_LIST`) avec AGT -> `build/src/beast.prg`,
   copie dans `emu/hd/BEASTSTE.PRG` (`emu/hd` = disque C: de Hatari).
 - **Jeu complet `BEASTSTE.PRG`** (`src/beast.cpp` = `plaine.cpp` avec `-DECRANS=1`, `src/ecrans.inl`,

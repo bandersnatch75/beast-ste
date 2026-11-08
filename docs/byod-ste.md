@@ -42,6 +42,8 @@ compresseur leger `lz68.i`, meme format lzm, contenu decompresse identique.
 (`Sources.permis`). Les images passent par nos algorithmes en entiers (`make_pcs.py`, `reduire.py`), sur PC comme sur STE.
 
 Essais : `scripts/conv_test.sh [whd|ipf|pal|ipfpal]` (`CONVT.PRG`, sorties intermediaires dans `shots/conv/CONV`),
+`scripts/install_fat.sh [whd|ipf|none|corrupt|frename|relire|disque]` : INSTALL.PRG sur une vraie image FAT16 (EmuTOS, IDE, sans le disque GEMDOS de Hatari, qui passe par le
+systeme de fichiers du Mac et cache les erreurs de chemin et de `Frename`) ;
 `scripts/install_test.sh CAS` (`whd`, `bmp`, `badbmp`, `again`, `ipf`, `pal`, `ipfpal`, `corrupt`, `none` ; `DOSSIER`, `TOS`,
 `MEMSIZE`, `RESERVE=n` : n Ko de moins, seuil de memoire retire). `-DINSTALL_AUTO` (`INSTALA.PRG`) : sans touche, `MESURE`
 = memoire libre puis duree (1/200 s, hexa).
@@ -74,6 +76,9 @@ moins d'iterations sur le tableau (~3 min de plus a gagner, image changee), comp
 - **INSTALL.PRG** : 36 sur 36 apres decompression (memes tolerances) : WHDLoad et IPF, NTSC et PAL, `PAINTING.BMP`, BMP invalide (ignore),
   installation deja presente, TOS 1.62 ; disque corrompu : refuse, rien d'ecrit ; pas de disques : message. Jeu lance depuis la sortie
   (WHDLoad NTSC) : intro, tableau des disques, titre, plaine. Mega STE sous Hatari : 36 sur 36.
+- **Sur image FAT16** (`install_fat.sh`, 2026-11-07) : 36 sur 36 depuis WHDLoad et depuis IPF, dossier `BEASTTMP` retire ; disque corrompu : refuse, dossier retire ; `Frename` ou
+  relecture d'un fichier de travail refuses : arret avec message, `BEASTTMP` garde. Avant : `vasm` garde `"\\"` en deux octets, chemins invalides sur un vrai TOS (trouve sur le vrai
+  Falcon, memes chaines ici) : les chemins s'ecrivent `"BEASTTMP",92,"C000.BIN"`. Duree sur cette image, temps du disque emule compris : 47 min (WHDLoad), 48 min (IPF), contre 30-31 min en mode GEMDOS.
 
 Limites : pas essaye sur un vrai STE (`docs/tests-materiel.md`), ni sous Windows ou Linux. Une image du joueur sur PC/Mac qui n'est
 pas en 640 x 400 passe par `resize` de Pillow, donc peut varier d'une version a l'autre (sans effet sur le jeu).

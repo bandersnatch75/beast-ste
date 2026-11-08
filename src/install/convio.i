@@ -1,10 +1,11 @@
 ; convio.i - d'apres src/convio.i de beast-falcon : fichiers du joueur, memoire. Le programme definit : ct_t_missing, ct_t_nomem,
-; ct_n_img1, ct_n_img2.
+; ct_t_write, ct_t_reread, ct_n_img1, ct_n_img2.
 
 ; The player's files (IPF images, or a WHDLoad install), the release, the memory at the start of the game
 ; -> d0.l = 0, or the address of a message. cv_mem_game
 ct_sources:
 	move.l	sp,ct_sp
+	clr.w	ct_wr_err
 	lea	ct_n_ipf1,a0	; the player's files: IPF images (DISK1.IPF, DISK2.IPF), decoded into
 	bsr	ct_load			;  the layout of the WHDLoad images (written as CONV\IPF1.IMG,
 	beq	.whd			;  IPF2.IMG, BOOT.BIN), or a WHDLoad install
@@ -30,6 +31,8 @@ ct_sources:
 	move.l	a4,a1
 	move.l	cv_disk1_len,d0
 	bsr	ct_write
+	tst.w	ct_wr_err
+	bne	.wrerr
 	move.l	a3,a0
 	bsr	ct_free
 	move.l	a4,cv_disk1		; (in memory if there is room, ct_disks)
@@ -58,6 +61,8 @@ ct_sources:
 	move.l	a4,a1
 	move.l	cv_disk2_len,d0
 	bsr	ct_write
+	tst.w	ct_wr_err
+	bne	.wrerr
 	move.l	a3,a0
 	bsr	ct_free
 	move.l	a4,cv_disk2
@@ -77,6 +82,7 @@ ct_sources:
 	move.l	a0,ct_name1
 	lea	ct_n_img2,a0
 	move.l	a0,ct_name2
+	move.w	#1,ct_ipf
 	move.l	d7,d0
 	bra.s	.loaded
 .whd:	lea	ct_n_init,a0
@@ -138,12 +144,16 @@ ct_sources:
 	lea	ct_t_missing,a0
 	move.l	a0,d0
 	bra.s	.err
+.wrerr:	lea	ct_t_write,a0
+	move.l	a0,d0
+	bra.s	.err
 .nomem:	lea	ct_t_nomem,a0
 	move.l	a0,d0
 .err:	move.l	ct_sp,sp
 	rts
 
-; d0.l = offset, d1.l = size, d2.w = disk -> a0 = these bytes (0: failed): in memory, or read (ct_raw)
+; d0.l = offset, d1.l = size, d2.w = disk -> a0 = these bytes (0: failed): in memory, or read (ct_raw). A working file
+; (decoded IPF) that cannot be read back stops everything (ct_t_reread): the disks would then look damaged.
 ct_disk:
 	movem.l	d3-d4/a3,-(sp)
 	move.l	d0,d3
@@ -157,16 +167,27 @@ ct_disk:
 .d:	move.l	a0,d1
 	beq.s	.rd
 	add.l	d3,a0			; in memory
-	bra.s	.f
+	bra	.f
 .rd:	cmp.l	#CT_RAW,d4
+	bhi.s	.no
+	move.l	cv_disk1_len,d1		; (past the end of the disk: not a read error)
+	cmp.w	#2,d2
+	bne.s	.ln
+	move.l	cv_disk2_len,d1
+.ln:	sub.l	d4,d1
+	bcs.s	.no
+	cmp.l	d1,d3
 	bhi.s	.no
 	clr.w	-(sp)			; Fopen, Fseek, Fread, Fclose (names: not kept open, few at once)
 	move.l	a3,-(sp)
 	move.w	#$3d,-(sp)
 	trap	#1
 	addq.l	#8,sp
+	ifd	CI_ESSAI_DISQUE		; (tests: read refused, install_fat.sh)
+	moveq	#-1,d0
+	endif
 	tst.l	d0
-	bmi.s	.no
+	bmi.s	.perdu
 	move.w	d0,a3
 	clr.w	-(sp)
 	move.w	a3,-(sp)
@@ -186,9 +207,14 @@ ct_disk:
 	trap	#1
 	addq.l	#4,sp
 	cmp.l	d3,d4
-	bne.s	.no
+	bne.s	.perdu
 	move.l	ct_raw,a0
 	bra.s	.f
+.perdu:	tst.w	ct_ipf
+	beq.s	.no
+	lea	ct_t_reread,a0
+	move.l	a0,d0
+	bra	ct_fail
 .no:	sub.l	a0,a0
 .f:	movem.l	(sp)+,d3-d4/a3
 	rts
@@ -339,6 +365,7 @@ ct_write:
 	rts
 
 
+; d0.l = message: back to the caller of ct_sources, from anywhere (conversion included)
 ct_fail:
 	move.l	ct_sp,sp
 	rts
@@ -348,6 +375,7 @@ CT_RAW		equ	$32000		; (what is read of a disk at once, a piece of the loader unp
 CT_DISKS_MEM	equ	$800000		; (free memory to keep the disks in memory)
 ct_sp:		ds.l	1		; stack on entry of ct_sources
 ct_wr_err:	ds.w	1		; ct_write failed
+ct_ipf:		ds.w	1		; the disks are working files (decoded IPF)
 	even
 ct_name1:	ds.l	1		; the disks, as files
 ct_name2:	ds.l	1

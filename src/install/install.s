@@ -110,11 +110,22 @@ start:	move.l	4(sp),a5
 	tst.l	d0
 	bne.s	.err
 	bsr	ci_move
+	tst.l	d0
+	bne.s	.garde
 	bsr	ci_clean
 	pea	ci_t_done
 	bsr	ct_print
 	bra.s	.key
-.err:	move.l	d0,d7
+.err:	cmp.l	#ct_t_reread,d0		; (un fichier de travail illisible : le dossier reste, pour voir ce qu'il contient)
+	bne.s	.err2
+.garde:	move.l	d0,d7
+	bsr	ci_ferme
+	pea	ci_t_err
+	bsr	ct_print
+	move.l	d7,-(sp)
+	bsr	ct_print
+	bra.s	.key
+.err2:	move.l	d0,d7
 	pea	ci_t_err
 	bsr	ct_print
 	move.l	d7,-(sp)
@@ -475,6 +486,9 @@ ci_lire:
 	move.w	#$3d,-(sp)
 	trap	#1
 	addq.l	#8,sp
+	ifd	CI_ESSAI_RELIRE		; (essais : relecture refusee, install_fat.sh)
+	moveq	#-1,d0
+	endif
 	tst.l	d0
 	bmi.s	.no
 	move.w	d0,d6
@@ -484,13 +498,16 @@ ci_lire:
 	move.w	#$3f,-(sp)
 	trap	#1
 	lea	12(sp),sp
+	move.l	d0,d5
 	move.w	d6,-(sp)
 	move.w	#$3e,-(sp)
 	trap	#1
 	addq.l	#4,sp
+	cmp.l	#$80000,d5		; (un morceau manquant donnerait un fichier faux)
+	bne.s	.no
 	moveq	#0,d0
 	bra.s	.f
-.no:	lea	ct_t_write,a0
+.no:	lea	ct_t_reread,a0
 	move.l	a0,d0
 .f:	movem.l	(sp)+,d1-d7/a0-a6
 	rts
@@ -593,7 +610,7 @@ ci_fin:
 	move.l	a0,d0
 	bra	rc_echec
 
-; les fichiers, du dossier de travail a leur place
+; les fichiers, du dossier de travail a leur place -> d0.l = 0, ou message (le dossier reste : ce qui n'a pas bouge y est)
 ci_move:
 	moveq	#0,d7
 .p:	move.w	d7,d0
@@ -611,9 +628,18 @@ ci_move:
 	move.w	#$56,-(sp)
 	trap	#1
 	lea	12(sp),sp
+	tst.l	d0
+	bmi.s	.non
+	move.l	a4,a0			; (bien arrive ?)
+	bsr	ct_length
+	beq.s	.non
 	addq.w	#1,d7
 	cmp.w	#RC_SORTIES,d7
 	blo.s	.p
+	moveq	#0,d0
+	rts
+.non:	lea	ci_t_move,a0
+	move.l	a0,d0
 	rts
 
 ; a4 = nom -> ct_path = <dossier>\<nom>
@@ -628,10 +654,10 @@ ci_chemin:
 	bne.s	.n
 	rts
 
-; le dossier de travail vide et retire
-ci_clean:
-	tst.w	ci_ouvert		; (un fichier en cours d'ecriture)
-	beq.s	.c0
+; un fichier en cours d'ecriture : ferme
+ci_ferme:
+	tst.w	ci_ouvert
+	beq.s	.r
 	clr.w	ci_ouvert
 	move.w	lz_h,d0
 	tst.w	ci_lz
@@ -641,7 +667,12 @@ ci_clean:
 	move.w	#$3e,-(sp)
 	trap	#1
 	addq.l	#4,sp
-.c0:	moveq	#0,d6
+.r:	rts
+
+; le dossier de travail vide et retire
+ci_clean:
+	bsr.s	ci_ferme
+	moveq	#0,d6
 .c:	move.w	d6,d1
 	lea	ct_n_tmp,a0
 	bsr	ci_nom_s
@@ -725,7 +756,7 @@ ci_dec2:
 	include	"lz68.i"
 	include	"recette_data.i"
 
-CT_NUM_OFF	equ	10
+CT_NUM_OFF	equ	9
 CI_PROG_N	equ	12
 CI_ST_N		equ	14
 	section	data
@@ -769,11 +800,16 @@ ci_t_bad:	dc.b	"these disks are not the",13,10
 ct_t_missing:	dc.b	"a file of the disks cannot be read.",13,10,0
 ct_t_nomem:	dc.b	"not enough memory.",13,10,0
 ct_t_write:	dc.b	"cannot write on this drive.",13,10,0
+ct_t_reread:	dc.b	"cannot read back a working",13,10
+		dc.b	"file. The folder BEASTTMP stays.",13,10,0
+ci_t_move:	dc.b	"cannot move a file out of the",13,10
+		dc.b	"folder BEASTTMP: what is left",13,10
+		dc.b	"stays in it.",13,10,0
 ci_dir:		dc.b	"BEASTTMP",0
-ct_tdir:	dc.b	"BEASTTMP\\",0
-ct_n_tmp:	dc.b	"BEASTTMP\\C000.BIN",0
-ct_n_img1:	dc.b	"BEASTTMP\\IPF1.IMG",0
-ct_n_img2:	dc.b	"BEASTTMP\\IPF2.IMG",0
+ct_tdir:	dc.b	"BEASTTMP",92,0		; (92 : une barre inverse ; vasm garde "\\" en deux octets, que seul Hatari accepte)
+ct_n_tmp:	dc.b	"BEASTTMP",92,"C000.BIN",0
+ct_n_img1:	dc.b	"BEASTTMP",92,"IPF1.IMG",0
+ct_n_img2:	dc.b	"BEASTTMP",92,"IPF2.IMG",0
 ci_n_res:	dc.b	"PLAINM8.BIN",0
 ci_n_quit:	dc.b	"QUIT.FLG",0
 	even

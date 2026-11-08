@@ -6,7 +6,7 @@ Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.
 - **Memoire** : ligne `Memory:` au depart. Le programme refuse sous 3 525 Ko libres (seuil mesure sous Hatari) ; avec AHDI 6.06 et un
   STE de 4 Mo, passe-t-il ? (TOS 1.62 sans rien d'autre : 3 689 Ko.) Sinon noter la memoire libre : c'est la marge qui decide s'il faut
   alleger la conversion.
-- **Duree** sur le vrai STE, avec son vrai disque (Hatari : ~30 min sans le temps du disque, 16 min sur Mega STE ; disquette non prevue) : relever
+- **Duree** sur le vrai STE, avec son vrai disque (Hatari : ~30 min sans le temps du disque, 47 min sur image FAT en IDE emule, 16 min sur Mega STE ; disquette non prevue) : relever
   le temps total, et tout blocage ou erreur de disque en cours de route.
 - **Mega STE** : 16 MHz et cache pendant l'installation, 36 fichiers justes sous Hatari. Le jeu a echoue a 16 MHz sur vrai Mega STE
   (2026-10-30, `MSTE16`), pour une autre raison sans doute (affichage) : ici, verifier que la conversion arrive au bout et que le disque
@@ -15,6 +15,8 @@ Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.
   extinction en pleine conversion puis relance (`BEASTTMP` restant : l'installation repart-elle ?).
 - **Intro** : Psygnosis, Reflections et le titre, desormais sans tramage (couleurs exactes), stables et sans parasite.
 - **Resultat** : le jeu complet depuis ces fichiers, chargement un peu plus long qu'avec le kit normal (~4 % de donnees en plus) ?
+- **Chemins et noms sur le vrai TOS** (`install_fat.sh` ne couvre qu'EmuTOS) : pendant la conversion, un dossier `BEASTTMP` contenant `S...BIN`, `T...BIN` ; a la fin, les 36 fichiers a cote du jeu
+  (le `Frename` d'un dossier a l'autre, sous TOS 1.62), `BEASTTMP` retire. Message "cannot move" ou "cannot read back" : noter le contenu de `BEASTTMP`, il reste expres.
 - **Disque FAT16 grand** et carte memoire : place libre affichee correctement (test de 24 Mo, clusters).
 
 ## Ecrans du jeu complet (BEASTSTE.PRG, docs/ecrans-ste.md)

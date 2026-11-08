@@ -46,10 +46,10 @@ start:	move.l	4(sp),a5
 	ext.l	d1
 	divu.w	#10,d1
 	add.b	#'0',d1
-	move.b	d1,7(a0)		; (vasm garde les deux octets de \\)
+	move.b	d1,6(a0)
 	swap	d1
 	add.b	#'0',d1
-	move.b	d1,8(a0)
+	move.b	d1,7(a0)
 	move.l	slot,a1
 	move.l	#$80000,d0
 	bsr	ct_write
@@ -143,7 +143,7 @@ fl_ecrit:
 	rts
 fl_nom:	moveq	#0,d1
 	move.w	rc_out_n,d1
-	lea	n_r+7,a0
+	lea	n_r+6,a0
 	divu.w	#100,d1
 	add.b	#'0',d1
 	move.b	d1,(a0)+
@@ -192,10 +192,10 @@ fl_etat:
 	ext.l	d0
 	divu.w	#10,d0
 	add.b	#'0',d0
-	move.b	d0,7(a0)
+	move.b	d0,6(a0)
 	swap	d0
 	add.b	#'0',d0
-	move.b	d0,8(a0)
+	move.b	d0,7(a0)
 	clr.w	-(sp)
 	pea	n_st
 	move.w	#$3d,-(sp)
@@ -266,16 +266,18 @@ tx_mem:	dc.b	"MEM ",0
 tx_st:	dc.b	"ST ",0
 tx_ok:	dc.b	"CONVT OK",13,10,0
 n_dir:	dc.b	"CONV",0
-n_mem:	dc.b	"CONV\\MEMJEU.BIN",0
-n_st:	dc.b	"CONV\\S00.BIN",0
+n_mem:	dc.b	"CONV",92,"MEMJEU.BIN",0	; (92 : une barre inverse ; vasm garde "\\" en deux octets)
+n_st:	dc.b	"CONV",92,"S00.BIN",0
 n_quit:	dc.b	"QUIT.FLG",0
-n_r:	dc.b	"CONV\\R000.BIN",0
+n_r:	dc.b	"CONV",92,"R000.BIN",0
 tx_r:	dc.b	"R ",0
 tx_lib:	dc.b	"LIBRE ",0
-ct_n_img1:	dc.b	"CONV\\IPF1.IMG",0
-ct_n_img2:	dc.b	"CONV\\IPF2.IMG",0
+ct_n_img1:	dc.b	"CONV",92,"IPF1.IMG",0
+ct_n_img2:	dc.b	"CONV",92,"IPF2.IMG",0
 ct_t_missing:	dc.b	"a file of the disks cannot be read",13,10,0
 ct_t_nomem:	dc.b	"not enough memory",13,10,0
+ct_t_write:	dc.b	"cannot write",13,10,0
+ct_t_reread:	dc.b	"cannot read back a working file",13,10,0
 	even
 	section	bss
 t0:	ds.l	1
