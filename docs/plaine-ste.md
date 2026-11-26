@@ -590,6 +590,12 @@ couches (tramage) ; ici, seulement pour le bas de l'ecran. `-DMUR2P=1` (defaut 0
 | 4 plans (actuel) | 0.15 + 0.04 VBL | 82.0 % | 2.22 |
 | 2 + 2 plans | **0.06 + 0.02** | **83.7 %** | 2.20 |
 
+Finitions (2026-11-26, mur toujours cache en foret) : herbe recopiee par le Blitter (`herbe_2p_blit`, compo.s : un plan a la
+fois, HOG une ligne par transfert ; `-DHERBE_CPU` : l'ancienne copie au processeur, image figee identique au pixel pres) ;
+colonnes du mur sans division par colonne (groupe du motif incremente). Mur (composition) 0.06 -> 0.05 VBL ; `PLAINE2S`
+83.7 -> **84.2 %** a l'heure (2.20 VBL). Piege rencontre : `RUBAN_LIGNE-20*8` vaut (168 - 20) x 8 pour RMAC (de gauche a
+droite) : herbe noire et rayee sur l'image figee, parentheses.
+
 Bilan : le mur coute deux fois moins, mais il ne pesait deja plus que 0,19 VBL (composition sautee camera immobile) :
 +1,7 point d'images a l'heure pour un mur a 3 couleurs. Pas retenu pour le jeu (2026-11-26) ; a reprendre seulement
 avec une refonte plus large des couleurs (gain de memoire surtout utile en 512 Ko, pas en 4 Mo). Pistes si on y

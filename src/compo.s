@@ -761,3 +761,57 @@ m01_groupe:
 	dbra	d1,m01_groupe
 m01_fin:
 	rts
+
+; --------------------------------------------------------------
+; void herbe_2p_blit(const compo_t *cfg) : comme herbe_2p (plans 0-1 de l'herbe dans le ruban du mur, 21 groupes par
+;   ligne), par le Blitter : un plan a la fois, HOG une ligne par transfert (21 mots, ~170 cycles : comme objets.s).
+; --------------------------------------------------------------
+	.globl	_herbe_2p_blit
+_herbe_2p_blit:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	CF_DST(a6),a3			; destination de la bande
+	move.w	CF_NBANDES(a6),d2
+	subq.w	#1,d2
+	bmi	hb_fin
+	moveq	#-1,d0
+	move.w	d0,C2_EM1.w
+	move.w	d0,C2_EM1+2.w
+	move.w	d0,C2_EM1+4.w
+	move.w	#8,C2_XI.w
+	move.w	_fond_pas_lignes+2,d0
+	sub.w	#20*8,d0			; source : 20 x 8 + (pas - 160)
+	move.w	d0,C2_YI.w
+	move.w	#8,C2_DXI.w
+	move.w	#RUBAN_LIGNE-(20*8),C2_DYI.w	; (RMAC : de gauche a droite, parentheses)
+	move.w	#NG_FEN,C2_XC.w
+	move.w	#$0203,C2_HOP.w			; source seule, copie
+	clr.b	C2_SKEW.w
+	lea	CF_BANDES(a6),a6
+	lea	C2_YC.w,a5
+	lea	C2_CTRL.w,a4
+hb_bande:
+	move.w	(a6),d3				; lignes
+	move.l	4(a6),a0			; source
+	addq.l	#8,a6
+	move.l	a3,a1
+	moveq	#1,d7				; plan 0, puis 1
+hb_plan:
+	move.l	a0,C2_SRC.w
+	move.l	a1,C2_DST.w
+	move.w	d3,d1
+	subq.w	#1,d1
+hb_ligne:
+	move.w	#1,(a5)
+	move.b	#$c0,(a4)
+	dbra	d1,hb_ligne
+	addq.l	#2,a0
+	addq.l	#2,a1
+	dbra	d7,hb_plan
+	move.w	d3,d0
+	mulu.w	#RUBAN_LIGNE,d0
+	add.l	d0,a3
+	dbra	d2,hb_bande
+hb_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts

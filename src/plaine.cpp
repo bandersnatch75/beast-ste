@@ -1241,7 +1241,8 @@ static void preparer_plan_mur(s16 w0)
 }
 
 #if MUR2P
-extern "C" void herbe_2p(const compo_t *cfg);	// compo.s : plans 0-1 de l'herbe dans le ruban du mur
+extern "C" void herbe_2p(const compo_t *cfg);	// compo.s : plans 0-1 de l'herbe dans le ruban du mur (processeur)
+extern "C" void herbe_2p_blit(const compo_t *cfg);	// idem par le Blitter (defaut ; HERBE_CPU : le processeur)
 // Plans 2-3 du mur dans le ruban du tampon b : seulement les colonnes entrees dans la fenetre depuis la derniere image de
 // ce tampon. Le groupe w de la ligne y est a ruban + 168 y + 8 w : il partage sa place avec les groupes w +- 21 k des
 // lignes y -+ k, jamais dans la meme fenetre de 21 groupes : une colonne restee dans la fenetre garde ses plans 2-3.
@@ -1255,12 +1256,14 @@ static void mur2p_colonnes(u8 *rm, s16 b)
 		a = p + 21, z = w0 + 20;
 	else
 		a = w0, z = p - 1;
-	for (s16 w = a; w <= z; w++)
+	u16 j;
+	divu16((u32)(a > 0 ? a : 0), 20, &j);			// (groupe du motif ; une division pour toutes les colonnes)
+	bool trous = !mur_foret && nb_mur_trous;
+	for (s16 w = a; w <= z; w++, j = j == 19 ? 0 : j + 1)
 	{
-		u16 j;
-		divu16((u32)w, 20, &j);
-		const u32 *s = dans_trou(w) ? zero : mur2_p23 + j;	// (zero : 21 mots longs nuls, lus a pas 0)
-		s16 ps = dans_trou(w) ? 0 : 20;
+		bool t = trous && dans_trou(w);
+		const u32 *s = t ? zero : mur2_p23 + j;	// (zero : 21 mots longs nuls, lus a pas 0)
+		s16 ps = t ? 0 : 20;
 		u32 *d = (u32 *)(rm + 8 * (s32)w + 4);
 		for (s16 y = 0; y < PL_MUR_H; y++, d += RUBAN_LIGNE / 4, s += ps)
 			*d = *s;
@@ -2455,7 +2458,11 @@ static void composer(s16 b, s32 camera_jeu)
 		{
 #if MUR2P
 			mur2p_colonnes(rm, b);
+#ifdef HERBE_CPU
 			herbe_2p(&cm);
+#else
+			herbe_2p_blit(&cm);
+#endif
 #else
 			composer_code(&cm);
 #endif
