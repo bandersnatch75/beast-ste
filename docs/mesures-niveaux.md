@@ -127,3 +127,64 @@ tourne, avec le son, mais l'image clignote et saccade au point qu'on ne voit rie
 l'ecran de chargement aussi. Suspect principal : l'attente de 43 tours, calee sous Hatari, dont le cache du Mega STE
 n'est sans doute pas fidele au cycle pres. Le Mega STE revient donc au rythme du STE (premiere colonne) ; `-DMSTE16=1`
 garde la version 16 MHz pour la recaler sur le vrai materiel.
+
+## Repartition de la charge dans la plaine (2026-11-26, herbe et mur en 2 + 2 plans)
+Profil complete : postes `logique (ticks)` (les ticks de logique de l'image) et `attente` (VBL, tampon libre, `montrer`),
+`PROF(13)` / `PROF(14)` de la boucle de jeu. `PLAINE2P` (plaine entiere en combat, son), `PLAINE2Q` (idem sans le son :
+le son est reparti dans tous les postes, interruptions comprises ; sa part : par difference). VBL par image :
+
+| poste | sans le son (cout propre) | avec le son |
+|---|---|---|
+| heros (dessin) | 0.22 | 0.30 |
+| ennemis, creatures, explosions (dessin) | 0.20 | 0.27 |
+| effacement des objets | 0.12 | 0.15 |
+| **objets en tout** | **0.54** | **0.72** |
+| premier plan (arbres 0.25, retouches 0.03, bord 0.02, plans 0.01) | 0.31 | 0.41 |
+| logique (2 ticks) | 0.16 | 0.20 |
+| liste d'affichage | 0.11 | 0.15 |
+| bandes du fond, mur | 0.11 | 0.14 |
+| **travail par image** | **1.30** | **1.69** (son : ~0.39) |
+| attente | 0.72 | 0.52 |
+| images a l'heure | **97 %** | 84 % |
+
+### Le heros en detail (2026-11-26)
+`PROFIL` : detail du dessin du heros (`prof_heros`, `ph_*` : objet_e pendant son dessin). `PLAINE2Q` (sans le son), cycles
+par image : **total ~38 500** ; passes du Blitter 24 700 (64 % ; 3,1 passes, 50 lignes par image : ~500 cycles par ligne,
+moitie le processeur qui programme le Blitter a chaque ligne (masques de fin = masque decale de la ligne, adresses), moitie
+la copie des 4 plans) ; sauvegarde du decor sous le heros (lignes en mode A) 4 100 ; le reste en C ~9 800 (dont ~2 000 de
+la mesure elle-meme : `prof_temps`), le heros et son poing (2 objets quand il frappe).
+- Essai sans effet : segment de la premiere ligne par une table (au lieu de parcourir la liste) : 38 700 -> 38 500, retire.
+- Essai abandonne : sauvegarde et remise du decor des objets au Blitter (`copie_rect_b`, transferts de ~20 mots, un par
+  ligne au moins) : plus lent (effacement 0.12 -> 0.13 VBL, sauvegardes du heros 4 100 -> 4 500 cycles) : rectangles
+  etroits (heros : 12 mots par ligne), le Blitter copie un mot en 8 cycles contre 10 pour `move.l` deroule, moins le
+  reglage de chaque transfert.
+- Cout du C seul (`PLAINE2C` : `-DMESURE_SANS_BLIT`, objet_e sans sauvegarde ni dessin, image fausse) : heros 0.05 VBL
+  (7 700 cycles dont ~2 000 de mesure), ennemis 0.05 : ~0.08 VBL en tout. `objet_e` en assembleur en gagnerait peut-etre
+  la moitie (~0.04 VBL).
+- Bilan : le dessin est pres de la limite de la methode (masque different a chaque ligne : un transfert du Blitter par
+  ligne). Pistes chiffrees, petites : `objet_e` en assembleur (~-4 000 cycles), restaurations au Blitter (effacement 0,12
+  -> ~0,09 VBL). Les leviers qui comptent : le son (~0,39 VBL), le premier plan (0,31).
+
+### Les postes en C (2026-11-26, `PLAINE2Q` : sans le son, VBL par image)
+Logique detaillee (`PL(k)` de `logique()`, jeu.inl, `PROFIL`), centiemes de VBL par image (2 ticks) : heros, coeur,
+explosions 2 ; passages 1 ; zones 0 ; ennemis 4 ; obstacles 2 ; creatures 4 ; evenements, piege, pic, guerriers 0 (13 en
+tout ; le poste `logique (ticks)`, 0.16-0.18, compte aussi la boucle, les commandes et la mesure). Aucun point chaud : une
+reecriture en assembleur serait toute la logique (jeu.inl) pour ~0.05-0.07.
+- `liste` 0.11 : `preparer_liste` (chemin rapide : ~20 entrees retouchees par image) recalcule `registres` ~50 fois par image
+  (`cible_de` : la ligne precedente, puis les registres video) : a revoir en C (adresses par structure, seule la part de la
+  camera a refaire).
+- `bandes (C)` 0.06 : decalages des 11 bandes et preparation de la composition (`divu16`, `decalage16`) ; ~0.03 a gagner.
+- `objet_e` ~0.08 (heros et ennemis, voir plus haut) ; ~0.04 en assembleur.
+- `plans (C)` 0.01 en moyenne, 0.11 sur les images ou la fenetre avance (avec `retouches`, deja en assembleur : ce sont
+  ces images-la qui sont en retard).
+
+### Liste d'affichage : chemin rapide sans `registres()` (2026-11-26)
+`preparer_liste`, chemin rapide (la liste du tampon gardee, ~21 entrees retouchees par image) : avant, `registres()` deux fois
+par entree (ligne y - 1 pour la cible de l'attente, ligne y pour les registres video), ~750 cycles par entree (fonction non
+integree, 6 arguments). Maintenant les parts fixes sont notees a la construction de la liste (`retouche_noter` : genre du
+tampon de la ligne `RG_*`, decalage, bande) et la part de la camera calculee une fois par image (`base[]`). Verifie :
+`-DVERIF_LISTE` (compare a `registres()`, ecarts comptes) : **0 ecart** sur la plaine entiere en combat (`PLAINE2V`), l'ecran
+de titre et la zone 10. Mesures : `preparer_liste` 0.11 -> 0.08 VBL (sans le son), poste liste 0.12 -> 0.09 (0.15 -> 0.12
+avec le son) ; `PLAINE2S` 84.2 -> **85.4 %** d'images a l'heure (2.19 VBL). Reste : les listes refaites en entier (~130 fois
+sur le parcours, quand les modes des lignes changent) coutent 190 000 a 240 000 cycles chacune (plus d'une VBL : autant
+d'images en retard) ; c'est le chemin lent, en C (generation du code de chaque entree).

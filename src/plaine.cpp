@@ -1501,7 +1501,12 @@ struct retouche_t
 	s16 y;
 	u16 *cible;									// immediat du cmp.w de l'attente
 	u16 *video;									// 0, ou immediat du premier move.b (les suivants : + 3 mots)
+	// parts fixes (retouche_noter, a la construction de la liste) : genre du tampon de la ligne (RG_*), decalage de la
+	// ligne dans ce tampon, bande ; cible : ligne y - 1, longueur de sa ligne comprise ; video : ligne y
+	u8 ck, cbande, vk, vbande;
+	u16 coff, voff;
 };
+enum { RG_RUBAN, RG_FOND0B, RG_MUR, RG_BANDEAU, RG_FOND0 };	// (tampon d'une ligne : registres())
 static const int RETOUCHES = 100;
 static retouche_t retouches[NB_TAMPONS][RETOUCHES];
 static s16 nb_retouches[NB_TAMPONS];
@@ -1515,6 +1520,29 @@ static inline u16 cible_de(s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
 	return (u16)(prec.adr + (m == LIGNE_B ? FOND0_LIGNE : m == LIGNE_H ? BANDEAU_LIGNE : RUBAN_LIGNE));
 }
 
+// genre et decalage de la ligne y (la meme chose que registres(), sans la part de la camera)
+static void ligne_fixe(s16 y, u8 &k, u16 &off, u8 &bande)
+{
+	u8 m = mode_l[y];
+	bande = bande_de[y];
+	if (m == LIGNE_H)
+		k = RG_BANDEAU, off = (u16)(BANDEAU_LIGNE * y);
+	else if (m == LIGNE_M)
+		k = RG_MUR, off = (u16)(off_ruban[y] - off_ruban[PL_MUR_Y]);
+	else if (m == LIGNE_B)
+		k = y >= FB_Y1 ? RG_FOND0 : RG_FOND0B, off = (u16)off_fond0[y];
+	else
+		k = RG_RUBAN, off = (u16)off_ruban[y];
+}
+
+static void retouche_noter(retouche_t *rt)
+{
+	ligne_fixe(rt->y - 1, rt->ck, rt->coff, rt->cbande);
+	u8 m = mode_l[rt->y - 1];
+	rt->coff += m == LIGNE_B ? FOND0_LIGNE : m == LIGNE_H ? BANDEAU_LIGNE : RUBAN_LIGNE;	// (comme cible_de)
+	ligne_fixe(rt->y, rt->vk, rt->voff, rt->vbande);
+}
+
 static inline void ecrire_video(u16 *v, const affichage_t &r)
 {
 	v[0] = (u8)(r.adr >> 16);
@@ -1524,22 +1552,74 @@ static inline void ecrire_video(u16 *v, const affichage_t &r)
 	v[12] = r.lw;
 }
 
+#ifdef VERIF_LISTE
+static u32 verif_liste_ecarts;						// (verification : ecarts entre le chemin rapide et registres())
+#endif
+#if PROFIL
+extern "C" u32 prof_temps();
+static u32 prof_lattente, prof_lcomplet, prof_lcomplet_t;			// preparer_liste : attente de la liste armee, listes refaites en entier
+#endif
 static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	u16 *l = listes[b];
+#if PROFIL
+	u32 pw0 = prof_temps();
+#endif
 	while (liste_armee == (u8 *)l) { }			// encore affichee (mesures sans attente) : attendre la VBL
+#if PROFIL
+	prof_lattente += prof_temps() - pw0;
+	if (liste_ver[b] != structure_ver)
+		prof_lcomplet++;
+#endif
 	retouche_t *rt = retouches[b];
 	if (liste_ver[b] == structure_ver)
 	{
+		// chemin rapide : les parts fixes notees a la construction (retouche_noter), la part de la camera calculee ici une
+		// fois (avant : registres() deux fois par entree, ~750 cycles par entree)
+		u32 base[5];
+		base[RG_RUBAN] = (u32)ruban[b] + 8 * (u32)(u16)w0;
+		base[RG_FOND0B] = (u32)fond0b[b];
+		base[RG_MUR] = (u32)mur_ruban[b] + 8 * (u32)(u16)MUR_DEC(mur_w0);
+		base[RG_BANDEAU] = (u32)bandeau[b];
+		base[RG_FOND0] = (u32)fond0;
+		u8 hs_a = (u8)((camera + 3) & 15), hs_m = (u8)mur_hs;
 		for (s16 n = nb_retouches[b]; n > 0; n--, rt++)
 		{
 			if (rt->y < bandeau_h && !rt->video)	// (dans le bandeau fixe : rien ne bouge)
 				continue;
-			*rt->cible = cible_de(rt->y, b, w0, camera, p0);
+			u16 c = (u16)base[rt->ck] + rt->coff;
+			if (rt->ck == RG_FOND0B || rt->ck == RG_FOND0)
+				c += (u16)(8 * (p0[rt->cbande] >> 4));
+#ifdef VERIF_LISTE
+			if (c != cible_de(rt->y, b, w0, camera, p0))
+				verif_liste_ecarts++;
+#endif
+			*rt->cible = c;
 			if (rt->video)
 			{
 				affichage_t r;
-				registres(r, rt->y, b, w0, camera, p0);
+				u8 k = rt->vk;
+				r.adr = base[k] + rt->voff;
+				if (k == RG_FOND0B || k == RG_FOND0)
+				{
+					s16 p = p0[rt->vbande];
+					r.adr += 8 * (u32)(u16)(p >> 4);
+					r.hs = (u8)(p & 15);
+					r.lw = r.hs ? (FOND0_LIGNE - 168) / 2 : (FOND0_LIGNE - 160) / 2;
+				}
+				else if (k == RG_BANDEAU)
+					r.hs = r.lw = 0;
+				else
+				{
+					r.hs = k == RG_MUR ? hs_m : hs_a;
+					r.lw = r.hs ? 0 : 4;
+				}
+#ifdef VERIF_LISTE
+				affichage_t q;
+				registres(q, rt->y, b, w0, camera, p0);
+				if (q.adr != r.adr || q.hs != r.hs || q.lw != r.lw)
+					verif_liste_ecarts++;
+#endif
 				ecrire_video(rt->video, r);
 			}
 #if PROFIL
@@ -1656,6 +1736,8 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		n++;
 	}
 	nb_retouches[b] = n;
+	for (s16 k = 0; k < n; k++)
+		retouche_noter(&retouches[b][k]);
 #ifdef SAUVE_MESURE
 	{											// (mesure : mots de la liste d'affichage au plus, m $244 du debogueur)
 		u32 u = (u32)(c.p - l);
@@ -1675,15 +1757,20 @@ extern "C" { void prof_demarrer(); u32 prof_temps(); }
 u32 essai_t[5];
 #endif
 #if PROFIL
-static const int NPROF = 13;
+static const int NPROF = 15;
 static u32 prof_appels;
 static const char *const prof_nom[NPROF] = { "effacer objets", "bandes (C)", "arbres", "bord", "mur (sauf compo)",
-	"objets", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches", "ennemis", "heros" };
+	"objets", "liste", "image (total)", "plans (C)", "mur (compo)", "retouches", "ennemis", "heros",
+	"logique (ticks)", "attente" };			// (13-14 : boucle de jeu ; attente : VBL, tampon libre, montrer)
 static u32 prof[NPROF], prof_images;
 static u32 prof_av[NPROF], prof_nav;			// images ou la fenetre avance (plans refaits)
 static u32 prof_t;
 
 static u32 prof_essai, prof_essai2;
+// detail du dessin du heros (objet_e pendant son dessin) : sauvegardes, passes du Blitter, appels, passes, lignes
+static u32 prof_pliste;							// preparer_liste seule (dans le poste liste)
+static bool prof_heros;
+static u32 ph_sauve, ph_passe, ph_appels, ph_passes, ph_lignes, ph_total;
 static void prof_init()
 {
 	prof_demarrer();
@@ -1902,7 +1989,16 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 #if BENCH_PARTIE == 7
 					u32 e0 = prof_temps();
 #endif
+#if PROFIL
+					u32 h0 = prof_heros ? prof_temps() : 0;
+#endif
+#ifndef MESURE_SANS_BLIT							// (mesure : le C seul, sans sauvegarde ni dessin)
 					copie_rect(p.dst, pas, d_sauve, 8 * p.mots, t.nlongs, n);
+#endif
+#if PROFIL
+					if (prof_heros)
+						ph_sauve += prof_temps() - h0;
+#endif
 #if BENCH_PARTIE == 7
 					essai_t[2] += prof_temps() - e0;
 #endif
@@ -1923,7 +2019,20 @@ static void objet_e(const u8 *e, const u8 *base, s16 x, s16 y, s16 l0 = 0, s16 h
 #if BENCH_PARTIE == 7
 				u32 e0 = prof_temps();
 #endif
+#if PROFIL
+				u32 h0 = prof_heros ? prof_temps() : 0;
+#endif
+#ifndef MESURE_SANS_BLIT
 				objet_passe(&p);
+#endif
+#if PROFIL
+				if (prof_heros)
+				{
+					ph_passe += prof_temps() - h0;
+					ph_passes++;
+					ph_lignes += n;
+				}
+#endif
 #if BENCH_PARTIE == 7
 				essai_t[3] += prof_temps() - e0;
 				essai_t[4] += n;
@@ -2075,6 +2184,11 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	// heros (cache une image sur deux pendant l'invulnerabilite, apres le flash), et son poing tendu ; zone 10 : la vue
 	// est decalee (PF_VUE)
 	const s16 HEROS_X = ::HEROS_X + (zone == 10 ? PF_VUE : 0);
+#if PROFIL
+	prof_heros = true;
+	u32 ph0 = prof_temps();
+	ph_appels++;
+#endif
 	if (mort || flash || !invuln || (image_compte & 1))
 	{
 		s16 dg = direction < 0 ? OB_HEROS_NB : 0;
@@ -2087,6 +2201,10 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 				heros_y, heros_ligne0, heros_haut, AP_H, flash != 0);
 		}
 	}
+#if PROFIL
+	prof_heros = false;
+	ph_total += prof_temps() - ph0;
+#endif
 	PROF(12);
 	if (welcome)
 		objet(welcome_img ? OB_OUVRE : OB_WELCOME, WELCOME_X, WELCOME_Y);
@@ -2188,7 +2306,7 @@ static void composer(s16 b, s32 camera_jeu)
 #endif
 
 #if PROFIL
-	prof_lire();
+	PROF(14);									// (depuis la logique : attente d'un tampon libre)
 	u32 prof_snap[NPROF];
 	for (s16 k = 0; k < NPROF; k++)
 		prof_snap[k] = prof[k];
@@ -2501,7 +2619,17 @@ static void composer(s16 b, s32 camera_jeu)
 #endif
 
 	// affichage : la liste, avec les registres de la ligne 0 en tete (ecrits par liste_vbl)
+#if PROFIL
+	u32 pliste0 = prof_temps();
+	bool plc = liste_ver[b] != structure_ver;
+#endif
 	preparer_liste(b, w0, camera, p0);
+#if PROFIL
+	prof_pliste += prof_temps() - pliste0;
+	if (plc)
+		prof_lcomplet_t += prof_temps() - pliste0;
+#endif
+
 	if (flash_imm[b])
 		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
 	if (light_imm[b])
@@ -3072,6 +3200,7 @@ int AGT_EntryPoint()
 			if (ticks > 4)
 				ticks = 4;
 #endif
+			PROF(14);							// (montrer, attente de la VBL)
 #if FIGE
 			ticks = 1;
 			if (image >= FIGE)
@@ -3207,6 +3336,7 @@ int AGT_EntryPoint()
 				break;
 #endif
 			camera = cam;
+			PROF(13);							// (logique des ticks de cette image, son changement de musique)
 			// tampon ni affiche ni en attente (triple tampon : une image en retard n'empeche pas de commencer la
 			// suivante ; jamais de dessin dans le tampon affiche : pas de dechirement)
 			b = tampon_libre(b);
@@ -3265,6 +3395,9 @@ int AGT_EntryPoint()
 		printf(" %d:%04x:%d:%04x", dump_y[i], dump_cible[i], (s16)dump_reste[i], dump_lu[i]);
 	printf("\r\n");
 #endif
+#ifdef VERIF_LISTE
+	printf("BENCH verif liste : %ld ecarts (chemin rapide contre registres)\r\n", (long)verif_liste_ecarts);
+#endif
 #if PROFIL
 	printf("BENCH profil (SON %d, %ld images, VBL par image, interruptions comprises) ; entrees de liste par image : %ld.%ld ; plans : %ld ; essai %ld tics\r\n",
 		SON, (long)prof_images, (long)(prof_entrees * 10 / prof_images / 10), (long)(prof_entrees * 10 / prof_images % 10), (long)prof_appels, (long)prof_essai);
@@ -3278,6 +3411,19 @@ int AGT_EntryPoint()
 			c2 % 100);
 	}
 	printf("BENCH   (%ld images ou la fenetre avance)\r\n", (long)prof_nav);
+	printf("BENCH   liste : preparer_liste %ld centiemes, dont attente %ld ; listes refaites : %ld\r\n",
+		(long)(prof_pliste * 651 / prof_images * 100 / 160256), (long)(prof_lattente * 651 / prof_images * 100 / 160256),
+		(long)prof_lcomplet);
+	if (prof_lcomplet)
+		printf("BENCH   liste refaite : %ld cycles chacune (%ld centiemes par image en moyenne)\r\n",
+			(long)(prof_lcomplet_t * 651 / prof_lcomplet), (long)(prof_lcomplet_t * 651 / prof_images * 100 / 160256));
+	for (s16 k = 0; k < 7; k++)						// (logique : par image, en centiemes de VBL)
+		printf("BENCH   logique : %-34s %ld\r\n", pl_nom[k], (long)(pl_t[k] * 651 / prof_images * 100 / 160256));
+	if (ph_appels)
+		printf("BENCH heros, cycles par image : total %ld, sauvegardes %ld, passes du Blitter %ld (reste : C) ; %ld.%ld passes,"
+			" %ld lignes par image\r\n", (long)(ph_total * 651 / ph_appels), (long)(ph_sauve * 651 / ph_appels),
+			(long)(ph_passe * 651 / ph_appels), (long)(ph_passes * 10 / ph_appels / 10), (long)(ph_passes * 10 / ph_appels % 10),
+			(long)(ph_lignes / ph_appels));
 #endif
 #if ETALON_PLAINE
 	printf("BENCH etalon %ld VBL (74.9 sans interruption) : interruptions %ld %%\r\n", (long)etalon_vbl,

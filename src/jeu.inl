@@ -1241,8 +1241,21 @@ static void retour_plaine(s16 base, s16 dir)
 #include "finale.inl"
 
 // --- un tick ------------------------------------------------------------------------------------------------------------
+// profil de la logique (PROFIL) : postes de logique(), en tics du Timer A (prof_temps)
+#if PROFIL
+extern "C" u32 prof_temps();
+static const char *const pl_nom[7] = { "heros, coeur, explosions", "passages", "zones", "ennemis", "obstacles", "creatures",
+	"evenements, piege, pic, guerriers" };
+static u32 pl_t[7], pl_t0;
+#define PL(k) do { u32 t_ = prof_temps(); pl_t[k] += t_ - pl_t0; pl_t0 = t_; } while (0)
+#else
+#define PL(k)
+#endif
 static void logique(u8 j)
 {
+#if PROFIL
+	pl_t0 = prof_temps();
+#endif
 	ticks_jeu++;
 	if (!--coeur_cpt)							// coeur : une image tous les energie / 4 ticks ($3473e)
 	{
@@ -1350,15 +1363,22 @@ static void logique(u8 j)
 		}
 	}
 fin:
+	PL(0);
 	passages_pp();
+	PL(1);
 	zones_logique();
+	PL(2);
 #if ENNEMIS
 	ennemis_logique();
+	PL(3);
 	obstacles_logique();
+	PL(4);
 	creatures_logique();
+	PL(5);
 	evt_63a();
 	piege_logique();
 	pic_logique();
 	pf_guerriers_logique();
+	PL(6);
 #endif
 }
