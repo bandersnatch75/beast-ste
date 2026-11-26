@@ -151,7 +151,9 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   ennemis, `-DINVINCIBLE`), `PLAINEME` (memoire libre) ; `-DENNEMIS=0` (defaut des variantes de
   verification et de mesure du decor), `-DENERGIE_DEPART=n`, `-DBANDEAU=22` (bandeau noir fixe des lignes 0-21 avec le compteur, defaut du jeu ; 0 : ciel), `-DCOMPTEUR_ANIME=1`, `-DMUR_FORET=1` (mur visible en foret). `scripts/serie.sh PROG VBL N PAS
   [dossier]` (captures en un lancement) puis `tools-py/planche.py sortie.png captures...`.
-- Son (`docs/son-ste.md`, `src/son.s`) : `SONTEST.PRG` (12517 Hz), `SONTEST6.PRG` (6258 Hz) :
+- Son (`docs/son-ste.md`, `src/son.s`) : produit tick par tick (`son_produire`), mixe d'avance dans les temps morts des
+  boucles de jeu (`son_attente`, `SON_AVANCE` = 100 ms par defaut ; 0 : 40 ms par la VBL ; `PLAINEA0`, `PLAINEJ0`/`PLAINEJX` :
+  ecoute des bruitages, `-DSANS_MUSIQUE`) ; `SONTEST.PRG` (12517 Hz), `SONTEST6.PRG` (6258 Hz) :
   musique de la plaine, part du processeur (`BENCH`) ; `SONTESTL`/`SONTESTM` : 1700 VBL pour
   l'enregistrement (`scripts/son.sh`, `tools-py/compare_son.py` contre `son.py` de beast-falcon).
   Options : `FREQ`, `MORCEAU`, `BRUITAGE`, `DUREE`, `SOLO=n` (la voix n seule), `ESSAI` (mixage

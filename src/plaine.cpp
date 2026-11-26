@@ -188,6 +188,9 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #ifndef SON_FREQ
 #define SON_FREQ 0					// 0 = 6258 Hz (choix du proprietaire), 1 = 12517 Hz
 #endif
+#ifndef SON_AVANCE
+#define SON_AVANCE 100				// son mixe d'avance dans les temps morts de la boucle (ms ; choix du proprietaire le
+#endif								//  2026-11-26 ; 0 : seulement les 40 ms de la VBL ; src/son.s, son_attente)
 #ifndef ETALON_PLAINE
 #define ETALON_PLAINE 0
 #endif
@@ -333,6 +336,8 @@ extern "C"
 	extern void *vbl_suite, *vbl_cmd;
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
 	void son_vbl();
+	void son_attente();							// temps mort : un tick de son d'avance de plus (src/son.s)
+	extern u16 son_avance_ms;					// avance de plus visee dans les temps morts (ms ; 0 : rien)
 	void son_musique(long n);
 	void son_bruitage(long code);
 	void son_fin();
@@ -2928,9 +2933,12 @@ static void plaine_activer()
 	liste_pal0 = pal;
 	*(volatile u32 *)0xa0 = (u32)liste_vbl;		// VBServiceVec : appele par le VBL d'AGT
 #if SON
+	son_avance_ms = SON_AVANCE;
 	son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
 #if !ECRANS
+#ifndef SANS_MUSIQUE								// (ecoute des bruitages seuls : PLAINEJ0 / PLAINEJX)
 	son_musique(musique);						// musique du depart (2 ; 3 : variante placee en zone 4)
+#endif
 #endif
 	musique = -1;
 	vbl_suite = (void *)son_vbl;				// apres liste_vbl, a chaque VBL
@@ -3262,7 +3270,12 @@ int AGT_EntryPoint()
 #else
 			// Quality : 25 img/s, une image toutes les 2 VBL au moins ; logique a 50 Hz
 			// (g_vbl d'AGT decroit a chaque VBL)
-			while ((s16)(vbl_prec - g_vbl) < 2) { }
+			while ((s16)(vbl_prec - g_vbl) < 2)
+			{
+#if SON && SON_AVANCE
+				son_attente();					// (temps mort : le son d'avance)
+#endif
+			}
 			s16 ticks = (s16)(vbl_prec - g_vbl);
 			vbl_prec = g_vbl;
 			if (ticks > 4)
@@ -3394,7 +3407,9 @@ int AGT_EntryPoint()
 #if SON
 				if (musique >= 0)			// changement de zone, nouvelle partie
 				{
+#ifndef SANS_MUSIQUE
 					son_musique(musique);
+#endif
 					musique = -1;
 				}
 #endif

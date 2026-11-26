@@ -26,6 +26,9 @@
 	.globl	_son_cycles
 	.globl	_son_masque
 	.globl	_son_essai
+	.globl	_son_attente
+	.globl	_son_avance_ms
+	.globl	_son_retards
 
 SON_NV		=	4		; voix (comme l'Amiga)
 SON_PER_MIN	=	124		; periode minimale de Paula
@@ -89,6 +92,25 @@ _son_init:
 	lea	avance_tab(pc),a0
 	lsr.w	#1,d0
 	move.w	(a0,d0.w),son_avance
+	lea	fpt_tab(pc),a0
+	move.w	(a0,d0.w),son_fpt
+	lea	fpt_frac_tab(pc),a0
+	move.w	(a0,d0.w),son_fpt_frac
+	clr.w	son_acc
+	clr.w	son_occupe
+	move.w	son_avance,son_avance_max	; avance de plus (temps morts) : _son_avance_ms x frequence / 1000
+	move.w	_son_avance_ms,d1
+	beq.s	.am
+	lea	freq_tab(pc),a0
+	mulu.w	(a0,d0.w),d1
+	divu.w	#1000,d1
+	cmp.w	#ANNEAU/2-300,d1		; (l'anneau : la moitie au plus, un tick de marge)
+	bls.s	.am1
+	move.w	#ANNEAU/2-300,d1
+.am1:	cmp.w	son_avance,d1
+	bls.s	.am
+	move.w	d1,son_avance_max
+.am:
 	; volumes : echantillon signe x volume / 64 / 2 (deux voix par cote : pas d'ecretage)
 	move.l	son_vol,a0
 	moveq	#0,d2
@@ -142,6 +164,10 @@ _son_init:
 
 k_tab:		dc.l	37141378,18570689	; pas 16.16 = K / periode (3546895 x 65536 / frequence)
 avance_tab:	dc.w	250,500			; trames d'avance visees sur la lecture (40 ms)
+fpt_tab:	dc.w	125,250			; trames par tick du lecteur (frequence / 50,0533 Hz) : partie entiere
+fpt_frac_tab:	dc.w	267,734			;  et fraction en 1/10000 (125,0267 ; 250,0734)
+freq_tab:	dc.w	6258,12517
+_son_avance_ms:	dc.w	0			; avance de plus visee dans les temps morts (ms ; 0 : rien de plus, le C la fixe)
 
 _son_fin:
 	clr.w	son_actif
@@ -267,18 +293,108 @@ son_demande:
 ; void son_vbl() : un tick du lecteur (50 Hz), puis le mixage. Registres : tous detruits sauf
 ;   ceux sauves (appelee depuis le VBL d'AGT, qui sauve tout) ; preserve d2-d7/a2-a6 pour le C.
 ; --------------------------------------------------------------
+; Le son est produit tick par tick (son_produire) : demandes et tick du lecteur, puis exactement les trames de ce tick
+; (~125 a 6258 Hz : son_fpt, avec le reste en 1/10000 : son_acc). La musique ne depend donc pas du moment du mixage.
+; - a chaque VBL (son_vbl, en interruption) : jusqu'a son_avance trames devant la lecture du DMA (40 ms) ;
+; - pendant l'attente de la boucle de jeu (son_attente, appele par le C) : un tick de plus si l'avance est sous
+;   son_avance_max (_son_avance_ms : 0 = rien de plus) : le mixage se fait dans les temps morts, les images chargees
+;   en ont moins a faire ; les demandes (bruitages) partent apres l'avance deja mixee (plus tard d'autant).
+; son_occupe : la boucle de jeu produit (la VBL ne produit pas pendant ce temps).
 _son_vbl:
 	movem.l	d2-d7/a2-a6,-(sp)
 	tst.w	son_actif
 	beq.s	.f
+	tst.w	son_occupe
+	bne.s	.f
+	move.w	son_avance,d0
+	moveq	#-1,d1				; (autant de ticks qu'il faut)
+	bsr	son_produire
+.f:	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; void son_attente() : temps mort de la boucle de jeu : un tick d'avance de plus, si l'avance est sous son_avance_max
+_son_attente:
+	movem.l	d2-d7/a2-a6,-(sp)
+	tst.w	son_actif
+	beq.s	.f
+	move.w	son_avance_max,d0
+	cmp.w	son_avance,d0
+	bls.s	.f				; (pas d'avance de plus)
+	tas	son_occupe			; (la VBL ne produit pas pendant ce temps)
+	bne.s	.f
+	moveq	#1,d1				; un tick au plus : la boucle revoit la VBL entre deux
+	bsr	son_produire
+	clr.b	son_occupe
+.f:	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; d0.w = avance visee (trames), d1.w = ticks au plus (-1 : sans limite)
+son_produire:
+	move.w	d0,son_cible
+	move.w	d1,son_nticks
+.t:	tst.w	son_nticks
+	beq	.f
+	bsr	son_position			; d2 = avance actuelle (en retard : repartie de la lecture)
+	moveq	#0,d3
+	move.w	son_cible,d3
+	cmp.l	d3,d2
+	bhs	.f
 	btst	#0,_son_essai+1			; (essai : 1 = sans le lecteur, 2 = sans le mixage)
 	bne.s	.sl
 	bsr	son_tick
-.sl:	btst	#1,_son_essai+1
-	bne.s	.f
-	bsr	son_mixer
-.f:	movem.l	(sp)+,d2-d7/a2-a6
-	rts
+.sl:	moveq	#0,d3				; trames de ce tick : son_fpt, + 1 quand le reste depasse 10000
+	move.w	son_fpt,d3
+	move.w	son_acc,d0
+	add.w	son_fpt_frac,d0
+	cmp.w	#10000,d0
+	blo.s	.r
+	sub.w	#10000,d0
+	addq.w	#1,d3
+.r:	move.w	d0,son_acc
+	move.l	son_ecrit,d1
+	move.l	d1,mx_debut
+	move.l	d3,mx_n
+	add.l	d3,d1
+	and.l	#ANNEAU-1,d1
+	move.l	d1,son_ecrit
+	btst	#1,_son_essai+1
+	bne.s	.n
+	add.l	d3,_son_cycles			; (essai : trames produites)
+	addq.l	#1,mx_appels
+	bsr	son_mixer_n
+.n:	subq.w	#1,son_nticks
+	bra	.t
+.f:	rts
+
+; -> d0.l = trame lue par le DMA, d2.l = avance (ecriture - lecture) ; en retard (la lecture a depasse l'ecriture) :
+; l'ecriture repart de la lecture
+son_position:
+.lit:	moveq	#0,d0				; compteur du DMA lu en 3 octets : relu jusqu'a deux valeurs egales (sinon un
+	move.b	$ffff8909.w,d0			;  octet change entre deux lectures : fausse position, faux retard, l'ecriture
+	lsl.l	#8,d0				;  repartait de la lecture : un saut dans le son)
+	move.b	$ffff890b.w,d0
+	lsl.l	#8,d0
+	move.b	$ffff890d.w,d0
+	moveq	#0,d1
+	move.b	$ffff8909.w,d1
+	lsl.l	#8,d1
+	move.b	$ffff890b.w,d1
+	lsl.l	#8,d1
+	move.b	$ffff890d.w,d1
+	cmp.l	d0,d1
+	bne.s	.lit
+	sub.l	son_anneau,d0
+	lsr.l	#1,d0
+	and.l	#ANNEAU-1,d0
+	move.l	son_ecrit,d2
+	sub.l	d0,d2
+	and.l	#ANNEAU-1,d2
+	cmp.l	#ANNEAU/2,d2
+	bls.s	.ok
+	move.l	d0,son_ecrit
+	moveq	#0,d2
+	addq.l	#1,_son_retards			; (mesure : la lecture a rattrape l'ecriture)
+.ok:	rts
 
 son_tick:
 .qq:	move.w	son_q_lec,d0
@@ -340,35 +456,8 @@ ITER0		=	4		; aucune voix : des zeros
 ITER_MAX	=	256		; trames au plus par morceau
 FIN_DEP		=	(2*ITER_MAX)+2	; a1 apres un bloc (ecritures en k(a1), k = 2, 4...)
 
-son_mixer:
-	moveq	#0,d0				; d0 = trame lue par le DMA
-	move.b	$ffff8909.w,d0
-	lsl.l	#8,d0
-	move.b	$ffff890b.w,d0
-	lsl.l	#8,d0
-	move.b	$ffff890d.w,d0
-	sub.l	son_anneau,d0
-	lsr.l	#1,d0
-	and.l	#ANNEAU-1,d0
-	move.l	son_ecrit,d1
-	move.l	d1,d2				; avance actuelle (ecriture - lecture)
-	sub.l	d0,d2
-	and.l	#ANNEAU-1,d2
-	moveq	#0,d3
-	move.w	son_avance,d3
-	cmp.l	d3,d2
-	bls.s	.ok
-	move.l	d0,d1				; en retard : repartir devant la lecture
-	moveq	#0,d2
-.ok:	sub.l	d2,d3				; d3 = N trames a produire
-	ble	.f
-	move.l	d1,mx_debut
-	move.l	d3,mx_n
-	add.l	d3,_son_cycles			; (essai : trames produites)
-	addq.l	#1,mx_appels
-	add.l	d3,d1
-	and.l	#ANNEAU-1,d1
-	move.l	d1,son_ecrit
+; mx_n trames a partir de mx_debut (son_produire)
+son_mixer_n:
 	moveq	#0,d0				; gauche : voix 0 et 3
 	moveq	#3,d1
 	moveq	#0,d2
@@ -376,8 +465,7 @@ son_mixer:
 	moveq	#1,d0				; droite : voix 1 et 2
 	moveq	#2,d1
 	moveq	#1,d2
-	bsr	cote_mix
-.f:	rts
+	bra	cote_mix
 
 ; d0 = voix A, d1 = voix B, d2 = octet du cote (0 gauche, 1 droite)
 cote_mix:
@@ -706,6 +794,7 @@ son_vol:	ds.l	1			; tables de volume
 son_k:		ds.l	1
 son_ecrit:	ds.l	1			; prochaine trame a ecrire dans l'anneau
 _son_cycles:	ds.l	1
+_son_retards:	ds.l	1			; (mesure : retards de l'ecriture, repartie de la lecture)
 etat_a:		ds.b	ET_TAILLE
 etat_b:		ds.b	ET_TAILLE
 	.even
@@ -726,6 +815,13 @@ mx_morceaux:	ds.l	1
 silence:	ds.w	1			; octet nul des voix muettes
 son_freq:	ds.w	1
 son_avance:	ds.w	1
+son_avance_max:	ds.w	1
+son_fpt:	ds.w	1
+son_fpt_frac:	ds.w	1
+son_acc:	ds.w	1
+son_cible:	ds.w	1
+son_nticks:	ds.w	1
+son_occupe:	ds.w	1			; (tas : octet de poids fort)
 son_actif:	ds.w	1
 _son_fini:
 son_fini:	ds.w	1

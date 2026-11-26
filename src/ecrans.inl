@@ -612,6 +612,7 @@ static void intro()
 #ifndef INTRO_FREQ
 #define INTRO_FREQ 0							// 6258 Hz (12517 : le mixage ne tient plus dans le temps libre de
 #endif											//  l'affichage PhotoChrome : 68000 sature, voir docs/ecrans-ste.md)
+	son_avance_ms = SON_AVANCE;
 	son_init(intro_son, intro_corr, intro_t_corr / 6, son_tampons, INTRO_FREQ);
 	son_musique(0);
 #ifndef INTRO_SON
@@ -707,6 +708,7 @@ static void ecran_fin(bool jingle = true)
 		for (s16 k = 1; k < 16; k++)
 			for (s16 c = 0; c < 16; c++)
 				crane_pal[k][c] = fondu_ste(crane_pal[0][c], k);
+		son_avance_ms = SON_AVANCE;
 		son_init(fs, fc, nc / 6, son_tampons, SON_FREQ);
 		for (s16 k = 15; k >= 0; k--)			// fondu d'entree
 		{
@@ -738,6 +740,7 @@ static void ecran_fin(bool jingle = true)
 	liste_pal0 = noir;							// (reste noire : seule la liste du crane n'a pas sa palette ;
 	attendre_vbl(1);							//  la premiere image de l'ecran de titre la remplace)
 	recopier_fond0b();
+	son_avance_ms = SON_AVANCE;
 	son_init(son_image, son_corr, 0, son_tampons, SON_FREQ);	// banque de la plaine (deja corrigee)
 }
 

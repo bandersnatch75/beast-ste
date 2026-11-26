@@ -53,6 +53,9 @@ AGT_MAIN;
 #ifndef SON_FREQ
 #define SON_FREQ 0								// 0 = 6258 Hz (choix du proprietaire pour la plaine), 1 = 12517 Hz
 #endif
+#ifndef SON_AVANCE
+#define SON_AVANCE 100							// son mixe d'avance dans les temps morts (ms ; choix du proprietaire, comme la
+#endif											//  plaine : docs/son-ste.md)
 #ifndef COMPTEUR_ANIME
 #define COMPTEUR_ANIME 0						// bandeau : 1 = coeur anime (redessine a chaque image du coeur) ; 0 = fixe,
 #endif											//  comme la plaine (le bandeau n'est redessine qu'au changement d'energie)
@@ -205,6 +208,8 @@ extern "C"
 	extern void *vbl_suite, *vbl_cmd;
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
 	void son_vbl();
+	void son_attente();							// temps mort : un tick de son d'avance de plus (src/son.s)
+	extern u16 son_avance_ms;
 	void son_musique(long n);
 	void son_bruitage(long code);
 	void son_fin();
@@ -1846,6 +1851,7 @@ static int souter_principal()
 		liste_pal0 = pal;
 		*(volatile u32 *)0xa0 = (u32)liste_vbl;
 #if SON
+		son_avance_ms = SON_AVANCE;
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
 #ifdef SON_ESSAI								// (mesure : 1 = sans le lecteur, 2 = sans le mixage)
 		{
@@ -1915,7 +1921,12 @@ static int souter_principal()
 #else
 			{
 				u32 ta = prof_temps();
-				while ((s16)(vbl_prec - g_vbl) < 2) { }
+				while ((s16)(vbl_prec - g_vbl) < 2)
+				{
+#if SON && SON_AVANCE
+					son_attente();				// (temps mort : le son d'avance)
+#endif
+				}
 				prof[11] += prof_temps() - ta;
 			}
 			s16 ticks = (s16)(vbl_prec - g_vbl);

@@ -43,6 +43,8 @@ extern "C"
 {
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
 	void son_vbl();
+	void son_attente();
+	extern u16 son_avance_ms;
 	void son_musique(long n);
 	void son_bruitage(long code);
 	void son_fin();
@@ -126,6 +128,9 @@ int AGT_EntryPoint()
 #ifdef SOLO
 		son_masque = 1 << SOLO;			// essai : une seule voix
 #endif
+#ifdef SON_AVANCE
+		son_avance_ms = SON_AVANCE;
+#endif
 		son_init(image, corr, t_corr / 6, tampons, FREQ);
 		if (MORCEAU >= 0)
 			son_musique(MORCEAU);
@@ -150,6 +155,9 @@ int AGT_EntryPoint()
 			u32 v = *(volatile u32 *)0x462 - v0;
 			if (key_states[1] || (DUREE && v >= DUREE))
 				break;
+#ifdef SON_AVANCE
+			son_attente();						// (le son d'avance dans la boucle, comme les temps morts du jeu)
+#endif
 #if BRUITAGE
 			static u32 dernier = 0;
 			if (v - dernier >= 100)
@@ -186,6 +194,10 @@ int AGT_EntryPoint()
 		(mesure_mix - sans) * 1000 / mesure_mix % 10, (mesure_lect - sans) * 1000 / mesure_lect / 10,
 		(mesure_lect - sans) * 1000 / mesure_lect % 10);
 #endif
+	{
+		extern u32 son_retards;
+		printf("BENCH son : %ld retards de l'ecriture\r\n", (long)son_retards);
+	}
 	printf("BENCH son %ld Hz : etalon %ld VBL sans son, %ld avec : %ld.%ld %% du processeur\r\n",
 		FREQ ? 12517L : 6258L, sans, avec, p10 / 10, p10 % 10);
 	return 0;

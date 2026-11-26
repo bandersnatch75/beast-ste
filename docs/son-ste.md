@@ -86,3 +86,43 @@ Banque `son_puits` de beast-falcon (`SONPUITS.BIN` / `.COR`), meme lecteur et me
 rien ; `SOUTERE3` sans le mixage).
 Essai abandonne (a l'ecoute du proprietaire) : une trame sur deux calculee et ecrite deux fois (~3100 Hz effectifs) :
 -25 % sur le son seulement (17 -> 13 centiemes par VBL : les ecritures et le lecteur restent), aigus degrades.
+
+## Son mixe d'avance dans les temps morts (2026-11-26)
+La plaine attend en moyenne ~0,4 VBL par image (images faciles : prete avant la 2e VBL), alors que le mixage tombe dans
+l'interruption de chaque VBL, y compris pendant les images chargees. `son_produire` (src/son.s) produit maintenant le son
+**tick par tick** : demandes, tick du lecteur, puis exactement les trames de ce tick (6258 Hz : 125 + 267/10000 par tick,
+`son_fpt`, `son_acc` : le tempo de la VBL, 50,0533 Hz) ; la musique ne depend plus du moment du mixage.
+- VBL (`son_vbl`) : jusqu'a `son_avance` (40 ms, comme avant). Boucle de jeu (`son_attente`, dans l'attente de la VBL de
+  plaine.cpp) : un tick de plus tant que l'avance est sous `son_avance_max` (`SON_AVANCE` ms, `_son_avance_ms` ; borne :
+  la moitie de l'anneau moins un tick). `son_occupe` (tas) : la VBL ne produit pas pendant ce temps.
+- Prix : les demandes (bruitages, morceaux) partent apres le son deja mixe : jusqu'a `SON_AVANCE` ms au lieu de 40.
+- **Defaut corrige au passage** : la position du DMA lue en 3 octets ($ff8909/0b/0d) pouvait etre fausse si le compteur
+  changeait entre deux lectures : faux retard, l'ecriture repartait de la lecture (saut et retard dans le son). Rare avant,
+  frequent avec `son_attente` (appelee sans cesse) : relue jusqu'a deux valeurs egales (`_son_retards` : compteur).
+- Verifie (SONTESTL / SONTESTA : `-DSON_AVANCE=100`, 12517 Hz, `scripts/son.sh` 1800 VBL) : enveloppes par tranches de 3 s
+  **identiques** avec et sans avance (decalage 0, correlation 1,00) ; production par tick contre l'ancien code : meme
+  musique a un tick pres (20 ms, correlation 0,99).
+
+| plaine entiere en combat (son) | a l'heure | 4 VBL |
+|---|---|---|
+| `PLAINE2S` (sans avance de plus) | 84.9 % | 218 |
+| `PLAINEA6` (60 ms) | 85.9 % | 189 |
+| `PLAINEA8` (80 ms) | 86.1 % | 144 |
+| `PLAINEAX` (100 ms) | **87.1 %** | **139** |
+
+**Retenu : 100 ms** (choix du proprietaire, 2026-11-26, a l'ecoute de `shots/film/ecoute_bruitages.mp4` : `PLAINEJ0` /
+`PLAINEJX`, sauts sur place toutes les 2 s, sans musique (`-DSANS_MUSIQUE`) ni ennemis ; retard mesure entre le decollage a
+l'image et le debut du bruitage : **48 ms** sans avance, **87 a 109 ms** avec). `SON_AVANCE` = 100 par defaut dans la
+plaine, l'ecran de titre et les souterrains (`son_attente` dans leur boucle aussi). `PLAINEA0` : la plaine sans avance ;
+`SOUTERZD` / `SOUTERZE` / `SOUTERZG` : `SOUTERD1` / `E1` / `JE` sans avance.
+
+| parcours (images a 2 VBL) | sans avance | 100 ms |
+|---|---|---|
+| plaine entiere en combat (`PLAINEA0` / `PLAINE2S`) | 84.9 % | **87.1 %** |
+| boule du griffon (`SOUTERZE` / `SOUTERE1`) | 91.3 % | **94.9 %** |
+| jetpack zone 8 (`SOUTERZG` / `SOUTERJE`) | 52.7 % | 53.9 % |
+| gouttes (`SOUTERZD` / `SOUTERD1`) | 79.9 % | 78.9 % (bruit de mesure) |
+
+Films pour juger le retard des bruitages : `shots/film/combat_son40.mp4`, `combat_son100.mp4` (`scripts/avi.sh`).
+Piege rencontre : les regles des variantes (`SONTEST%`, `PLAINE%`) ne dependent pas de `son.s` : effacer `build/src/son.o`
+et le `.prg` de la variante pour relier le nouveau son.
