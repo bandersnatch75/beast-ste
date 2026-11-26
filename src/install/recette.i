@@ -108,7 +108,8 @@ rc_ops:
 	dc.l	op_tuiles,op_paires,op_ttp,op_codep,op_carter,op_remplir,op_tts,op_codes,op_pic_mur,op_libere
 	dc.l	op_double,op_blocs,op_tdp,op_ctab,op_tds,op_lmask,op_cdeb
 	dc.l	op_rvb,op_pcs,op_si_bmp,op_bmp,op_saute,op_morceau_suivant,op_reduit_o,op_pcsx
-RC_NOPS		equ	55
+	dc.l	op_trame
+RC_NOPS		equ	56
 op_mauv:
 	lea	rc_t_op(pc),a0
 	move.l	a0,d0
@@ -667,6 +668,50 @@ op_lutr:
 	dbra	d3,.y
 	rts
 
+; trame (tools-py/recette_ste.py, Recette.trame ; make_mur2p.choix) : x0, y0, lignes, n, puis par ligne n mots
+; va | vb << 4 | k << 8 : le pixel d'index i en (y, x) devient vb si BAYER4[(y + y0) & 3][(x + x0) & 3] < k, sinon va
+op_trame:
+	move.w	(a6)+,d5		; x0
+	move.w	(a6)+,d6		; y0 (puis y + y0)
+	move.w	(a6)+,d3		; lignes
+	move.w	(a6)+,rc_tr_n
+	move.l	rc_img,a0
+	subq.w	#1,d3
+.y:	move.w	d6,d0
+	and.w	#3,d0
+	lsl.w	#2,d0
+	lea	rc_bayer(pc),a2
+	add.w	d0,a2			; ligne de la matrice
+	move.l	a6,a1			; table de la ligne
+	move.w	d5,d2			; x + x0
+	move.w	rc_w,d7
+	subq.w	#1,d7
+.x:	moveq	#0,d0
+	move.b	(a0),d0
+	add.w	d0,d0
+	move.w	(a1,d0.w),d1		; va | vb << 4 | k << 8
+	move.w	d2,d0
+	and.w	#3,d0
+	move.b	(a2,d0.w),d4		; B
+	move.w	d1,d0
+	lsr.w	#8,d0			; k
+	cmp.b	d0,d4
+	bcs.s	.b			; B < k : vb
+	and.w	#15,d1
+	bra.s	.w
+.b:	lsr.w	#4,d1
+	and.w	#15,d1
+.w:	move.b	d1,(a0)+
+	addq.w	#1,d2
+	dbra	d7,.x
+	addq.w	#1,d6
+	move.w	rc_tr_n,d0
+	add.w	d0,d0
+	add.w	d0,a6
+	dbra	d3,.y
+	rts
+rc_bayer:	dc.b	0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5
+
 op_sauve:
 	move.w	rc_w,rc_sv_w
 	move.w	rc_h,rc_sv_h
@@ -703,7 +748,7 @@ rc_c2p:
 	rts
 
 op_plans:
-	addq.l	#2,a6			; (4 plans)
+	move.w	(a6)+,rc_np		; plans par groupe (4, ou 2 : les plans 0-1)
 	moveq	#0,d6
 	move.w	(a6)+,d6		; ecart
 	move.l	rc_img,a2
@@ -723,11 +768,15 @@ op_plans:
 	bsr	rc_emitw
 	move.w	(sp)+,d0
 	bsr	rc_emitw
-	move.w	(sp)+,d0
+	cmp.w	#2,rc_np
+	bne.s	.p4
+	addq.l	#4,sp			; (2 plans : les plans 2-3 laisses)
+	bra.s	.gs
+.p4:	move.w	(sp)+,d0
 	bsr	rc_emitw
 	move.w	(sp)+,d0
 	bsr	rc_emitw
-	dbra	d4,.g
+.gs:	dbra	d4,.g
 	move.l	d6,d0
 	beq.s	.e
 	bsr	rc_zero
@@ -2579,6 +2628,8 @@ rc_pl_i:	ds.w	RC_PLACES
 rc_pl_a:	ds.l	RC_PLACES
 rc_fich:	ds.l	1
 rc_img:		ds.l	1
+rc_np:		ds.w	1		; op_plans : plans par groupe
+rc_tr_n:	ds.w	1		; op_trame : mots de table par ligne (rc_np + rc_tr_n : les ds.l suivants restent alignes)
 rc_img2:	ds.l	1
 rc_sauve:	ds.l	1
 rc_cols:	ds.l	1

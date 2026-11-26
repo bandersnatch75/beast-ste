@@ -45,6 +45,8 @@ OP_DOUBLE, OP_BLOCS = 40, 41
 OP_RVB, OP_PCS, OP_SI_BMP, OP_BMP, OP_SAUTE, OP_SUIVANT, OP_REDUIT_O, OP_PCSX = 47, 48, 49, 50, 51, 52, 53, 54
 OP_TUILES, OP_PAIRES, OP_TTP, OP_CODEP, OP_CARTER, OP_REMPLIR, OP_TTS, OP_CODES, OP_PIC_MUR, OP_LIBERE = 30, 31, 32, 33, 34, 35, 36, 37, 38, 39
 OP_TDP, OP_CTAB, OP_TDS, OP_LMASK, OP_CDEB = 42, 43, 44, 45, 46
+OP_TRAME = 55
+BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]  # (make_mur2p.BAYER4)
 
 
 def etat_fichier(nom):
@@ -374,6 +376,22 @@ class Recette:
                     ty[v] = int(vals[0])
             tables.append(ty)
         self.lutr(tables)
+
+    def trame(self, x0, y0, tables):
+        """Tramage ordonne (make_mur2p.choix) : tables[ligne][index] = (va, vb, k) ; le pixel d'index i en (y, x) devient vb
+        si BAYER4[(y + y0) % 4][(x + x0) % 4] < k, sinon va (valeurs 0-15, k 0-16 ; une ligne de table par ligne d'image)."""
+        h, w = self.img.shape
+        assert len(tables) == h
+        n = len(tables[0])
+        self.code += [OP_TRAME, x0, y0, h, n] + [va | (vb << 4) | (k << 8) for row in tables for va, vb, k in row]
+        out = np.zeros((h, w), np.uint8)
+        for y, row in enumerate(tables):
+            b = np.array([BAYER4[(y + y0) % 4][(x + x0) % 4] for x in range(w)])
+            va = np.array([t[0] for t in row])[self.img[y]]
+            vb = np.array([t[1] for t in row])[self.img[y]]
+            k = np.array([t[2] for t in row])[self.img[y]]
+            out[y] = np.where(b < k, vb, va)
+        self.img = out
 
     def sauve_img(self):
         self.code += [OP_SAUVE]
@@ -880,6 +898,147 @@ def plaine(r):
     r.calcule(OP_LIBERE)
 
 
+# --- 2 + 2 plans : herbe et mur, ecran de titre (make_mur2p.py, make_titre2p.py, make_arbre2p.py) ----------------------
+def deux_plus_deux(r):
+    """MUR2P.BIN, TITRE2D.BIN, ARBRE2P.BIN : images de la source (fond et mur de chip, logo comme TITREL.BIN, sprites du
+    dirigeable et du grand arbre), tramees par l'operation trame avec les decisions des generateurs (trios, seuils) ;
+    palettes par renvoi aux sources."""
+    import amiga_screen as a_s
+    import make_assets as fa
+    import make_arbre2p as ma2
+    import make_ecrans as me
+    import make_mur2p as mm
+    import make_plaine as mp
+    import make_titre2p as mt
+    chip, titre1 = etat("chip"), etat("titre1")
+    sortie = sys.stdout
+    sys.stdout = open(os.devnull, "w")
+    os.environ["DEVANT"] = "1"
+    mt.DEVANT = True
+    plainm8 = os.path.join(DATA, "PLAINM8.BIN")
+    _, (_, _, trio_mur, _, mur) = mm.construire(plainm8)
+    _, (_, ciel, trios, logo, l2, tl, lx, ly0, _, _) = mt.construire(DATA)
+    _, (idx_pl, pal_pl, _, _, varbre, ty, trios_a) = ma2.construire(DATA)
+    sys.stdout = sortie
+    mem = open(os.path.join(fa.STATE, "chip.bin"), "rb").read()
+    pals = a_s.line_palettes(mem, 0x1EE66)       # (couleur de l'index i du fond : 0, sinon 8 + i ; make_plaine.charger)
+    mur_pal = mp.charger_mur()[1]
+
+    def coul_fond(y, i):
+        return pals[y][0] if i == 0 else pals[y][8 + i]
+
+    # MUR2P.BIN : LUT de l'herbe (nombres), PAL, plans 2-3 du mur, PALPF
+    ref = open(os.path.join(DATA, "MUR2P.BIN"), "rb").read()
+    r.out("MUR2P.BIN", ref)
+    n_l = 16 * (mp.H - mm.Y0)
+    r.lit(ref[:n_l])
+    r.couleurs(list(struct.unpack(f">{n_l}H", ref[n_l:3 * n_l])), [chip, etat("chip_arbre")])
+    r.src(chip)
+    r.plan(0x5BAC0, 672, 200, 3, 84, 0x41A0)
+    r.crop(0, mp.MUR_Y, 320, mp.MUR_H)
+    r.trame(0, 0, [[(0, 0, 0)] + [mm.choix(mur_pal[y][i], trio_mur) for i in range(1, 8)] for y in range(mp.MUR_H)])
+    r.plans(2)
+    r.verifier_ici("mur")
+    p = 3 * n_l + 4 * 20 * mp.MUR_H
+    r.couleurs(list(struct.unpack(f">{n_l}H", ref[p:p + 2 * n_l])), [etat(mp.PF_ETAT), chip, etat("chip_arbre")])
+    # TITRE2D.BIN : en-tete, PAL, nuages (fond de chip, lignes 0-96), logo (comme TITREL.BIN), 0 objet, dirigeable devant
+    ref = open(os.path.join(DATA, "TITRE2D.BIN"), "rb").read()
+    r.out("TITRE2D.BIN", ref)
+    B = mt.BANDE
+    r.lit(ref[:8])
+    etat_d, ya, yb, xa, xb, numeros = fa.BIG_AIRSHIP
+    r.couleurs(list(struct.unpack(f">{16 * B}H", ref[8:8 + 32 * B])), [chip, titre1, etat(etat_d)])
+    r.src(chip)
+    r.plan(0x74480, 640, 200, 3, 80, 0x3E80)
+    r.crop(0, 0, 320, B)
+    r.trame(0, 0, [[mm.choix(coul_fond(y, i), trios[y]) for i in range(8)] for y in range(B)])
+    r.double()
+    r.plans(2)
+    r.verifier_ici("nuages")
+    # logo : les operations de TITREL.BIN (ecrans), jusqu'a l'image des places
+    amem = open(os.path.join(fa.STATE, f"{fa.ATTRACT_STATE}.bin"), "rb").read()
+    apals = a_s.line_palettes(amem, 0x27A58)
+    r.src(fichier(0x385B0))
+    r.plan(0, 672, fa.ATTRACT_TITLE_H, 3)
+    r.crop(336, 0, 336, fa.ATTRACT_LOGO_H)
+    p2 = r.img.copy()
+    y0_, x0_, x1_ = fa.ATTRACT_BY
+    for ya_, yb_, xa_ in ((y0_, 117, x0_), (117, 119, max(x0_, 132)), (119, fa.ATTRACT_LOGO_H, x0_)):
+        r.effacer(xa_, ya_, x1_ - xa_, yb_ - ya_)
+        p2[ya_:yb_, xa_:x1_] = 0
+    ys, xs = np.nonzero(p2)
+    sy0, sx0 = int(ys.min()), int(xs.min())
+    h0, w0 = int(ys.max()) + 1 - sy0, int(xs.max()) + 1 - sx0
+    r.crop(sx0, sy0, w0, h0)
+    r.src(titre1)
+    r.coult([[None] + [apals[sy0 + y][k] for k in range(1, 8)] for y in range(h0)])
+    w, h = round(w0 * me.LOGO_ECHELLE), round(h0 * me.LOGO_ECHELLE)
+    r.reduit(w, h)
+    cibles = []
+    for y in range(h):
+        sy = min(h0 - 1, int(round(y / me.LOGO_ECHELLE)))
+        cibles.append([(me.CIEL_AAA_PLACE, 0xFFFF, 0xAAA)] + [(11 + j, sy, 3 + j) for j in range(5)])
+    r.proche(cibles)
+    xc = (320 - w) // 2
+    ng = (xc - (xc & ~15) + w + 15) // 16
+    r.boite(16 * ng, h, xc - (xc & ~15), 0)
+    # couleur de chaque place sur chaque ligne (make_titre2p.lire_logo : 8-15 du bandeau de TITREL.BIN, sinon le ciel)
+    tl_ref = open(os.path.join(DATA, "TITREL.BIN"), "rb").read()
+    lp = [[mm.de_ste(v) for v in struct.unpack(">8H", tl_ref[10 + 16 * y:26 + 16 * y])] for y in range(B)]
+    pal_ciel = mm.lire_pal(plainm8)
+
+    def coul_logo(y, pl):
+        return lp[y][pl - 8] if pl >= 8 else pal_ciel[y][pl]
+    r.trame(lx, ly0, [[(0, 0, 0)] + [mm.choix(coul_logo(ly0 + y, pl), tl) for pl in range(1, 16)] for y in range(h)])
+    r.plans(2)
+    r.lit(struct.pack(">H", 0))
+    r.verifier_ici("logo")
+    gx, gy, gim = mt.lire_objets_ciel(os.path.join(DATA, "TITREL.BIN"))[1]
+    gcoul = sorted({int(c) for c in gim[gim >= 0].flat})
+    hh, ww = gim.shape
+    g0, gn = gx // 16, (gx % 16 + ww + 15) // 16
+    r.lit(struct.pack(">4H", gy, hh, g0, gn))
+    r.src(etat(etat_d))
+    r.sprites({k: [tuple(e) for e in v] for k, v in fa.SPRITE_ENTRIES[(etat_d, 0x1EE66)].items()}, numeros)
+    r.crop(a_s.WINDOW[0] + xa, ya, xb - xa, yb - ya)
+    vd = np.zeros(gim.shape, np.uint8)            # (valeur w = rang de la couleur : make_titre2p, DEVANT)
+    for k, c in enumerate(gcoul):
+        vd[gim == c] = 1 + k
+    r.vers(vd)
+    r.boite(16 * gn, hh, gx % 16, 0)
+    r.plans(2)
+    # ARBRE2P.BIN : en-tete, PAL, decor des lignes 85-174 (fond de chip, 4 plans), grand arbre (sprites, 2 plans)
+    ref = open(os.path.join(DATA, "ARBRE2P.BIN"), "rb").read()
+    r.out("ARBRE2P.BIN", ref)
+    Y0, NL, tw, th, _ = struct.unpack(">5H", ref[:10])
+    r.lit(ref[:10])
+    etat_a, ay0, ay1, ax0, ax1 = fa.ATTRACT_TREE
+    r.couleurs(list(struct.unpack(f">{16 * NL}H", ref[10:10 + 32 * NL])), [chip, etat(etat_a)])
+    r.src(chip)
+    r.plan(0x74480, 640, 200, 3, 80, 0x3E80)
+    r.crop(0, Y0, 320, NL)
+    am = r.img
+    tables = []
+    for y in range(NL):
+        row = [(0, 0, 0)] * 8
+        for i in range(8):
+            pl = np.unique(idx_pl[Y0 + y][am[y] == i])
+            assert len(pl) <= 1, (Y0 + y, i, pl)
+            if len(pl):
+                row[i] = mm.choix(pal_pl[Y0 + y][int(pl[0])], trios_a[Y0 + y], ma2.TMAX, exacte=True)
+        tables.append(row)
+    r.trame(0, Y0, tables)
+    r.double()
+    r.plans(4)
+    r.verifier_ici("decor")
+    r.src(etat(etat_a))
+    r.sprites({k: [tuple(e) for e in v] for k, v in fa.SPRITE_ENTRIES[(etat_a, 0x27A58)].items()})
+    r.crop(a_s.WINDOW[0] + ax0, ay0, ax1 - ax0, ay1 - ay0)
+    r.vers(varbre)
+    r.boite(16 * (tw + 2), th, 16, 0)
+    r.plans(2)
+
+
 # --- souterrains, chateau, jetpack (make_souter.py) ------------------------------------------------------------------
 def images_souter(r, img):
     """Bloc IMG : repertoire (16 octets par image), plans puis masque de chaque image."""
@@ -1081,6 +1240,7 @@ def construire(seuls=None):
     objets(r)
     objets(r, True)
     plaine(r)
+    deux_plus_deux(r)
     souter(r, "SOUTERR6.BIN")
     souter(r, "CHATEAU.BIN", chateau=True)
     souter(r, "JETPACK.BIN", jet=True, chateau=True)
@@ -1091,7 +1251,7 @@ def construire(seuls=None):
 
 SOMMES_PAL = {"SONPLAIN.BIN": 0x8F5F6D08, "SONJET.BIN": 0x7067F9B2}       # (leurs banques : 2 octets de plus ou de moins)
 LZM_SORTIES = {"PLAINM8.BIN", "SOUTERR6.BIN", "CHATEAU.BIN", "JETPACK.BIN", "OBJETS.BIN", "OBJFIN.BIN", "TITREL.BIN",
-               "PSY.PCS", "REFL.PCS", "TITRE.PCS", "TABLEAU.PCS"}
+               "PSY.PCS", "REFL.PCS", "TITRE.PCS", "TABLEAU.PCS", "MUR2P.BIN", "TITRE2D.BIN", "ARBRE2P.BIN"}
 
 
 def plan_etats():

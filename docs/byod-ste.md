@@ -23,8 +23,16 @@ Depuis le 2026-11-26 (2 + 2 plans, docs/decisions.md) : `make_mur2p.py`, `make_t
 font `MUR2P.BIN`, `TITRE2D.BIN`, `ARBRE2P.BIN` (compresses comme `TITREL.BIN`) ; verifie : identiques a ceux du Makefile
 (WHDLoad NTSC), jeu lance depuis le dossier converti. Le kit copie aussi `recipe_engine.py` de beast-falcon (importe par son
 `make_assets.py` depuis peu : le kit ne tournait plus).
-**INSTALL.PRG ne fait pas encore ces trois fichiers** : un jeu installe par lui ne demarre pas (lecture impossible). A faire :
-leurs recettes (tramage ordonne, choix des 3 couleurs, plans) dans `recette_ste.py` et le moteur `recette.i`.
+INSTALL.PRG les fait aussi (2026-11-26, `deux_plus_deux` de `recette_ste.py`) : les images viennent des sources comme pour les
+autres fichiers (fond et mur de `chip`, logo par les operations de `TITREL.BIN`, sprites du dirigeable et du grand arbre), le
+tramage par une operation nouvelle, **`trame`** (op 55 : par ligne et par index, `va | vb << 4 | k << 8` ; le pixel devient
+`vb` si la matrice de Bayer 4 x 4 en (y + y0, x + x0) est sous `k`) : les generateurs passent par `make_mur2p.choix`, la
+recette transmet ces decisions (trios, seuils : des nombres), les palettes par renvoi aux sources (796 octets en clair pour
+toute la recette). `op_plans` du moteur ignorait son nombre de plans (toujours 4) : il ecrit maintenant 2 ou 4 plans. Formats
+ajustes pour la recette : plans du mur de `MUR2P.BIN` ligne par ligne, dirigeable de `TITRE2D.BIN` sans masque (plan 2 | plan
+3) et sans objets derriere les nuages. Verifie : `recette_ste.py check` 39 / 39 identiques ; `install_test.sh whd` (WHDLoad
+NTSC) : **39 fichiers sur 39 identiques**, 30,8 min (30,4 avant), jeu lance depuis la sortie (titre). Pas d'IPF ni de PAL sur
+cette machine pour le test : les operations lisent les memes octets que celles de `PLAINM8.BIN` et `TITREL.BIN`.
 
 `assets/` et les donnees intermediaires sont retires a la fin ; les fichiers du jeu sont deplaces a la fin seulement. Le
 programme refuse de tourner dans un depot (il efface `assets/` a cote de lui). `BEAST_FALCON` : dossier des outils et
@@ -59,7 +67,7 @@ Besoins mesures sous Hatari (STE 8 MHz, 4 Mo) :
 - **Memoire : 3 525 Ko libres passent, 3 500 non** (IPF NTSC) ; seuil `CI_NEED_MEM` = 3 525 Ko, verifie au depart, memoire libre
   affichee. Une machine de 4 Mo offre 3 675 Ko (EmuTOS) ou 3 689 Ko (TOS 1.62) sans rien d'autre : **~150 Ko de marge**, a voir avec
   un vrai pilote de disque dur. Sinon : retirer accessoires et programmes AUTO, ou convertir sur PC/Mac.
-- **Duree : 30,4 min** (WHDLoad), 31,5 min (IPF), **16,1 min sur Mega STE** ; Hatari ne compte pas le temps du disque dur en mode GEMDOS.
+- **Duree : 30,4 min** (WHDLoad ; 30,8 avec les fichiers des 2 + 2 plans, 2026-11-26), 31,5 min (IPF), **16,1 min sur Mega STE** ; Hatari ne compte pas le temps du disque dur en mode GEMDOS.
 - **Disque :** pic de 21,2 Mo dossier compris (IPF, jeu) ; le programme demande 24 Mo libres.
 
 ## Comment la duree est passee de 69 a 30 min (2026-11-07)

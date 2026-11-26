@@ -498,7 +498,7 @@ static void puits_construire()
 // coupes a la ligne 175, pas concernes.
 static const int MUR2_Y = 175;
 static const u8 *mur2_lut;						// [25][16] place de l'herbe -> valeur 1-3
-static const u32 *mur2_p23;						// [20 groupes du motif][21 lignes] plans 2-3
+static const u32 *mur2_p23;						// [21 lignes][20 groupes du motif] plans 2-3
 static s16 mur2_prec[NB_TAMPONS];				// fenetre du mur dont les plans 2-3 sont ecrits dans chaque ruban
 
 static bool mur2p_charger()
@@ -1259,10 +1259,11 @@ static void mur2p_colonnes(u8 *rm, s16 b)
 	{
 		u16 j;
 		divu16((u32)w, 20, &j);
-		const u32 *s = dans_trou(w) ? zero : mur2_p23 + PL_MUR_H * j;
+		const u32 *s = dans_trou(w) ? zero : mur2_p23 + j;	// (zero : 21 mots longs nuls, lus a pas 0)
+		s16 ps = dans_trou(w) ? 0 : 20;
 		u32 *d = (u32 *)(rm + 8 * (s32)w + 4);
-		for (s16 y = 0; y < PL_MUR_H; y++, d += RUBAN_LIGNE / 4)
-			*d = s[y];
+		for (s16 y = 0; y < PL_MUR_H; y++, d += RUBAN_LIGNE / 4, s += ps)
+			*d = *s;
 	}
 	mur2_prec[b] = w0;
 }

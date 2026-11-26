@@ -39,7 +39,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   tools-py/make_titre2p.py`, `ARBRE2P.BIN` de `tools-py/make_arbre2p.py`) : nuages qui defilent sous le logo (Blitter),
   gros dirigeable fixe devant eux (une autre place a chaque titre), grand arbre a sa taille d'origine (lignes 85-174 en 2 + 2 plans, haut de l'arbre
   derriere le logo). `BEASTT2` / `BEASTTP` : mesure et profil du titre ; `BEASTT2V` : l'ancien titre (4 plans) ; `BEASTTK` :
-  marge (+ 10 000 cycles par image). Le convertisseur PC/Mac fait les trois fichiers ; **INSTALL.PRG pas encore**.
+  marge (+ 10 000 cycles par image). Le convertisseur PC/Mac et INSTALL.PRG font les trois fichiers (recette : operation
+  `trame`, `deux_plus_deux` de `tools-py/recette_ste.py` ; docs/byod-ste.md).
 - **Souterrains dans le jeu complet** : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE`,
   interface `src/souter_mod.h`), lie aux seuls programmes BEAST ; memoire : tas a marque (`mem_alloc`, plaine.cpp) :
   la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue

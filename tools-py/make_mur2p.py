@@ -14,7 +14,7 @@ Entree : build/data/PLAINM8.BIN (palette des lignes : places 1-8 de l'herbe), mu
 Sortie MUR2P.BIN (gros-boutiste) :
   LUT [25 lignes 175-199][16] octets : place de l'herbe dans PLAINM8 -> valeur 1-3 (plans 0-1) ;
   PAL [25][16] mots STE ;
-  P23 [20 groupes du motif][21 lignes 179-199] mots longs : plans 2-3 du mur (plan 2, plan 3) ;
+  P23 [21 lignes 179-199][20 groupes du motif] mots longs : plans 2-3 du mur (plan 2, plan 3) ;
   PALPF [25][16] mots STE : PAL pour la zone 10 (couleurs de PALPF de PLAINM8.BIN, aux memes places).
 Usage : python tools-py/make_mur2p.py [build/data/PLAINM8.BIN [sortie.bin [apercu.png]]]
 """
@@ -67,6 +67,27 @@ TRAME_MAX = int(os.environ.get("TRAME_MAX", "2"))  # tramage seulement entre cou
 
 def tramable(a, b, tmax=None):
     return np.abs(rgb(a) - rgb(b)).max() <= (TRAME_MAX if tmax is None else tmax)
+
+
+def choix(c, trio, tmax=None, exacte=False):
+    """Tramage d'un pixel de couleur c entre deux des 3 couleurs : (va, vb, k), valeurs 1-3 ; le pixel en (y, x) vaut vb
+    si BAYER4[y % 4][x % 4] < k, sinon va (k de 0 a 16). exacte : une couleur du trio n'est pas tramee (make_arbre2p).
+    (La recette d'INSTALL.PRG transmet ces decisions au STE : tools-py/recette_ste.py, op trame.)"""
+    if exacte and c in trio:
+        v = 1 + trio.index(c)
+        return v, v, 0
+    e, a, b, t = min((melange(c, a, b)[0], a, b, melange(c, a, b)[1]) for a in trio for b in trio
+                     if tramable(a, b, tmax))
+    return 1 + trio.index(a), 1 + trio.index(b), sum(1 for B in range(16) if 32 * t > 2 * B + 1)
+
+
+BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]  # (BAYER = BAYER4 / 16 + 1 / 32)
+
+
+def tramer(c, trio, y, x, tmax=None, exacte=False):
+    """valeur 1-3 du pixel de couleur c en (y, x)."""
+    va, vb, k = choix(c, trio, tmax, exacte)
+    return vb if BAYER4[y % 4][x % 4] < k else va
 
 
 def couleurs_mur(mur, mur_pal):
@@ -132,9 +153,7 @@ def construire(plainm8):
             if not i:
                 continue
             c = mur_pal[y][i]
-            e, a, b, t = min((melange(c, a, b)[0], a, b, melange(c, a, b)[1]) for a in trio for b in trio
-                             if tramable(a, b))
-            m2[y, x] = 1 + trio.index(b if t > BAYER[y % 4, x % 4] else a)
+            m2[y, x] = tramer(c, trio, y, x)
     # palettes
     pals = np.zeros((mp.H - Y0, 16), np.int32)
     for y in range(Y0, mp.H):
@@ -144,8 +163,8 @@ def construire(plainm8):
                 pals[y - Y0, 4 * w + g] = trio[w - 1]
     # plans 2-3 du mur, par groupe du motif
     p23 = bytearray()
-    for j in range(20):
-        for y in range(mp.MUR_H):
+    for y in range(mp.MUR_H):
+        for j in range(20):
             px = m2[y, 16 * j:16 * j + 16].astype(np.uint16)
             poids16 = (1 << np.arange(15, -1, -1)).astype(np.uint16)
             p23 += struct.pack(">2H", int((px & 1) @ poids16), int(((px >> 1) & 1) @ poids16))

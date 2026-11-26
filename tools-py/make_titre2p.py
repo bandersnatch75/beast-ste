@@ -26,7 +26,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_plaine as mp  # noqa: E402
-from make_mur2p import BAYER, choisir_trio, de_ste, lire_pal, melange, rgb, tramable  # noqa: E402
+from make_mur2p import choisir_trio, de_ste, lire_pal, rgb, tramer  # noqa: E402
 
 BANDE = 97
 # zones de palette du ciel : les bandes de nuages (make_plaine.BANDES ; les pixels du gros dirigeable comptent dans le
@@ -39,8 +39,8 @@ LUNE_TRAME = 3                                # la lune (789, 89a : a peine plus
 POIDS_GROS = 4                                # poids de ses pixels dans le choix des couleurs (peu nombreux)
 # DEVANT=1 (TITRE2D.BIN, T2_DEVANT de ecrans.inl) : le gros dirigeable devant les nuages, dans les plans 2-3 comme le
 # logo (fixe), ses 3 bleus dans les places 4, 8, 12 de ses lignes (nuages 0 : jamais affichees par eux) ; il ne compte
-# plus dans le choix des couleurs des nuages. Bloc en plus a la fin : y, h, premier groupe, groupes, puis par ligne et
-# par groupe : masque, plan 2, plan 3.
+# plus dans le choix des couleurs des nuages ; pas d'objet derriere les nuages (0). Bloc en plus a la fin : y, h, premier
+# groupe, groupes, puis par ligne et par groupe : plan 2, plan 3.
 DEVANT = os.environ.get("DEVANT") == "1"
 
 
@@ -50,13 +50,6 @@ def trio_de(poids, dominante=False):
         t = sorted(poids)
         return t + [t[-1]] * (3 - len(t))
     return choisir_trio(poids, max(poids, key=poids.get) if dominante else None)
-
-
-def tramer(c, trio, y, x, tmax=None):
-    """valeur 1-3 du pixel de couleur c (trame fixee en (y, x)) ; tmax : ecart maximal des couleurs tramees."""
-    e, a, b, t = min((melange(c, a, b)[0], a, b, melange(c, a, b)[1]) for a in trio for b in trio
-                     if tramable(a, b, tmax))
-    return 1 + trio.index(b if t > BAYER[y % 4, x % 4] else a)
 
 
 def lire_logo(chemin, pal_ciel):
@@ -171,9 +164,9 @@ def construire(donnees):
     # lune et dirigeable : derriere les nuages (seulement sur le bleu du ciel : valeur `bleu` de la ligne), tramés dans
     # les 3 couleurs de leurs lignes ; par ligne : n groupes non vides, e0, e1 (bits de la valeur du bleu en masques),
     # puis par groupe : octet dans la ligne, masque, plan 0, plan 1
-    out += struct.pack(">H", len(objets))
+    out += struct.pack(">H", 0 if DEVANT else len(objets))   # (DEVANT : pas d'objet derriere les nuages)
     vues = []
-    for i, (ox, oy, im) in enumerate(objets):
+    for i, (ox, oy, im) in enumerate([] if DEVANT else objets):
         hh, ww = im.shape
         tmax = LUNE_TRAME if i == 0 else None
         out += struct.pack(">2H", oy, hh)
@@ -211,8 +204,7 @@ def construire(donnees):
                     if 0 <= xx < ww:
                         px[k] = gim[yy, xx]
                 w = np.array([1 + gcoul.index(int(c)) if c >= 0 else 0 for c in px], np.int64)
-                out += struct.pack(">H", int((px >= 0).astype(np.int64) @ poids16)) + deux_plans(w)
-        vues = [vues[0]]                            # (apercu : la lune seule derriere les nuages)
+                out += deux_plans(w)                # (masque : plan 2 | plan 3, valeurs 1-3)
     return out, (fond, ciel, trios, logo, l2, tl, lx, ly0, bleus, vues)
 
 

@@ -29,7 +29,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_ecrans as me  # noqa: E402
 import make_plaine as mp  # noqa: E402
-from make_mur2p import BAYER, lire_pal, melange, rgb, tramable  # noqa: E402
+import make_mur2p as mp2  # noqa: E402
+from make_mur2p import lire_pal, rgb  # noqa: E402
 
 Y0, Y1 = 85, 175
 ZONES = [(85, 91), (91, 97), (97, 170), (170, 175)]
@@ -54,11 +55,7 @@ def fond_indices(chemin):
 
 
 def tramer(c, trio, y, x):
-    if c in trio:
-        return 1 + trio.index(c)
-    e, a, b, t = min((melange(c, a, b)[0], a, b, melange(c, a, b)[1]) for a in trio for b in trio
-                     if tramable(a, b, TMAX))
-    return 1 + trio.index(b if t > BAYER[y % 4, x % 4] else a)
+    return mp2.tramer(c, trio, y, x, TMAX, exacte=True)
 
 
 def arbre():
@@ -83,6 +80,7 @@ def construire(donnees):
     print(f"arbre : {tw0} x {th}, lignes {ty}-{ty + th - 1}, couleurs {' '.join(f'{c:03x}' for c in ca)}")
     fond = np.zeros((Y1 - Y0, 320), np.uint8)
     pals = np.zeros((Y1 - Y0, 16), np.int32)
+    trios = {}                                  # (trio de chaque ligne : la recette d'INSTALL.PRG, recette_ste.py)
     for z0, z1 in ZONES:
         n = {}
         for y in range(z0, z1):
@@ -95,6 +93,7 @@ def construire(donnees):
         print(f"decor {z0}-{z1 - 1} : places {gardees}" + (f", tramees : {autres}" if autres else ""))
         for y in range(z0, z1):
             trio = [pal[y][k] for k in gardees]
+            trios[y] = trio
             for x in range(320):
                 k = int(idx[y, x])
                 fond[y - Y0, x] = 1 + gardees.index(k) if k in gardees else tramer(pal[y][k], trio, y, x)
@@ -114,7 +113,7 @@ def construire(donnees):
         for g in range(tw + 2):
             px = vp[y, 16 * g:16 * g + 16]
             out += struct.pack(">2H", int((px & 1) @ POIDS16), int(((px >> 1) & 1) @ POIDS16))
-    return out, (idx, pal, fond, pals, v, ty)
+    return out, (idx, pal, fond, pals, v, ty, trios)
 
 
 def apercu(png, idx, pal, fond, pals, v, ty, x_arbre=100):
@@ -141,4 +140,4 @@ if __name__ == "__main__":
     open(a[1], "wb").write(data)
     print(f"{a[1]} : {len(data)} octets")
     if len(a) > 2:
-        apercu(a[2], *info)
+        apercu(a[2], *info[:6])

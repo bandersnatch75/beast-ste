@@ -127,7 +127,9 @@ VASM := $(HOME)/Projets/beast-falcon/tools/bin/vasmm68k_mot
 INSTALL_SRC := $(wildcard src/install/*.i src/install/*.s) $(FALCON_DATA)/states.i build/data/recette_data.i
 build/data/recette_data.i: tools-py/recette_ste.py tools-py/make_objets.py tools-py/make_souter.py tools-py/make_plaine.py \
 	tools-py/make_ecrans.py build/data/OBJETS.BIN build/data/OBJFIN.BIN build/data/PLAINM8.BIN build/data/SOUTERR6.BIN \
-	build/data/CHATEAU.BIN build/data/JETPACK.BIN build/data/TITREL.BIN build/data/TABLES.BIN
+	build/data/CHATEAU.BIN build/data/JETPACK.BIN build/data/TITREL.BIN build/data/TABLES.BIN \
+	tools-py/make_mur2p.py tools-py/make_titre2p.py tools-py/make_arbre2p.py build/data/MUR2P.BIN build/data/TITRE2D.BIN \
+	build/data/ARBRE2P.BIN
 	$(PY) tools-py/recette_ste.py asm $@
 build/CONVT.PRG: $(INSTALL_SRC)
 	$(VASM) -m68000 -nowarn=2048 -Ftos -nosym -quiet -Isrc/install -Ibuild/data -I$(FALCON_DATA) -o $@ src/install/convt.s

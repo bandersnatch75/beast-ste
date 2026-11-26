@@ -1060,7 +1060,7 @@ extern "C" const u16 *ciel_objet(u8 *dst, const u16 *d, long h);
 // gros dirigeable devant les nuages (make_titre2p.py, DEVANT=1) : dans les plans 2-3 des bandeaux, derriere le logo (la
 // ou le logo est transparent), ses bleus dans les places 4, 8, 12 de ses lignes ; a chaque image, apres les nuages, ses
 // pixels visibles remis a zero dans les plans 0-1 (t2_devant_masque : un mot par groupe)
-static const u16 *t2_devant;					// y, h, premier groupe, groupes, puis h x groupes x (masque, plan 2, plan 3)
+static const u16 *t2_devant;					// y, h, premier groupe, groupes, puis h x groupes x (plan 2, plan 3)
 static u16 *t2_devant_masque;
 extern "C" void masquer_01(u8 *bande, const u16 *liste);
 #endif
@@ -1182,10 +1182,10 @@ static void t2_bandeaux()
 		u16 *cm = t2_devant_masque + 1;
 		u16 nm = 0;
 		for (s16 y = 0; y < dh; y++)
-			for (s16 g = 0; g < gn; g++, s += 3)
+			for (s16 g = 0; g < gn; g++, s += 2)
 			{
 				u16 *d0 = (u16 *)(t2_bande[0] + (long)BANDEAU_LIGNE * (dy + y) + 8 * (g0 + g));
-				u16 m = (u16)(s[0] & ~(d0[2] | d0[3]));	// hors du logo
+				u16 m = (u16)((s[0] | s[1]) & ~(d0[2] | d0[3]));	// pixels du dirigeable hors du logo
 				if (m)
 				{
 					*cm++ = (u16)(BANDEAU_LIGNE * (dy + y) + 8 * (g0 + g));
@@ -1196,8 +1196,8 @@ static void t2_bandeaux()
 				for (s16 b = 0; b < NB_TAMPONS; b++)
 				{
 					u16 *d = (u16 *)(t2_bande[b] + (long)BANDEAU_LIGNE * (dy + y) + 8 * (g0 + g));
-					d[2] |= (u16)(s[1] & m);
-					d[3] |= (u16)(s[2] & m);
+					d[2] |= (u16)(s[0] & m);
+					d[3] |= (u16)(s[1] & m);
 				}
 			}
 		t2_devant_masque[0] = nm;
