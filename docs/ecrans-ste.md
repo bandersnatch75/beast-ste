@@ -305,3 +305,11 @@ avec EmuTOS, l'heure du GEMDOS (`Tgettime`) et celle du clavier (`Gettime`) part
 Choix du proprietaire : un fichier `BEAST.RND` (2 octets) dans le dossier du jeu, lu et reecrit a chaque lancement
 (generateur congruentiel), melange au compteur et aux horloges (`hasard_depart`, `main` de plaine.cpp ; disque protege en
 ecriture : sans lui). Verifie : trois lancements de `BEASTA`, trois places.
+
+### Trait gris de l'horizon (2026-11-27)
+Signale par le proprietaire : une bande grise tramee sous le logo du titre (lignes 76-81). La bande de couleurs 63-81 de
+`make_titre2p.py` (`ZONES_CIEL`) melait le bleu du ciel (63-75) et le gris de l'horizon (76-81) : ses 3 couleurs (678,
+888, aaa) tramaient le gris ; bande coupee a 76. En jeu, ces lignes 76-79 etaient un trait gris (778 d'origine, 777 apres
+la fusion de WELCOME) : demande du proprietaire, le bleu du ciel a la place, plus discret (`make_plaine.HORIZON_BLEU` : la
+place de 777 y prend 678, ses quelques pixels de nuage aussi ; le titre fait de meme sur son fond). La zone d'objets
+76-96 perd une couleur stable (777 : 7 places au lieu de 8).

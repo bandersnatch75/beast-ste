@@ -32,7 +32,7 @@ BANDE = 97
 # zones de palette du ciel : les bandes de nuages (make_plaine.BANDES ; les pixels du gros dirigeable comptent dans le
 # choix des 3 couleurs de leurs bandes ; essai : zones coupees a ses lignes 20-46, couture visible dans les nuages a la
 # ligne 47)
-ZONES_CIEL = [(0, 22), (22, 63), (63, 82), (82, 91), (91, 97)]
+ZONES_CIEL = [(0, 22), (22, 63), (63, 76), (76, 82), (82, 91), (91, 97)]  # (76 : le gris 777 de l horizon, tramee jusqu au 2026-11-26)
 GROS_X = 0                                    # gros dirigeable fixe a gauche (TITRE_GROS_X de ecrans.inl)
 LUNE_TRAME = 3                                # la lune (789, 89a : a peine plus claire que le bleu 678) : tramee entre le bleu
                                               #  et le gris suivant (999), sinon elle disparaissait
@@ -94,6 +94,8 @@ def lire_objets_ciel(chemin):
 def construire(donnees):
     pal_ciel = lire_pal(os.path.join(donnees, "PLAINM8.BIN"))
     fond, _, _, _ = mp.charger()
+    y0_, y1_ = mp.HORIZON_BLEU                  # (comme le jeu : le trait de l'horizon dans le bleu du ciel)
+    fond[y0_:y1_][fond[y0_:y1_] == 0x778] = 0x678
     ng, h, lx, ly0, logo = lire_logo(os.path.join(donnees, "TITREL.BIN"), pal_ciel)
     # ciel : 3 couleurs par bande, trame
     ciel = np.zeros((BANDE, 320), np.uint8)

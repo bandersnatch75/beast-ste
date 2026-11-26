@@ -1733,6 +1733,7 @@ static void mur_toujours(bool v)				// mur visible meme en foret (ecran de titre
 
 static void titre_entrer()
 {
+	bool deja = en_titre;						// (Echap sur l'ecran de chargement : deja au titre, titre_sortir pas appele)
 	finale_quitter();							// (zone 10 : la plaine de la zone 0 relue)
 	ticks_jeu = 0;
 	en_titre = true;
@@ -1752,7 +1753,8 @@ static void titre_entrer()
 #endif
 	titre_menu();
 	titre_palette();
-	titre_mur_foret = mur_foret;
+	if (!deja)									// (sinon l'etat force du titre etait garde : le mur restait visible en foret
+		titre_mur_foret = mur_foret;			//  apres Echap sur l'ecran de chargement ; signale par le proprietaire)
 	mur_toujours(true);
 	plans_deja = false;
 	structure_ver++;
