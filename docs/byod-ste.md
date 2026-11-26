@@ -34,6 +34,24 @@ ajustes pour la recette : plans du mur de `MUR2P.BIN` ligne par ligne, dirigeabl
 NTSC) : **39 fichiers sur 39 identiques**, 30,8 min (30,4 avant), jeu lance depuis la sortie (titre). Pas d'IPF ni de PAL sur
 cette machine pour le test : les operations lisent les memes octets que celles de `PLAINM8.BIN` et `TITREL.BIN`.
 
+Version performance `BEAST2P.PRG` (2026-11-26, docs/plaine-ste.md) : `PP2P.BIN`, `OBJ2P.BIN`, `OBJF2P.BIN`.
+- Convertisseur PC/Mac : `make_pp2p.py` puis `PP2P=1 make_objets.py [--finale]` (le kit copie `make_pp2p.py`) ; `PP2P.BIN`
+  non compresse (comme dans `emu/hd`), les objets compresses ; verifie : identiques a ceux du Makefile (WHDLoad NTSC), 29 s.
+- INSTALL.PRG : `OBJ2P.BIN` / `OBJF2P.BIN` par la recette des objets (`objets(r, fin, pp2p=True)` : memes operations,
+  tables des places deduites) ; `PP2P.BIN` juste apres `PLAINM8.BIN`, avant la liberation de ses tuiles : en-tete et LUT du
+  fond en clair (decisions), palettes par renvoi, puis une operation nouvelle, **`pp2p`** (op 56) : la carte de rendu de
+  `PLAINM8.BIN` (colonnes >= `COL_B` renumerotees vers les tuiles de la region B) et les tuiles en 2 plans, faites depuis
+  les tuiles d'origine en memoire (paire -> tuile ; couleur f -> `va | vb << 4 | k << 8` de la region, matrice de Bayer
+  d'`op_trame`). Rien de l'original en clair (la carte vient de celle que le moteur a deja faite).
+- Defaut du moteur trouve en chemin : `op_flip`, `op_crop`... echangent `rc_img` et `rc_img2`, qui n'ont pas la meme
+  taille ($40000 et $24000) ; selon la parite des echanges, le tableau de l'intro (640 x 400) tombait dans le petit, la
+  palette du chargeur ecrasait la fin de l'image (lignes 332 et suivantes) et `TABLEAU.PCS` ne passait plus sa somme
+  ("these disks are not the expected ones"). `rc_vide` prend maintenant le grand tampon (`rc_img_g`) pour une image qui ne
+  tient pas dans le petit (deux tampons de $40000 : "not enough memory" aux souterrains, la marge de `CI_NEED_MEM` est
+  mince). `RC_RVB` aussi corrige ($38400 : 320 x 240 x 3 ; il debordait de 1 Ko). Piege de `install_test.sh` : il copie la reference du tableau
+  dans le dernier `Rnnn.BIN` de `build/byod/refs` (effacer le dossier si le nombre de sorties baisse).
+- Verifie : `recette_ste.py check` 42 / 42 identiques ; `install_test.sh whd` : **42 fichiers sur 42 identiques**.
+
 `assets/` et les donnees intermediaires sont retires a la fin ; les fichiers du jeu sont deplaces a la fin seulement. Le
 programme refuse de tourner dans un depot (il efface `assets/` a cote de lui). `BEAST_FALCON` : dossier des outils et
 d'`assets/` de beast-falcon (defaut `~/Projets/beast-falcon`) ; `BEAST_TABLEAU` : image du tableau (`make_intro.py` ; sans
@@ -77,6 +95,17 @@ Besoins mesures sous Hatari (STE 8 MHz, 4 Mo) :
 | Tableau | 9 min | 6,5 min | abandon d'un candidat des que sa distance depasse la meilleure (`pc_dist_ab`), table de carres signee ; resultat identique |
 | Etats | 15,6 min | ~3 min | `plan_etats` : les 19 etats utiles sur 28, debuts de recettes partages, 6 sauvegardes `Tnn` : 46 decompressions au lieu de 522 ; resultat identique |
 | Mega STE | - | x 0,5 | 16 MHz et cache pendant l'installation (`ci_mste_vite`), remis a la sortie |
+
+Duree par fichier (2026-11-26, `INSTALA.PRG` sous Hatari, 42 sorties, 33,4 min) : tableau 6,7 min ; compression des gros
+fichiers a l'ecriture (`lz68.i`) 12,5 min en tout (sans compression : 20,8 min) ; souterrains, chateau, jetpack hors
+compression ~6 min ; plaine 1,9 ; lecture des disques et etats 1,9 ; objets (4 fichiers) 1,8 ; le reste < 2.
+
+Tableau des disques precalcule (2026-11-26) : il est le meme chez tous les joueurs ; la recette donne les valeurs finales
+des 63 variables de chaque ligne (`make_pcs.convertir`, `VALS` ; 25 Ko de nombres, comme les trios des 2 + 2 : des
+decisions, pas des pixels), l'operation **`pcsp`** (op 57) ne fait que le dernier passage (choix des pixels, diffusion
+d'erreur : `pc_ligne_p`, puis la fin de `pc_ligne`) ; fichier identique. Tableau 6,7 -> 2,8 min (reduction 640 x 400 ->
+320 x 240 : 1,3 min ; dernier passage et ecriture : 1,5 min) ; **installation 33,4 -> 29,5 min**. Le BMP du joueur garde
+la conversion complete (`op_si_bmp` saute maintenant `OP_BMP`, `OP_PCS` et `OP_SAUTE` : 9 mots).
 
 Images exactes : Psygnosis 2 pixels differents de l'original sur 81 192, Reflections 60, titre 10, sans tramage ; fichiers bien plus petits
 (`PSY.PCS` 16 Ko). Le tableau et le BMP du joueur gardent les k-moyennes : leur reduction cree des milliers de couleurs. Non retenu :

@@ -85,6 +85,8 @@ def moyenne(lignes):
     return ((lignes - MIN_T).sum(0) + n // 2) // n + MIN_T
 
 
+VALS = None  # (liste : valeurs finales des variables de chaque ligne, multiples de NIV ; la recette d'INSTALL.PRG les donne au
+# moteur pour le tableau des disques : il ne fait plus que le dernier passage, recette_ste.py intro)
 DEPART = np.array([x * (LARGEUR - 1) // 15 for x in range(16)])  # pixels de depart des k-moyennes
 # domaine de chaque variable : les x de la ligne ou une couleur la prend (un seul intervalle)
 DOM = [np.nonzero((A == i).any(1))[0] for i in range(len(VARS))]
@@ -139,6 +141,8 @@ def convertir(img):
                     val[i] = cible[x]
                     pire[x] = 0
         val[libre] = niveau(val[libre])
+        if VALS is not None:
+            VALS.append(val.copy())
         # choix des pixels avec diffusion d'erreur
         vx = val[A]
         idx = np.zeros(LARGEUR, np.uint8)

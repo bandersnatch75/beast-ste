@@ -815,3 +815,53 @@ hb_ligne:
 hb_fin:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
+
+; --------------------------------------------------------------
+; void fond_2p_blit(const run_t *r, long n) : prototype PP2P (plaine.cpp) : plans 0-1 du fond dans le ruban, n suites de
+;   lignes (run_t : l destination (groupe w0 de la premiere ligne), l source (sa bande, version et groupe), w lignes,
+;   w libre), 21 groupes par ligne, par le Blitter (un plan a la fois, HOG une ligne par transfert, comme herbe_2p_blit)
+; --------------------------------------------------------------
+	.globl	_fond_2p_blit
+_fond_2p_blit:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	ARGS+4(sp),d2
+	subq.w	#1,d2
+	bmi	fb_fin
+	moveq	#-1,d0
+	move.w	d0,C2_EM1.w
+	move.w	d0,C2_EM1+2.w
+	move.w	d0,C2_EM1+4.w
+	move.w	#8,C2_XI.w
+	move.w	_fond_pas_lignes+2,d0
+	sub.w	#20*8,d0
+	move.w	d0,C2_YI.w
+	move.w	#8,C2_DXI.w
+	move.w	#RUBAN_LIGNE-(20*8),C2_DYI.w
+	move.w	#NG_FEN,C2_XC.w
+	move.w	#$0203,C2_HOP.w
+	clr.b	C2_SKEW.w
+	lea	C2_YC.w,a5
+	lea	C2_CTRL.w,a4
+fb_suite:
+	move.l	(a6)+,a1			; destination
+	move.l	(a6)+,a0			; source
+	move.w	(a6)+,d3			; lignes
+	addq.l	#2,a6
+	moveq	#1,d7				; plan 0, puis 1
+fb_plan:
+	move.l	a0,C2_SRC.w
+	move.l	a1,C2_DST.w
+	move.w	d3,d1
+	subq.w	#1,d1
+fb_ligne:
+	move.w	#1,(a5)
+	move.b	#$c0,(a4)
+	dbra	d1,fb_ligne
+	addq.l	#2,a0
+	addq.l	#2,a1
+	dbra	d7,fb_plan
+	dbra	d2,fb_suite
+fb_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts

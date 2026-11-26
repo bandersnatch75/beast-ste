@@ -31,10 +31,10 @@ sys.path.insert(0, ICI)
 # fichiers du jeu : comme le Makefile (regles $(HD)/...)
 PCS = ["PSY.PCS", "REFL.PCS", "TITRE.PCS", "TABLEAU.PCS"]
 CHARGEMENT = ["CHMARAIS", "CHPUITE", "CHPUITC", "CHPUITS", "CHARBRE", "CHARBRS", "CHCHATE", "CHCHATT", "CHCHATS", "CHJETS"]
-BRUT = ["TABLES.BIN", "CRANE.BIN", "FELIC.BIN"] + [n + ".BIN" for n in CHARGEMENT]
+BRUT = ["TABLES.BIN", "CRANE.BIN", "FELIC.BIN", "PP2P.BIN"] + [n + ".BIN" for n in CHARGEMENT]
 LZM = [("PLAINM8.BIN", "plaine"), ("SOUTERR6.BIN", "souter"), ("CHATEAU.BIN", "souter"), ("JETPACK.BIN", "souter"),
        ("OBJETS.BIN", "brut"), ("OBJFIN.BIN", "brut"), ("TITREL.BIN", "brut"), ("MUR2P.BIN", "brut"),
-       ("TITRE2D.BIN", "brut"), ("ARBRE2P.BIN", "brut")] + [(n, "brut") for n in PCS]
+       ("TITRE2D.BIN", "brut"), ("ARBRE2P.BIN", "brut"), ("OBJ2P.BIN", "brut"), ("OBJF2P.BIN", "brut")] + [(n, "brut") for n in PCS]
 SONS = {"SONPLAIN": "plain", "SONPUITS": "well", "SONCHAT": "castle", "SONJET": "jetpack", "SONINTRO": "intro",
         "SONFIN": "end"}
 
@@ -98,6 +98,10 @@ def main():
         outil(env, o % "make_mur2p.py", os.path.join(donnees, "PLAINM8.BIN"), os.path.join(donnees, "MUR2P.BIN"))
         outil(dict(env, DEVANT="1"), o % "make_titre2p.py", donnees, os.path.join(donnees, "TITRE2D.BIN"))
         outil(env, o % "make_arbre2p.py", donnees, os.path.join(donnees, "ARBRE2P.BIN"))
+        etape("Trees in 2 + 2 bitplanes (BEAST2P.PRG)")    # (premier plan de la plaine, ses objets : docs/plaine-ste.md)
+        outil(env, o % "make_pp2p.py", donnees, os.path.join(donnees, "PP2P.BIN"))
+        outil(dict(env, PP2P="1"), o % "make_objets.py", donnees)
+        outil(dict(env, PP2P="1"), o % "make_objets.py", "--finale", donnees)
         etape("The tree, the well and the caverns")
         outil(env, o % "make_souter.py", donnees, "R6")
         etape("The castle and the jetpack")
@@ -106,7 +110,7 @@ def main():
         outil(env, o % "make_intro.py", donnees)
         etape("Packing the files")
         ecrire_jeu(donnees, jeu)
-        print(f"Done in {time.time() - t0:.0f} s: run BEASTSTE.PRG. Your disks' files are no longer needed.")
+        print(f"Done in {time.time() - t0:.0f} s: run BEASTSTE.PRG (or BEAST2P.PRG, faster). Your disks' files are no longer needed.")
     finally:
         shutil.rmtree(assets, ignore_errors=True)
         shutil.rmtree(donnees, ignore_errors=True)

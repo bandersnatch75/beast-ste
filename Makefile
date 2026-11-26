@@ -62,7 +62,7 @@ IMAGES := ./images
 PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
 FALCON_DATA := $(HOME)/Projets/beast-falcon/build/data
 # prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
-PLAINE_VAR := PLAINEJ0 PLAINEJX PLAINEA0 PLAINEA6 PLAINEA8 PLAINE2S PLAINE2P PLAINE2Q PLAINE2C PLAINE2V PLAINE2R PLAINEZ1 PLAINEZ2 PLAINEZ3 PLAINEZ4 PLAINEMP PLAINEMS PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 \
+PLAINE_VAR := PLAINE2T PLAINE51 PLAINE52 PLAINE53 PLAINE54 PLAINE55 PLAINE56 PLAINE57 PLAINE58 PLAINE59 PLAINE79 PLAINE5S PLAINE7S PLAINE5T PLAINE7T PLAINE5U PLAINE7U PLAINE71 PLAINE72 PLAINE73 PLAINE74 PLAINE2K PLAINE4K PLAINEO1 PLAINEO2 PLAINEU1 PLAINEU2 PLAINEJ0 PLAINEJX PLAINEA0 PLAINEA6 PLAINEA8 PLAINE2S PLAINE2P PLAINE2Q PLAINE2C PLAINE2V PLAINE2R PLAINEZ1 PLAINEZ2 PLAINEZ3 PLAINEZ4 PLAINEMP PLAINEMS PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 \
 	PLAINEMJ PLAINEP4 PLAINETZ PLAINEKH PLAINEK4 PLAINEJ4 PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 \
 	PLAINEF4 PLAINEF5 PLAINEF6 PLAINEF7 PLAINEF8 PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 \
 	PLAINED3 PLAINET0 PLAINET6 PLAINEQ0 PLAINEQ6 PLAINETF PLAINER6 PLAINER8 PLAINEG6 PLAINEG8 PLAINEFR PLAINEV8 \
@@ -93,7 +93,7 @@ SOUTER_VAR := SOUTERZD SOUTERZE SOUTERZG SOUTERXO SOUTERXP SOUTERXQ SOUTERXR SOU
 	SOUTERV2 SOUTERJZ SOUTERJR SOUTERJU SOUTERJV SOUTERM3 SOUTERKB SOUTERKC SOUTERKA SOUTERK9 SOUTERK8 SOUTERK7 \
 	SOUTERK6 SOUTERK5 SOUTERK4 SOUTERK3 SOUTERK2 SOUTERR1 SOUTERU1 SOUTERY2 SOUTERY1 SOUTERI1 SOUTERX1 SOUTERV1 \
 	SOUTERW2 SOUTERW1
-BEAST_VAR := BEASTT2V BEASTTK BEASTL BEASTVX BEASTZM BEAST4G BEASTN4 BEASTZRI BEASTZRG BEASTZRH BEASTZRA BEASTZRB BEASTZRC BEASTZRD BEASTZRE \
+BEAST_VAR := BEAST2P BEAST2U BEAST2J BEAST2X BEAST2T BEAST2A BEASTT2V BEASTTK BEASTL BEASTVX BEASTZM BEAST4G BEASTN4 BEASTZRI BEASTZRG BEASTZRH BEASTZRA BEASTZRB BEASTZRC BEASTZRD BEASTZRE \
 	BEASTZRF BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM BEASTPF BEASTPT BEASTPB BEASTPS BEASTPX BEASTMM \
 	BEASTPU BEASTT BEASTTE BEASTC1 BEASTC2 BEASTC3 BEASTT2 BEASTTP BEASTT0 BEASTI BEASTWL BEASTX BEASTS0 BEASTM \
 	BEASTA BEASTMJ BEASTQ BEASTW
@@ -112,13 +112,13 @@ $(HD)/BEASTSTE.PRG: $(BUILD_DIR)/src/beast.prg
 	cp $< $@
 
 # jeu complet (src/beast.cpp = plaine.cpp + src/ecrans.inl) : ecran du materiel, intro, ecran de titre, fin de partie
-$(BUILD_DIR)/src/beast.o: $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
+$(BUILD_DIR)/src/beast.o: $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h build/data/objets2p.h build/data/finale2p.h \
 	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
 
 # variantes du jeu complet (src/var/BEAST*.cpp)
 $(HD)/BEAST%.PRG: $(BUILD_DIR)/src/var/BEAST%.prg
 	cp $< $@
-$(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h \
+$(BEAST_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl src/ecrans.inl build/data/plaine.h build/data/objets.h build/data/objets2p.h build/data/finale2p.h \
 	build/data/ecrans.h build/data/titre.h build/data/finale.h src/finale.inl
 
 # convertisseur des disques du joueur en 68000 (src/install, docs/byod-ste.md) : vasm de beast-falcon ; tables des etats
@@ -129,7 +129,7 @@ build/data/recette_data.i: tools-py/recette_ste.py tools-py/make_objets.py tools
 	tools-py/make_ecrans.py build/data/OBJETS.BIN build/data/OBJFIN.BIN build/data/PLAINM8.BIN build/data/SOUTERR6.BIN \
 	build/data/CHATEAU.BIN build/data/JETPACK.BIN build/data/TITREL.BIN build/data/TABLES.BIN \
 	tools-py/make_mur2p.py tools-py/make_titre2p.py tools-py/make_arbre2p.py build/data/MUR2P.BIN build/data/TITRE2D.BIN \
-	build/data/ARBRE2P.BIN
+	build/data/ARBRE2P.BIN tools-py/make_pp2p.py build/data/PP2P.BIN build/data/OBJ2P.BIN build/data/OBJF2P.BIN
 	$(PY) tools-py/recette_ste.py asm $@
 build/CONVT.PRG: $(INSTALL_SRC)
 	$(VASM) -m68000 -nowarn=2048 -Ftos -nosym -quiet -Isrc/install -Ibuild/data -I$(FALCON_DATA) -o $@ src/install/convt.s
@@ -226,7 +226,15 @@ build/data/TITRE2P.BIN: tools-py/make_titre2p.py tools-py/make_mur2p.py build/da
 	$(PY) tools-py/make_titre2p.py build/data $@	# (essai -DT2_DEVANT=0 : dirigeable derriere les nuages ; pas dans all)
 build/data/ARBRE2P.BIN: tools-py/make_arbre2p.py tools-py/make_mur2p.py tools-py/make_ecrans.py build/data/PLAINM8.BIN
 	$(PY) tools-py/make_arbre2p.py build/data $@
-$(HD)/MUR2P.BIN $(HD)/TITRE2D.BIN $(HD)/TITRE2P.BIN $(HD)/ARBRE2P.BIN: $(HD)/%.BIN: build/data/%.BIN
+build/data/PP2P.BIN: tools-py/make_pp2p.py tools-py/make_mur2p.py tools-py/make_plaine.py build/data/PLAINM8.BIN
+	$(PY) tools-py/make_pp2p.py build/data $@	# (premier plan en 2 + 2 : BEAST2P, PLAINE2T, PLAINEU1-2)
+# objets dans la palette 2 + 2 (BEAST2P) : memes images, memes rangs (objets2p.h, finale2p.h : verifies)
+build/data/OBJ2P.BIN build/data/objets2p.h: tools-py/make_objets.py tools-py/make_plaine.py build/data/PP2P.BIN
+	PP2P=1 $(PY) tools-py/make_objets.py build/data
+build/data/OBJF2P.BIN build/data/finale2p.h: tools-py/make_objets.py tools-py/make_plaine.py build/data/PP2P.BIN
+	PP2P=1 $(PY) tools-py/make_objets.py --finale build/data
+all: $(HD)/PP2P.BIN $(HD)/OBJ2P.BIN $(HD)/OBJF2P.BIN
+$(HD)/MUR2P.BIN $(HD)/TITRE2D.BIN $(HD)/TITRE2P.BIN $(HD)/ARBRE2P.BIN $(HD)/PP2P.BIN: $(HD)/%.BIN: build/data/%.BIN
 	cp $< $@
 
 $(HD)/PLAINM8.BIN: build/data/PLAINM8.BIN tools-py/compacte.py build/lzm
@@ -236,25 +244,26 @@ $(HD)/PLAINQ8.BIN: build/data/PLAINM8.BIN tools-py/compacte.py build/lzm
 	$(PY) tools-py/compacte.py plaine4 $< $@
 $(HD)/SOUTERR6.BIN $(HD)/CHATEAU.BIN $(HD)/JETPACK.BIN: $(HD)/%.BIN: build/data/%.BIN tools-py/compacte.py build/lzm
 	$(PY) tools-py/compacte.py souter $< $@
-$(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/TITREL.BIN: $(HD)/%.BIN: build/data/%.BIN tools-py/compacte.py build/lzm
+$(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/OBJ2P.BIN $(HD)/OBJF2P.BIN $(HD)/TITREL.BIN: $(HD)/%.BIN: build/data/%.BIN tools-py/compacte.py build/lzm
 	$(PY) tools-py/compacte.py brut $< $@
 
 $(HD)/%.BIN: build/data/%.BIN
 	cp $< $@
 
-$(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl build/data/plaine.h build/data/objets.h
+$(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/plaine.cpp src/jeu.inl build/data/plaine.h build/data/objets.h \
+	build/data/objets2p.h build/data/finale2p.h
 
 # moteur des souterrains dans le jeu complet : src/souter.cpp sans programme principal (src/souter_mod.h), lie aux seuls
 # programmes BEAST (version 1 Mo, module charge a la demande SOUTER.OVL : depot beast-ste-1m)
 
 $(BUILD_DIR)/src/souter_mod.o: $(SRC_H) src/souter_mod.cpp src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 # (BEASTPM, BEASTAM, BEASTCM : module a joystick scripte, src/var/SOUTMODP.cpp, SOUTMODA.cpp, SOUTMODC.cpp)
-BEAST_MOD := $(filter-out BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM,$(BEAST_VAR))
+BEAST_MOD := $(filter-out BEASTPM BEAST2U BEASTAM BEASTCM BEASTJM BEASTFM,$(BEAST_VAR))
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): $(BUILD_DIR)/src/souter_mod.o
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): PROJECT_OBJ += $(BUILD_DIR)/src/souter_mod.o
 $(BUILD_DIR)/src/var/SOUTMODP.o $(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o $(BUILD_DIR)/src/var/SOUTMODJ.o $(BUILD_DIR)/src/var/SOUTMODF.o: $(SRC_H) src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
-$(BUILD_DIR)/src/var/BEASTPM.tos: $(BUILD_DIR)/src/var/SOUTMODP.o
-$(BUILD_DIR)/src/var/BEASTPM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODP.o
+$(BUILD_DIR)/src/var/BEASTPM.tos $(BUILD_DIR)/src/var/BEAST2U.tos: $(BUILD_DIR)/src/var/SOUTMODP.o
+$(BUILD_DIR)/src/var/BEASTPM.tos $(BUILD_DIR)/src/var/BEAST2U.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODP.o
 $(BUILD_DIR)/src/var/BEASTAM.tos: $(BUILD_DIR)/src/var/SOUTMODA.o
 $(BUILD_DIR)/src/var/BEASTAM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODA.o
 $(BUILD_DIR)/src/var/BEASTCM.tos: $(BUILD_DIR)/src/var/SOUTMODC.o

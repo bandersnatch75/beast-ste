@@ -46,6 +46,8 @@ OP_RVB, OP_PCS, OP_SI_BMP, OP_BMP, OP_SAUTE, OP_SUIVANT, OP_REDUIT_O, OP_PCSX = 
 OP_TUILES, OP_PAIRES, OP_TTP, OP_CODEP, OP_CARTER, OP_REMPLIR, OP_TTS, OP_CODES, OP_PIC_MUR, OP_LIBERE = 30, 31, 32, 33, 34, 35, 36, 37, 38, 39
 OP_TDP, OP_CTAB, OP_TDS, OP_LMASK, OP_CDEB = 42, 43, 44, 45, 46
 OP_TRAME = 55
+OP_PP2P = 56
+OP_PCSP = 57
 BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]  # (make_mur2p.BAYER4)
 
 
@@ -784,17 +786,23 @@ def entete_blocs(r, ref):
     return offs
 
 
-def objets(r, fin=False):
+def objets(r, fin=False, pp2p=False):
+    """OBJETS.BIN, OBJFIN.BIN ; pp2p : OBJ2P.BIN, OBJF2P.BIN (BEAST2P : memes images dans la palette 2 + 2 de PP2P.BIN)."""
     import make_objets as mo
     import make_assets as ma
-    nom = "OBJFIN.BIN" if fin else "OBJETS.BIN"
+    nom = ("OBJF2P.BIN" if fin else "OBJ2P.BIN") if pp2p else "OBJFIN.BIN" if fin else "OBJETS.BIN"
     ref = open(os.path.join(DATA, nom), "rb").read()
     r.out(nom, ref)
-    mo.FIN = fin
+    mo.FIN, mo.PP2P, mo.DONNEES = fin, pp2p, DATA
     sortie = sys.stdout
     sys.stdout = open(os.devnull, "w")
-    blocs, cst, imgs = mo.construire()
-    sys.stdout = sortie
+    try:
+        blocs, cst, imgs = mo.construire()
+    finally:
+        sys.stdout = sortie
+        mo.PP2P = False                  # (make_objets.pp2p_palette change ces globales)
+        mo.PLACES_ARBRES = range(9, 16)
+        mo.F_PLACE[:] = np.arange(16) + 8
     offs = entete_blocs(r, ref)
     d = dict(blocs)
     r.lit(d["IMG"])
@@ -895,7 +903,50 @@ def plaine(r):
     r.zero(offs[9] - offs[8] - len(d["CARTER"]))
     r.couleurs(list(struct.unpack(f">{len(d['PALPF']) // 2}H", d["PALPF"])), [etat(mp.PF_ETAT), chip, etat("chip_arbre")])
     r.zero(offs[10] - offs[9] - len(d["PALPF"]))
+    pp2p(r, chip)
     r.calcule(OP_LIBERE)
+
+
+def pp2p(r, chip):
+    """PP2P.BIN (BEAST2P, make_pp2p.py) : en-tete, PAL et PALPF par renvoi, fond de chip tramee (decisions), puis la carte et les
+    tuiles en 2 plans faites par le moteur depuis les tuiles et la carte de rendu de PLAINM8.BIN encore en memoire
+    (operation pp2p : carte de rendu, colonnes >= COL_B renumerotees ; tuiles des paires, couleurs f tramees par region)."""
+    import make_pp2p as mpp
+    import make_plaine as mp
+    ref = open(os.path.join(DATA, "PP2P.BIN"), "rb").read()
+    sortie = sys.stdout
+    sys.stdout = open(os.devnull, "w")
+    try:
+        mpp.main([DATA, os.devnull])
+    finally:
+        sys.stdout = sortie
+    i = mpp.INFO
+    r.out("PP2P.BIN", ref)
+    y0, y1 = struct.unpack(">2H", ref[:4])
+    nl = y1 - y0
+    r.lit(ref[:24])
+    r.couleurs(list(struct.unpack(f">{16 * nl}H", ref[24:24 + 32 * nl])), [chip, etat("chip_arbre")])
+    r.couleurs(list(struct.unpack(f">{16 * nl}H", ref[24 + 32 * nl:24 + 64 * nl])),
+               [etat(mp.PF_ETAT), chip, etat("chip_arbre")])
+    r.verifier_ici("palettes")
+    # fond des lignes y0-y1 : celui de chip (index de la source -> place de make_pp2p, unique sur chaque ligne), tramee
+    r.src(chip)
+    r.plan(0x74480, 640, 200, 3, 80, 0x3E80)
+    r.crop(0, y0, 640, nl)
+    am, idx, tables = r.img, i["idx"], []
+    for y in range(nl):
+        row = [(0, 0, 0)] * 8
+        for c in range(8):
+            pl = np.unique(idx[y0 + y][np.arange(640)[am[y] == c] % 320])
+            assert len(pl) <= 1, (y0 + y, c, pl)
+            if len(pl) and int(pl[0]):
+                row[c] = i["trames"][y0 + y][int(pl[0])]
+        tables.append(row)
+    r.trame(0, y0, tables)
+    r.plans(2)
+    r.verifier_ici("fond")
+    tab = [va | (vb << 4) | (k << 8) for reg in ("A", "B") for va, vb, k in i["tables"][reg]]
+    r.calcule(OP_PP2P, i["n"], mpp.COL_B, len(i["b"]), *i["b"], *tab, n=len(ref) - i["ent"])
 
 
 # --- 2 + 2 plans : herbe et mur, ecran de titre (make_mur2p.py, make_titre2p.py, make_arbre2p.py) ----------------------
@@ -1187,12 +1238,30 @@ def intro(r):
         r.calcule(OP_PCSX, 320, 200, 1, n=len(ref))   # (make_pcs.convertir_exact : ces couleurs existent sur le STE)
     ref = open(os.path.join(DATA, "TABLEAU.PCS"), "rb").read()
     r.out("TABLEAU.PCS", ref)
-    # le tableau du joueur (BMP de 640 x 400), ou celui des disques
+    # le tableau du joueur (BMP de 640 x 400) : conversion complete (k-moyennes) ; celui des disques : les valeurs finales des
+    # variables de chaque ligne, calculees ici (make_pcs.convertir, VALS : le meme pour tous les joueurs), le moteur ne fait
+    # que le dernier passage (choix des pixels, diffusion d'erreur ; 6,5 min -> quelques secondes)
+    import make_pcs
+    os.environ["BEAST_TABLEAU"], ancien = "/inexistant", os.environ.get("BEAST_TABLEAU")
+    try:
+        img = mi.source("tableau")
+    finally:
+        if ancien is None:
+            del os.environ["BEAST_TABLEAU"]
+        else:
+            os.environ["BEAST_TABLEAU"] = ancien
+    make_pcs.VALS = []
+    make_pcs.convertir(img)
+    vals, make_pcs.VALS = make_pcs.VALS, None
+    mots = [int(sum((int(v[k]) // make_pcs.NIV) << sh for k, sh in zip(range(3), (8, 4, 0)))) for val in vals for v in val]
     r.code += [OP_SI_BMP]
     r.code += [OP_BMP, 320, 240]
+    k0 = len(r.code)
+    r.calcule(OP_PCS, 320, 240, 20, n=0)         # (le BMP : sa conversion complete)
     r.code += [OP_SAUTE]
     k = len(r.code)
     r.code += [0]
+    assert k - k0 == 5                           # (op_si_bmp saute OP_BMP w h, OP_PCS w h sy, OP_SAUTE n : 9 mots)
     r.src((1, 5))
     r.code += [OP_PLAN] + r._l(0) + [640, 400, 4, 80] + r._l(80 * 400)
     r.src((1, 0))
@@ -1201,8 +1270,8 @@ def intro(r):
     r.img = np.zeros((1, 1), np.uint8)
     r.coult([list(pal)])
     r.code += [OP_REDUIT_O, 320, 240]
-    r.code[k] = len(r.code) - k - 1
-    r.calcule(OP_PCS, 320, 240, 20, n=len(ref))
+    r.calcule(OP_PCSP, 320, 240, 20, *mots, n=len(ref))
+    r.code[k] = len(r.code) - k - 1             # (le BMP : apres la conversion, jusqu'a la fin)
 
 
 def tables_pcs(sortie):
@@ -1239,7 +1308,9 @@ def construire(seuls=None):
     ecrans(r)
     objets(r)
     objets(r, True)
-    plaine(r)
+    objets(r, False, True)               # (OBJ2P.BIN, OBJF2P.BIN : avant la plaine, comme les autres objets)
+    objets(r, True, True)
+    plaine(r)                            # (et PP2P.BIN)
     deux_plus_deux(r)
     souter(r, "SOUTERR6.BIN")
     souter(r, "CHATEAU.BIN", chateau=True)
@@ -1251,7 +1322,8 @@ def construire(seuls=None):
 
 SOMMES_PAL = {"SONPLAIN.BIN": 0x8F5F6D08, "SONJET.BIN": 0x7067F9B2}       # (leurs banques : 2 octets de plus ou de moins)
 LZM_SORTIES = {"PLAINM8.BIN", "SOUTERR6.BIN", "CHATEAU.BIN", "JETPACK.BIN", "OBJETS.BIN", "OBJFIN.BIN", "TITREL.BIN",
-               "PSY.PCS", "REFL.PCS", "TITRE.PCS", "TABLEAU.PCS", "MUR2P.BIN", "TITRE2D.BIN", "ARBRE2P.BIN"}
+               "PSY.PCS", "REFL.PCS", "TITRE.PCS", "TABLEAU.PCS", "MUR2P.BIN", "TITRE2D.BIN", "ARBRE2P.BIN",
+               "OBJ2P.BIN", "OBJF2P.BIN"}
 
 
 def plan_etats():

@@ -102,12 +102,13 @@ def couleurs_mur(mur, mur_pal):
     return choisir_trio(poids), poids
 
 
-def choisir_trio(poids, fixe=None):
+def choisir_trio(poids, fixe=None, seules=False):
     """3 couleurs pour des pixels {couleur $0RGB: nombre} : candidates = les couleurs et les moyennes de deux d'entre
-    elles ; erreur ponderee avec le meilleur melange tramable. fixe : couleur imposee (le bleu du ciel)."""
+    elles (seules : les couleurs seulement) ; erreur ponderee avec le meilleur melange tramable. fixe : couleur imposee
+    (le bleu du ciel)."""
     orig = sorted(poids)
     cand = set(orig)
-    for a, b in itertools.combinations(orig, 2):
+    for a, b in itertools.combinations(orig, 2 if not seules else 99):
         cand.add(int(sum(((((a >> s) & 15) + ((b >> s) & 15)) // 2) << s for s in (0, 4, 8))))
     meilleur = None
     for trio in itertools.combinations(sorted(cand), 3):

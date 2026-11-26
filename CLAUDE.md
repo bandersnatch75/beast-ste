@@ -41,6 +41,12 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   derriere le logo). `BEASTT2` / `BEASTTP` : mesure et profil du titre ; `BEASTT2V` : l'ancien titre (4 plans) ; `BEASTTK` :
   marge (+ 10 000 cycles par image). Le convertisseur PC/Mac et INSTALL.PRG font les trois fichiers (recette : operation
   `trame`, `deux_plus_deux` de `tools-py/recette_ste.py` ; docs/byod-ste.md).
+- **Version performance `BEAST2P.PRG`** (2026-11-26, `src/var/BEAST2P.cpp` = jeu complet `-DPP2P=1` ; docs/plaine-ste.md) :
+  le premier plan de la plaine (arbres) aussi en 2 + 2 plans (lignes 22-174), 96,5 % d'images a l'heure en combat contre
+  87,1 %. `PP2P.BIN` (`tools-py/make_pp2p.py` : fond 3 couleurs par zone, deux trios de couleurs f du premier plan, arbres
+  et chateau/zone 10, carte et tuiles), objets `OBJ2P.BIN` / `OBJF2P.BIN` (`PP2P=1 make_objets.py [--finale]`, en-tetes
+  `objets2p.h` / `finale2p.h`). Variantes `BEAST2A`, `BEAST2T`, `BEAST2X`, `BEAST2J`, `BEAST2U`, `PLAINE2T`, `PLAINEU1`/`U2`,
+  `PLAINE2K`/`4K`, `PLAINE51`-`58` / `71`-`74` ; `tools-py/apercu_pp2p.py`. Convertisseur et INSTALL.PRG : aussi (operation `pp2p`, op 56). Places liberees (sans premier plan a l'ecran) pour les creatures des terrains degages (images riches, bloc `LIBRE` ; `tools-py/apercu_ennemis.py`).
 - **Souterrains dans le jeu complet** : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE`,
   interface `src/souter_mod.h`), lie aux seuls programmes BEAST ; memoire : tas a marque (`mem_alloc`, plaine.cpp) :
   la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue

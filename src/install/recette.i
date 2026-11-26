@@ -3,10 +3,14 @@
 ; rc_fin_hook : appele a la fin d'une sortie (d7.w = son rang).
 
 RC_OB		equ	32768		; tampon de sortie
-RC_IMG		equ	$24000		; image : 672 x 200 au plus
+RC_IMG		equ	$24000		; image : 672 x 200 au plus (rc_img2 ; rc_img : RC_IMGG)
+RC_IMGG		equ	$40000		; le grand tampon : 640 x 400 (le tableau). Les operations echangent rc_img et rc_img2 (flip,
+				;  crop, boite...) : rc_vide prend le grand pour une image qui ne tient pas dans le petit
+				;  (jusqu'au 2026-11-26 : selon la parite des echanges, le tableau debordait ; vu en
+				;  ajoutant OBJ2P.BIN a la recette)
 RC_SAUVE	equ	$10000
 RC_COLS		equ	$8000
-RC_RVB		equ	$38000		; reduction : 320 x 240 x 3
+RC_RVB		equ	$38400		; reduction : 320 x 240 x 3 (230400 octets ; $38000 jusqu au 2026-11-26 : 1 Ko de debordement)
 RC_COU		equ	$14000
 RC_UNIQ_MAX	equ	8192
 RC_HB		equ	12		; bits du hachage des morceaux
@@ -108,8 +112,8 @@ rc_ops:
 	dc.l	op_tuiles,op_paires,op_ttp,op_codep,op_carter,op_remplir,op_tts,op_codes,op_pic_mur,op_libere
 	dc.l	op_double,op_blocs,op_tdp,op_ctab,op_tds,op_lmask,op_cdeb
 	dc.l	op_rvb,op_pcs,op_si_bmp,op_bmp,op_saute,op_morceau_suivant,op_reduit_o,op_pcsx
-	dc.l	op_trame
-RC_NOPS		equ	56
+	dc.l	op_trame,op_pp2p,op_pcsp
+RC_NOPS		equ	58
 op_mauv:
 	lea	rc_t_op(pc),a0
 	move.l	a0,d0
@@ -389,7 +393,14 @@ rc_vide:
 	move.w	d0,rc_w
 	move.w	d1,rc_h
 	mulu.w	d1,d0
+	cmp.l	#RC_IMG,d0		; (plus grande que le petit tampon : dans le grand)
+	bls.s	.p
 	move.l	rc_img,a0
+	cmp.l	rc_img_g,a0
+	beq.s	.p
+	move.l	rc_img2,rc_img
+	move.l	a0,rc_img2
+.p:	move.l	rc_img,a0
 	addq.l	#3,d0
 	lsr.l	#2,d0
 	subq.l	#1,d0
@@ -1881,6 +1892,129 @@ op_paires:
 	move.l	d0,rc_carter_n
 	rts
 
+; PP2P.BIN (BEAST2P, tools-py/make_pp2p.py) : apres PALPF de PLAINM8.BIN, tuiles et carte de rendu encore en memoire.
+; nA (tuiles de la region A : les paires 0 a nA - 1), COL_B, nB, nB paires de la region B (croissantes), 2 x 8 mots de
+; tramage (couleur f 0-7 -> va | vb << 4 | k << 8 ; region A, puis B). Sortie : la carte de rendu (colonnes >= COL_B :
+; paire de B -> nA + son rang), puis les tuiles (A, puis B) : 25 lignes x 2 groupes x (plan 2, plan 3).
+op_pp2p:
+	move.w	(a6)+,d3		; nA
+	move.w	(a6)+,d4		; COL_B
+	move.w	(a6)+,d5		; nB
+	move.l	a6,a3			; paires de B
+	move.w	d5,d0
+	add.w	d0,d0
+	lea	(a3,d0.w),a4		; table A ; table B : 16(a4)
+	lea	32(a4),a6
+	; carte
+	lea	rc_carter,a0
+	move.l	rc_carter_n,d6
+	lsr.l	#1,d6			; mots
+	moveq	#0,d7			; colonne
+.col:	move.w	rc_rangees,d2
+	subq.w	#1,d2
+.rg:	tst.l	d6
+	beq.s	.tuiles
+	subq.l	#1,d6
+	move.w	(a0)+,d0
+	beq.s	.e
+	cmp.w	d4,d7
+	blo.s	.e
+	move.l	a3,a1			; rang dans les paires de B
+	moveq	#0,d1
+.ch:	cmp.w	(a1)+,d0
+	beq.s	.tr
+	addq.w	#1,d1
+	cmp.w	d5,d1
+	blo.s	.ch
+	bra.s	.e			; (absente : ne peut pas arriver)
+.tr:	move.w	d3,d0
+	add.w	d1,d0
+.e:	bsr	rc_emitw
+	dbra	d2,.rg
+	addq.w	#1,d7
+	bra.s	.col
+.tuiles:
+	moveq	#0,d6			; paire
+.ta:	cmp.w	d3,d6
+	bhs.s	.b
+	move.w	d6,d0
+	bsr	rc_pp2p_tuile
+	addq.w	#1,d6
+	bra.s	.ta
+.b:	lea	16(a4),a4
+	moveq	#0,d6
+.tb:	cmp.w	d5,d6
+	bhs.s	.f
+	move.w	(a3)+,d0
+	bsr	rc_pp2p_tuile
+	addq.w	#1,d6
+	bra.s	.tb
+.f:	rts
+
+; d0.w paire (0 : vide), a4 table de tramage -> 25 x 2 x 2 mots en sortie
+rc_pp2p_tuile:
+	movem.l	d0-d7/a0-a2,-(sp)
+	tst.w	d0
+	bne.s	.p
+	moveq	#99,d7
+.z:	moveq	#0,d0
+	bsr	rc_emitw
+	dbra	d7,.z
+	bra	.f
+.p:	add.w	d0,d0
+	lea	rc_paires,a0
+	moveq	#0,d1
+	move.w	(a0,d0.w),d1		; tuile x rangees + rangee
+	divu.w	rc_rangees,d1
+	move.w	d1,d0
+	bsr	rc_tuile
+	lea	rc_ti,a0
+	moveq	#0,d7			; ligne
+.y:	move.w	d7,d0
+	and.w	#3,d0
+	lsl.w	#2,d0
+	lea	rc_bayer(pc),a2
+	add.w	d0,a2
+	moveq	#1,d6			; groupes
+.g:	moveq	#0,d2			; plan 2
+	moveq	#0,d3			; plan 3
+	moveq	#0,d5			; x
+.x:	moveq	#0,d0
+	move.b	(a0)+,d0
+	add.w	d0,d0
+	move.w	(a4,d0.w),d1		; va | vb << 4 | k << 8
+	move.w	d5,d0
+	and.w	#3,d0
+	move.b	(a2,d0.w),d4		; B
+	move.w	d1,d0
+	lsr.w	#8,d0			; k
+	cmp.b	d0,d4
+	bcs.s	.vb			; B < k : vb
+	and.w	#15,d1
+	bra.s	.v
+.vb:	lsr.w	#4,d1
+.v:	add.w	d2,d2
+	add.w	d3,d3
+	btst	#0,d1
+	beq.s	.v1
+	addq.w	#1,d2
+.v1:	btst	#1,d1
+	beq.s	.v2
+	addq.w	#1,d3
+.v2:	addq.w	#1,d5
+	cmp.w	#16,d5
+	blo.s	.x
+	move.w	d2,d0
+	bsr	rc_emitw
+	move.w	d3,d0
+	bsr	rc_emitw
+	dbra	d6,.g
+	addq.w	#1,d7
+	cmp.w	#25,d7
+	blo.s	.y
+.f:	movem.l	(sp)+,d0-d7/a0-a2
+	rts
+
 op_carter:
 	lea	rc_carter,a0
 	move.l	rc_carter_n,d0
@@ -2631,6 +2765,7 @@ rc_img:		ds.l	1
 rc_np:		ds.w	1		; op_plans : plans par groupe
 rc_tr_n:	ds.w	1		; op_trame : mots de table par ligne (rc_np + rc_tr_n : les ds.l suivants restent alignes)
 rc_img2:	ds.l	1
+rc_img_g:	ds.l	1		; le grand des deux (RC_IMGG)
 rc_sauve:	ds.l	1
 rc_cols:	ds.l	1
 rc_rvb:		ds.l	1
@@ -2713,12 +2848,13 @@ rc_init:
 	beq.s	.no
 	move.l	a0,(a3)
 	bra.s	.a
-.ok:	moveq	#1,d0
+.ok:	move.l	rc_img,rc_img_g
+	moveq	#1,d0
 	rts
 .no:	moveq	#0,d0
 	rts
 rc_tab_alloc:
-	dc.l	RC_OB,rc_ob,$40000,rc_img,RC_IMG,rc_img2,RC_SAUVE,rc_sauve,RC_COLS,rc_cols
+	dc.l	RC_OB,rc_ob,RC_IMGG,rc_img,RC_IMG,rc_img2,RC_SAUVE,rc_sauve,RC_COLS,rc_cols
 	dc.l	RC_RVB,rc_rvb,RC_COU,rc_cou,CV_TMP_SIZE,rc_fich,84*199,rc_pc_b,20*200,rc_pc_c,RC_CHUNK_MAX,rc_rc,0
 
 ; --- images de l'intro --------------------------------------------------------------------------------------------
@@ -2757,8 +2893,7 @@ op_rvb:	move.w	rc_w,rc_r_w
 op_si_bmp:
 	tst.w	rc_bmp_ok
 	bne.s	.r
-	addq.l	#8,a6			; OP_BMP, w, h, OP_SAUTE
-	addq.l	#2,a6			; n
+	lea	18(a6),a6		; OP_BMP w h, OP_PCS w h sy, OP_SAUTE n
 .r:	rts
 op_saute:
 	move.w	(a6)+,d0
@@ -2911,6 +3046,17 @@ PCS_MAX		equ	5120
 op_pcsx:
 	move.w	#1,pc_exact
 	bra.s	pc_op
+; le tableau des disques (recette_ste.py intro) : w, h, sy, puis les valeurs finales des PCS_NV variables de chaque ligne
+; (mots $0RGB, niveaux du STE ; make_pcs.convertir, VALS) : seul le dernier passage (pc_ligne_p)
+op_pcsp:
+	clr.w	pc_exact
+	move.w	#1,pc_pal
+	lea	6(a6),a0
+	move.l	a0,pc_pv
+	bsr.s	pc_op
+	clr.w	pc_pal
+	add.l	#2*PCS_NV*PCS_N,a6
+	rts
 op_pcs:	clr.w	pc_exact
 pc_op:	move.w	(a6)+,pc_w
 	addq.l	#2,a6			; (h)
@@ -2941,7 +3087,11 @@ pc_op:	move.w	(a6)+,pc_w
 	clr.w	pc_y
 .ligne:	tst.w	pc_exact
 	bne.s	.lx
+	tst.w	pc_pal
+	bne.s	.lp
 	bsr	pc_ligne
+	bra.s	.ls
+.lp:	bsr	pc_ligne_p
 	bra.s	.ls
 .lx:	bsr	pc_ligne_x
 .ls:	addq.w	#1,pc_y
@@ -3056,6 +3206,7 @@ pc_ligne:
 .nvn:	addq.l	#6,a2
 	dbra	d7,.nv
 	; choix des pixels, diffusion d'erreur
+pc_ligne_fin:
 	bsr	pc_diffuse
 	; image de la ligne
 	bsr	pc_sortir
@@ -3068,6 +3219,25 @@ pc_ligne:
 	clr.w	(a1)+
 	dbra	d0,.ee
 	rts
+
+; une ligne, valeurs des variables donnees (op_pcsp) : pc_val depuis pc_pv, puis la fin de pc_ligne
+pc_ligne_p:
+	bsr	pc_lire_src
+	move.l	pc_pv,a0
+	lea	pc_val,a1
+	moveq	#PCS_NV-1,d7
+.v:	move.w	(a0)+,d1
+	moveq	#8,d2			; r, v, b
+.c:	move.w	d1,d0
+	lsr.w	d2,d0
+	and.w	#15,d0
+	mulu.w	#PCS_NIV,d0
+	move.w	d0,(a1)+
+	subq.w	#4,d2
+	bpl.s	.c
+	dbra	d7,.v
+	move.l	a0,pc_pv
+	bra	pc_ligne_fin
 
 ; une ligne, couleurs exactes (make_pcs.convertir_exact) : chaque couleur prend une variable libre
 pc_ligne_x:
@@ -3779,6 +3949,8 @@ pc_garde:
 
 	section	bss
 pc_w:		ds.w	1
+pc_pal:		ds.w	1		; op_pcsp : valeurs donnees (pc_pv : celles de la ligne suivante)
+pc_pv:		ds.l	1
 pc_sy:		ds.w	1
 pc_y:		ds.w	1
 pc_rep:		ds.w	3

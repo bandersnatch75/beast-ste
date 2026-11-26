@@ -1,0 +1,10 @@
+// image figee a la camera 7200 (statue de la zone 0), herbe et mur en 2 + 2 : couleurs
+#define FIGE 60
+#define ENNEMIS 1
+#define INVINCIBLE 1
+#define BANDEAU 22
+#define AUTOTEST 1
+#define CAMERA 7200
+#define MUR2P 1
+#define PP2P 0
+#include "../plaine.cpp"

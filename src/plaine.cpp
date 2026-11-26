@@ -242,6 +242,19 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #endif											//  partie (src/ecrans.inl)
 // 2 + 2 plans (2026-11-26, docs/plaine-ste.md, docs/ecrans-ste.md) : defaut du jeu complet (ECRANS) ; les variantes du
 // prototype de la plaine gardent les 4 plans (comparees au rendu de reference)
+#ifndef PP2P
+#define PP2P 0									// premier plan (arbres) en 2 + 2 plans (PP2P.BIN, OBJ2P.BIN ; avec MUR2P) :
+#endif											//  BEAST2P.PRG, la version performance
+#if PP2P										// objets dans la palette 2 + 2 (PP2P=1 make_objets.py) : memes rangs,
+#include "objets2p.h"							//  flash et LIGHT! dans les places libres
+#include "finale2p.h"
+#undef FLASH_Z
+#define FLASH_Z P2_FLASH_Z
+#undef FIN_FLASH_Z
+#define FIN_FLASH_Z P2_FIN_FLASH_Z
+#undef LIGHT_PLACE
+#define LIGHT_PLACE P2_LIGHT_PLACE
+#endif
 #ifndef MUR2P
 #define MUR2P ECRANS							// herbe et mur des lignes 175-199 en 2 + 2 plans (MUR2P.BIN)
 #endif
@@ -506,6 +519,10 @@ static const u8 *mur2_lut;						// [25][16] place de l'herbe -> valeur 1-3
 static const u32 *mur2_p23;						// [21 lignes][20 groupes du motif] plans 2-3
 static s16 mur2_prec[NB_TAMPONS];				// fenetre du mur dont les plans 2-3 sont ecrits dans chaque ruban
 
+static void fond_remapper(s16 y0, s16 y1, const u8 *luts);
+#if PP2P && !MUR2P
+#error "PP2P : avec MUR2P"
+#endif
 static bool mur2p_charger()
 {
 	long t;
@@ -520,9 +537,20 @@ static bool mur2p_charger()
 	for (s16 i = 0; i < 16 * (H - MUR2_Y); i++)
 		pl[i] = p[i];
 	// herbe des lignes 175-199, toutes les versions decalees : place -> valeur 1-3 (plans 0-1), plans 2-3 a zero
-	for (s16 y = MUR2_Y; y < H; y++)
+	fond_remapper(MUR2_Y, H, mur2_lut);
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		mur2_prec[b] = -1000;
+	return true;
+}
+
+// lignes y0 a y1 - 1 du fond, version 0 : place -> valeur 1-3 (lut, 16 octets par ligne ; plans 0-1), plans 2-3 a zero
+// (MUR2P, PP2P) ; les versions decalees sont refaites ensuite depuis elle (charger : 16 fois moins de travail ; remapper
+// toutes les versions retardait l'ecran de titre de BEAST2P d'une trentaine de secondes)
+static void fond_remapper(s16 y0, s16 y1, const u8 *luts)
+{
+	for (s16 y = y0; y < y1; y++)
 	{
-		const u8 *lut = mur2_lut + 16 * (y - MUR2_Y);
+		const u8 *lut = luts + 16 * (y - y0);
 		u8 ki[16], kv[16];
 		s16 nk = 0;
 		for (s16 k = 1; k < 16; k++)
@@ -532,7 +560,7 @@ static bool mur2p_charger()
 				kv[nk++] = lut[k];
 			}
 		u16 *g = (u16 *)(fond + (s32)y * FOND_PAS);
-		for (s16 n = FOND_V * NG_SRC; n > 0; n--, g += 4)
+		for (s16 n = NG_SRC; n > 0; n--, g += 4)
 		{
 			u16 p0 = g[0], p1 = g[1], p2 = g[2], p3 = g[3], q0 = 0, q1 = 0;
 			for (s16 i = 0; i < nk; i++)
@@ -549,10 +577,78 @@ static bool mur2p_charger()
 			g[2] = g[3] = 0;
 		}
 	}
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-		mur2_prec[b] = -1000;
+}
+#endif
+
+#if PP2P
+// Prototype (2026-11-26, demande du proprietaire, tools-py/make_pp2p.py, PP2P.BIN) : le premier plan (arbres) en 2 + 2
+// plans sur les lignes PP2_Y0 a AP_H - 1 : le fond dans les plans 0-1 (3 couleurs par zone, sans trame), les arbres dans
+// les plans 2-3 du ruban, ecrits une fois par colonne qui entre dans la fenetre d'un tampon (pp2p_colonnes ; comme le mur
+// en 2 + 2 : un groupe reste dans la fenetre n'a pas ete reecrit), le fond recopie a chaque image sous les lignes en mode
+// A (fond_2p_blit). Plus de tuiles compilees ni de plans par ligne. Objets : leurs couleurs d'avant (fausses).
+static s16 pp2_y0, pp2_y1;
+static u16 pp2_fa[3], pp2_fb[3];				// couleur f (8 + f de la palette du premier plan) de l'arbre w = 1-3 : trio A
+static s32 pp2_seuil;							//  (arbres), trio B (chateau, zone 10) a partir de la camera du premier plan
+static u16 *pp2_carte;							//  pp2_seuil ; carte des tuiles (celles du chateau : les siennes)
+static const u32 *pp2_tuiles;					// [tuile de rendu][25 lignes][2 groupes] plans 2-3
+// places liberees (2026-11-26) : sans premier plan a l'ecran, les places des arbres hors 4 w + 1 (celles des ennemis A et B)
+// prennent par zone des couleurs pour les creatures riches (fiche : bit 2 de "derriere" ; make_objets.py images_riches)
+static u8 pp2_col[1024];						// colonne de la carte avec du premier plan
+static s16 pp2_nc;
+static const u16 *ob_libre, *ob_reps, *ob_riche;	// [4 zones][6 places] couleurs STE ; [palette du premier plan][3] places
+												//  4 w + 1 (ennemis A et B : cairns, statue) ; [image] rang riche (0 : aucune)
+static bool pp2_libre;							// image en cours : places liberees
+static const s16 LIBRE_PLACES[6] = { 6, 7, 10, 11, 14, 15 };
+extern "C" void fond_2p_blit(const void *runs, long n);
+
+static bool pp2p_charger()
+{
+	long t;
+	u8 *d = lire_fichier("PP2P.BIN", &t);
+	if (!d)
+		return false;
+	const u16 *h = (const u16 *)d;
+	pp2_y0 = (s16)h[0];
+	pp2_y1 = (s16)h[1];
+	s16 nl = pp2_y1 - pp2_y0;
+	for (s16 w = 0; w < 3; w++)
+	{
+		pp2_fa[w] = h[3 + w];
+		pp2_fb[w] = h[6 + w];
+	}
+	pp2_seuil = h[10];
+	s16 nc = (s16)h[11];
+	const u16 *p = (const u16 *)(d + 24);		// PAL, puis PALPF (zone 10), FOND, CARTE, TUILES
+	const u16 *f2 = p + 32 * nl;				// fond tramee : plans 0-1 de la version 0 (40 groupes par ligne)
+	pp2_carte = (u16 *)(f2 + 80 * nl);
+	pp2_tuiles = (const u32 *)(pp2_carte + (s32)nc * RANGEES);
+	pp2_nc = nc < 1024 ? nc : 1024;
+	for (s16 c = 0; c < pp2_nc; c++)
+	{
+		u8 o = 0;
+		for (s16 r = 0; r < RANGEES; r++)
+			if (pp2_carte[(s32)c * RANGEES + r])
+				o = 1;
+		pp2_col[c] = o;
+	}
+	if (finale)
+		p += 16 * nl;
+	u16 *pl = (u16 *)pal + 16 * pp2_y0;
+	for (s16 i = 0; i < 16 * nl; i++)
+		pl[i] = p[i];
+	for (s16 y = 0; y < nl; y++)				// (avant les versions decalees : charger)
+	{
+		u16 *g = (u16 *)(fond + (s32)(pp2_y0 + y) * FOND_PAS);
+		for (s16 j = 0; j < NG_SRC; j++, g += 4)
+		{
+			g[0] = *f2++;
+			g[1] = *f2++;
+			g[2] = g[3] = 0;
+		}
+	}
 	return true;
 }
+
 #endif
 
 static bool charger(const char *nom)
@@ -567,14 +663,6 @@ static bool charger(const char *nom)
 	carte = dat + offs[PL_CARTE];
 	ttypes = dat + offs[PL_TTYPES];
 	tdata = (const u32 *)(dat + offs[PL_TDATA]);
-#if   FOND_V == 16
-	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
-#else
-	fond_versions_pas((u8 *)fond, H, FOND_PAS, NG_SRC * 8, 16 / FOND_V);	// (versions 16 / FOND_V, 2 x 16 / FOND_V...)
-	extern u16 fond_pas_code[], fond_pas_lignes[];
-	fond_pas_code[1] = (u16)FOND_PAS;			// src/compo.s : lea FOND_LIGNE(a4),a4 (deplacement)
-	fond_pas_lignes[1] = (u16)FOND_PAS;
-#endif
 	CHRONO_ECRIRE(nom);
 	pal = (const u16 *)(dat + offs[finale ? PL_PALPF : PL_PAL]);	// (zone 10 : sa palette)
 	carte_r = (const u16 *)(dat + offs[PL_CARTER]);
@@ -603,6 +691,19 @@ static bool charger(const char *nom)
 	if (!mur2p_charger())
 		return false;
 #endif
+#if PP2P
+	if (!pp2p_charger())
+		return false;
+#endif
+	// versions decalees du fond, depuis la version 0 (MUR2P, PP2P : remappee ci-dessus)
+#if   FOND_V == 16
+	fond_regenerer((u8 *)fond, H, 16 * NG_SRC * 8, NG_SRC * 8);	// (versions 1-15 : du fichier, ou a zero)
+#else
+	fond_versions_pas((u8 *)fond, H, FOND_PAS, NG_SRC * 8, 16 / FOND_V);	// (versions 16 / FOND_V, 2 x 16 / FOND_V...)
+	extern u16 fond_pas_code[], fond_pas_lignes[];
+	fond_pas_code[1] = (u16)FOND_PAS;			// src/compo.s : lea FOND_LIGNE(a4),a4 (deplacement)
+	fond_pas_lignes[1] = (u16)FOND_PAS;
+#endif
 	return true;
 }
 
@@ -610,7 +711,11 @@ static bool charger(const char *nom)
 static bool charger_objets()
 {
 	long t;
+#if PP2P
+	u8 *d = lire_fichier(finale ? "OBJF2P.BIN" : "OBJ2P.BIN", &t);
+#else
 	u8 *d = lire_fichier(finale ? "OBJFIN.BIN" : "OBJETS.BIN", &t);	// (zone 10 : ses objets, src/finale.inl)
+#endif
 	if (!d)
 		return false;
 	const u32 *offs = (const u32 *)d;
@@ -623,6 +728,11 @@ static bool charger_objets()
 	ob_chute = d + offs[OB_BLOC_CHUTE];
 	ob_pals = (const u16 *)(d + offs[OB_BLOC_PALS]);
 	ob_pp = d + offs[OB_BLOC_PP];
+#if PP2P
+	ob_libre = (const u16 *)(d + offs[P2_BLOC_LIBRE]);
+	ob_reps = ob_libre + 4 * 6 + 1;
+	ob_riche = ob_reps + 3 * ob_libre[4 * 6];
+#endif
 	return true;
 }
 
@@ -971,6 +1081,19 @@ static s8 pal_a[H], pal_z[H];
 static u8 bande_debut[H];						// premiere ligne d'une bande
 
 static u16 pal_ver;								// change a chaque preparer_palette (lignes_entrees)
+static const s16 FLASH_LIGNE = 97, FLASH_PLACE = 8;	// (flash du heros, torche : voir flash_imm, torche_imm)
+static const s16 TORCHE_LIGNE = 76;
+// bandeau : premiere des places des arbres reecrites a chaque image (arbres_imm ; PP2P : places 5-15, celles des
+// arbres 4 w + g ; 4, 8, 12 : couleurs libres, fixes)
+static const s16 ARB_P0 = PP2P ? 5 : 9;
+// PP2P, places liberees : lignes de debut des zones des objets 1-3 (la zone 0 : ligne du bandeau, arbres_imm) ; immediats
+// des 6 places par tampon et par zone
+static const s16 LIBRE_P0 = 6;
+static inline s16 zone_libre(s16 y)
+{
+	return !PP2P ? -1 : y == 76 ? 1 : y == 97 ? 2 : y == 170 ? 3 : -1;
+}
+static u16 *libre_imm[NB_TAMPONS][4][6];
 static void preparer_palette()
 {
 	pal_ver++;
@@ -987,16 +1110,32 @@ static void preparer_palette()
 			}
 		if (bandeau_h && y == bandeau_h)		// fin du bandeau : les couleurs des arbres (9-15) toujours ecrites
 		{									//  (reecrites a chaque image : couleurs_arbres)
-			if (a > 9)
-				a = 9;
+			if (a > ARB_P0)
+				a = ARB_P0;
 			z = 15;
 		}
 		if (y == AP_H)							// sous le premier plan (mur) : ses couleurs 9-15 toujours ecrites (au-dessus,
 		{										//  celles des arbres changent selon la position ; zone 10 : des couleurs du
-			if (a > 9)							//  mur peuvent egaler celles du depart)
-				a = 9;
+			if (a > ARB_P0)						//  mur peuvent egaler celles du depart)
+				a = ARB_P0;
 			z = 15;
 		}
+#if PP2P										// (2 + 2 : les places du flash et de la torche toujours ecrites a leur ligne :
+		s16 force = y == FLASH_LIGNE ? FLASH_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : -1;	//  immediats)
+		if (force >= 0)
+		{
+			if (a > force)
+				a = force;
+			if (z < force)
+				z = force;
+		}
+		if (zone_libre(y) > 0)					// (lignes des zones des objets : places liberees ecrites, immediats)
+		{
+			if (a > LIBRE_P0)
+				a = LIBRE_P0;
+			z = 15;
+		}
+#endif
 		pal_a[y] = (s8)a;
 		pal_z[y] = (s8)z;
 		bande_debut[y] = bande_de[y] != bande_de[y - 1];
@@ -1431,7 +1570,6 @@ static inline __attribute__((always_inline)) void fin_entree(code_t &c, etat_lis
 // flash du heros (blanc) dans les montagnes : la couleur de la place FLASH_PLACE, ecrite a la ligne FLASH_LIGNE par
 // la liste, devient blanche pendant le flash (le heros y est dessine en silhouette) ; immediat de cette ecriture par
 // tampon
-static const s16 FLASH_LIGNE = 97, FLASH_PLACE = 8;
 static u16 *flash_imm[NB_TAMPONS];
 
 // "LIGHT!" (torche de la zone 4, lignes 82-92) en rouge et noir comme WELCOME : la place de WELCOME (LIGHT_PLACE),
@@ -1444,28 +1582,54 @@ static u16 *light_imm[NB_TAMPONS];
 // torche accrochee au mur (zone 4) : jaune de sa flamme dans la place TORCHE_PLACE (gris clair du ciel, que le heros
 // n'utilise pas sur ces lignes), ecrite a la ligne TORCHE_LIGNE (bas du ciel), a partir de LIGHT_CAMERA ; le rouge :
 // la place de WELCOME, comme LIGHT! (make_objets.py)
-static const s16 TORCHE_LIGNE = 76;
 static u16 *torche_imm[NB_TAMPONS];
 
 // bandeau : les places 9-15 y servent au degrade des chiffres ; a la ligne BANDEAU, la liste ecrit les couleurs des
 // arbres, qui changent (position, eclair, explosion) : immediats de ces ecritures par tampon, reecrits a chaque image
-static u16 *arbres_imm[NB_TAMPONS][7];
+static u16 *arbres_imm[NB_TAMPONS][16 - ARB_P0];
 
 // flash : immediat de la place `place` (flash du heros, LIGHT!)
-static inline __attribute__((always_inline)) void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0, s16 place = FLASH_PLACE)
+// sauf_arbres (PP2P, lignes sous le bandeau) : les places des arbres (4 w + g) ne sont pas reecrites (leur couleur, celle
+// de la position, est ecrite a la ligne du bandeau a chaque image)
+static inline bool place_arbre(s16 i)
 {
+	return i >= 5 && (i & 3);
+}
+static inline s16 slot_libre(s16 i)				// place liberee -> 0-5, sinon -1
+{
+	return i == 6 ? 0 : i == 7 ? 1 : i == 10 ? 2 : i == 11 ? 3 : i == 14 ? 4 : i == 15 ? 5 : -1;
+}
+
+// libre (PP2P, lignes des zones des objets) : les places liberees sont ecrites (immediats notes), seules celles des
+// trois arbres (4 w + 1) sautees
+static inline __attribute__((always_inline)) void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0, s16 place = FLASH_PLACE, bool sauf_arbres = false, u16 **libre = 0)
+{
+#define SAUTEE(k) (PP2P && sauf_arbres && place_arbre(k) && !(libre && slot_libre(k) >= 0))
 	for (s16 i = a; i <= z; )
 	{
-		if (flash && (i == place || (i + 1 == place && i < z)))
+		if (SAUTEE(i))
+		{
+			i++;
+			continue;
+		}
+		bool paire = i < z && !SAUTEE(i + 1);
+		if (flash && (i == place || (i + 1 == place && paire)))
 			*flash = c.p + (i == place ? 1 : 2);	// (move.w #v,adr / move.l #(v1:v2),adr)
 		if (arbres)
 		{
-			if (i >= 9)
-				arbres[i - 9] = c.p + 1;
-			if (i < z && i + 1 >= 9)
-				arbres[i + 1 - 9] = c.p + 2;
+			if (i >= ARB_P0)
+				arbres[i - ARB_P0] = c.p + 1;
+			if (paire && i + 1 >= ARB_P0)
+				arbres[i + 1 - ARB_P0] = c.p + 2;
 		}
-		if (i < z)
+		if (PP2P && libre)
+		{
+			if (slot_libre(i) >= 0)
+				libre[slot_libre(i)] = c.p + 1;
+			if (paire && slot_libre(i + 1) >= 0)
+				libre[slot_libre(i + 1)] = c.p + 2;
+		}
+		if (paire)
 		{
 			c.long_(((u32)p[i] << 16) | p[i + 1], (u16)(0x8240 + 2 * i));
 			i += 2;
@@ -1476,6 +1640,7 @@ static inline __attribute__((always_inline)) void couleurs(code_t &c, const u16 
 			i++;
 		}
 	}
+#undef SAUTEE
 }
 
 #if PROFIL
@@ -1643,8 +1808,10 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	flash_imm[b] = 0;
 	light_imm[b] = 0;
 	torche_imm[b] = 0;
-	for (s16 k = 0; k < 7; k++)
+	for (s16 k = 0; k < 16 - ARB_P0; k++)
 		arbres_imm[b][k] = 0;
+	for (s16 k = 0; k < 4 * 6; k++)
+		libre_imm[b][k / 6][k % 6] = 0;
 #if LISTE_DUMP
 	dump_n = b * 32;
 #endif
@@ -1722,12 +1889,12 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 					i++;
 					continue;
 				}
-				if (i >= 9)
-					arbres_imm[b][i - 9] = c.p + 1;
+				if (i >= ARB_P0)
+					arbres_imm[b][i - ARB_P0] = c.p + 1;
 				if (i < pal_z[bandeau_h] && i + 1 != BANDEAU_FOND)
 				{
-					if (i + 1 >= 9)
-						arbres_imm[b][i + 1 - 9] = c.p + 2;
+					if (i + 1 >= ARB_P0)
+						arbres_imm[b][i + 1 - ARB_P0] = c.p + 2;
 					c.long_(((u32)pb[i] << 16) | pb[i + 1], (u16)(0x8240 + 2 * i));
 					i += 2;
 				}
@@ -1781,7 +1948,9 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			couleurs(c, p, a, z,
 					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
 					 bandeau_h && y == bandeau_h && !en_titre ? arbres_imm[b] : 0,
-					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE);
+					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE,
+					 PP2P && bandeau_h && y > bandeau_h && y < AP_H && !en_titre,
+					 PP2P && bandeau_h && !en_titre && zone_libre(y) > 0 ? libre_imm[b][zone_libre(y)] : 0);
 		fin_entree(c, e);
 		rt++;
 		n++;
@@ -2171,6 +2340,11 @@ static u16 image_compte;						// images composees (clignotement du heros)
 static void titre_dessiner();					// (ECRANS : src/ecrans.inl)
 
 // tous les objets de l'image, dans l'ordre de l'original (premier plan, sprites, affichage)
+static inline bool creature_visible(s16 base)	// la creature (sprites 6-7 de l'original) se dessine
+{
+	return m_actif && !m_retard && m_y >= 0x3c && m_x - base >= -0x4e && m_x - base < 0x52;
+}
+
 static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	d_b = b;
@@ -2228,8 +2402,15 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 		if (y < SOL)
 			objet(OB_PIC, 2 * (pic_w - base) - 128, y, 0, -1, SOL);
 	}
-	else if (m_actif && !m_retard && m_y >= 0x3c && m_x - base >= -0x4e && m_x - base < 0x52)
-		objet((s16)cr_image(m_img), HEROS_X + 2 * (m_x - base), m_y - M_VSTART);
+	else if (creature_visible(base))
+	{
+		s16 rang = (s16)cr_image(m_img);
+#if PP2P
+		if (pp2_libre && (lw(m_fiche + 18) & 4) && ob_riche[rang])	// (creature riche : places liberees)
+			rang = (s16)ob_riche[rang];
+#endif
+		objet(rang, HEROS_X + 2 * (m_x - base), m_y - M_VSTART);
+	}
 	else if (piege_actif && !m_actif)
 		objet(OB_PIEGE + piege_img, 2 * (piege_w - base) - 128, PIEGE_Y - M_VSTART);
 	if (fosse)
@@ -2332,6 +2513,30 @@ static bool anc_faits[2];									//  bande par rapport au premier plan ; ecart 
 
 // camera : celle du jeu (2 x base) ; zone 10 (src/finale.inl) : le premier plan d'une camera decalee (cr), le fond
 // et le mur a la base de la zone 0 qui lui correspond
+#if PP2P
+// arbres (plans 2-3) des colonnes w de la fenetre [w0, w0 + NG[ absentes de celle de la derniere image du tampon (pw0)
+static void pp2p_colonnes(u8 *r, s16 w0, s16 pw0)
+{
+	for (s16 w = w0; w < w0 + NG; w++)
+	{
+		if (w >= pw0 && w < pw0 + NG)
+			continue;
+		const u16 *ct = pp2_carte + (s32)(w >> 1) * RANGEES;
+		s16 demi = w & 1;
+		u8 *col = r + 8 * (s32)w + 4;
+		for (s16 y = pp2_y0; y < pp2_y1; )
+		{
+			s16 rg = y / 25, ly = y - 25 * rg, fin = 25 * (rg + 1);
+			if (fin > pp2_y1)
+				fin = pp2_y1;
+			const u32 *s = pp2_tuiles + ((s32)ct[rg] * 25 + ly) * 2 + demi;
+			for (; y < fin; y++, s += 2)
+				*(u32 *)(col + off_ruban[y]) = *s;
+		}
+	}
+}
+#endif
+
 static void composer(s16 b, s32 camera_jeu)
 {
 	if (zone == 10)
@@ -2392,7 +2597,9 @@ static void composer(s16 b, s32 camera_jeu)
 		mur_bascule = false;
 		preparer_plans(w0);
 		PROF(8);
+#if !PP2P										// (PP2P : plus de plans par ligne)
 		retoucher_lignes(w0, mode_l, lg, plans_lignes, &suites[0][0], plan_vide2, AP_H);
+#endif
 		PROF(10);
 		plans_w0 = w0;
 #if PROFIL
@@ -2544,6 +2751,35 @@ static void composer(s16 b, s32 camera_jeu)
 		anc_prec[b] = en_titre ? -1 : anc_i;
 	if (anc_i < 0)
 #endif
+#if PP2P
+	if (!en_titre && !meme)						// arbres en 2 + 2 : colonnes qui entrent (plans 2-3), fond des lignes en
+	{											//  mode A (plans 0-1, suites de lignes d'une bande)
+		pp2p_colonnes(r, w0, pw0);
+		struct { u8 *dst; const u8 *src; s16 n, libre; } runs[40];
+		s16 nr = 0;
+		for (s16 y = pp2_y0; y < AP_H; )
+		{
+			if (mode_l[y] != LIGNE_A)
+			{
+				y++;
+				continue;
+			}
+			s16 k = bande_de[y], y0 = y;
+			while (y < AP_H && mode_l[y] == LIGNE_A && bande_de[y] == k)
+				y++;
+			if (nr < 40)
+			{
+				runs[nr].dst = r + 8 * (s32)w0 + off_ruban[y0];
+				runs[nr].src = cfg.b[k].src + (s32)(y0 - bandes_y0[k]) * FOND_PAS;
+				runs[nr].n = y - y0;
+				nr++;
+			}
+		}
+		fond_2p_blit(runs, nr);
+		PROF(2);
+	}
+	if (false)
+#endif
 	if (!en_titre && !meme)						// (ecran de titre : aucune ligne du ruban affichee ; il est recompose
 	{											//  en entier au debut de la partie : fenetre_prec)
 	composer_lignes(&cfg);
@@ -2650,6 +2886,20 @@ static void composer(s16 b, s32 camera_jeu)
 	}
 	PROF(4);
 
+#if PP2P
+	{											// places liberees : aucun premier plan a l'ecran, ou une creature riche visible
+		pp2_libre = false;						//  (elle garde ses couleurs ; un arbre qui entre au bord : faux tons)
+		if (zone != 10 && !en_titre)
+		{
+			bool riche = creature_visible((s16)(camera_jeu >> 1)) && (lw(m_fiche + 18) & 4);
+			bool pp = false;
+			for (s16 c = (s16)((camera + 3) >> 5); c <= (s16)((camera + 322) >> 5) && !pp; c++)
+				if (c >= 0 && c < pp2_nc && pp2_col[c])
+					pp = true;
+			pp2_libre = riche || !pp;
+		}
+	}
+#endif
 	dessiner_objets(b, w0, camera_jeu, p0);
 	PROF(5);
 #if BENCH_PARTIE == 7
@@ -2712,9 +2962,32 @@ static void composer(s16 b, s32 camera_jeu)
 #if BANDEAU
 	{
 		const u16 *pa = palette_arbres();
+#if PP2P										// (2 + 2 : places 4 w + g = la couleur f_w du premier plan)
+		const u16 *fs = zone == 10 || camera >= pp2_seuil ? pp2_fb : pp2_fa;	// (trio de la region : make_pp2p.py)
+		for (s16 w = 1; w <= 3; w++)
+		{
+			u16 c = pa[8 + fs[w - 1]];
+			if (pp2_libre && pa == pal0_pp[pp_courante] && pp_courante < (s16)ob_libre[4 * 6])	// (sans arbres : la couleur
+				c = ob_reps[3 * pp_courante + w - 1];									//  des ennemis A et B)
+			for (s16 g = 1; g <= 3; g++)
+			{
+				u16 *i = arbres_imm[b][4 * w + g - ARB_P0];
+				if (i)
+					*i = g > 1 && pp2_libre ? ob_libre[slot_libre(4 * w + g)] : c;	// (zone 0 : ligne du bandeau)
+			}
+		}
+		for (s16 zl = 1; zl < 4; zl++)			// zones 1-3 : leurs places liberees, ou les couleurs des arbres
+			for (s16 k = 0; k < 6; k++)
+			{
+				u16 *i = libre_imm[b][zl][k];
+				if (i)
+					*i = pp2_libre ? ob_libre[6 * zl + k] : pa[8 + fs[(LIBRE_PLACES[k] >> 2) - 1]];
+			}
+#else
 		for (s16 k = 0; k < 7; k++)
 			if (arbres_imm[b][k])
 				*arbres_imm[b][k] = pa[9 + k];
+#endif
 	}
 #endif
 	affichage_t r0;
@@ -2741,6 +3014,11 @@ static void effacer_premier_plan(s32 camera)
 	u16 *c = (u16 *)carte_r + (camera >> 5) * RANGEES;
 	for (s16 k = 0; k < 12 * RANGEES; k++)
 		c[k] = 0;
+#if PP2P
+	c = pp2_carte + (camera >> 5) * RANGEES;
+	for (s16 k = 0; k < 12 * RANGEES; k++)
+		c[k] = 0;
+#endif
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 		fenetre_prec[b] = -1000;
 	plans_deja = false;

@@ -56,13 +56,29 @@ ZONES_DIR = 4  # decalages de plans par image dans IMG
 IMG_ENTREE = 28  # octets par image dans IMG : w, h, masque, 4 variantes, dx, dy (coin du recadrage)
 RECADRE = os.environ.get("OBJETS_RECADRE", "1") != "0"
 PLACES_ARBRES = range(9, 16)  # couleurs du premier plan : changent selon la position (palettes de l'original)
+# PP2P=1 (BEAST2P.PRG, make_pp2p.py) : lignes 22-174 dans la palette 2 + 2 de PP2P.BIN (fond 1-3, arbres 4 w + g, places
+# libres 4, 8, 12) -> OBJ2P.BIN / OBJF2P.BIN ; couleurs f du premier plan -> places de l'arbre de PP2P.BIN (F_PLACE)
+PP2P = os.environ.get("PP2P", "0") == "1"
+PP2P_Y0 = 22
+F_PLACE = np.arange(16) + 8  # couleur f du premier plan (1-7) -> place
+# PP2P, places liberees (2026-11-26, demande du proprietaire) : quand ni arbre ni batiment n'est a l'ecran, les places des
+# arbres autres que celles des ennemis A et B (4 w + 1) prennent, par zone, des couleurs pour les creatures qui
+# n'apparaissent qu'en terrain degage (fiche : bit 2 de "derriere") ; images riches ajoutees a la fin de IMG, bloc LIBRE
+LIBRE_PLACES = [6, 7, 10, 11, 14, 15]
+OCC = None        # colonnes de la carte avec du premier plan (construire)
+RICHES = []       # (rang, mots, alpha, zones, source) des images des creatures riches
+POIDS_F = {}      # couleur f (1-7) -> pixels des ennemis A et B (obstacles : cairns, statue...)
 
 
 def zones_palette(pal):
     """[(y0, y1, {place: couleur})] : places stables (meme couleur sur toutes les lignes) de chaque
     zone, sans celles des arbres."""
-    return [(y0, y1, {k: int(pal[y0, k]) for k in range(16) if k not in PLACES_ARBRES
-                      and all(pal[y, k] == pal[y0, k] for y in range(y0, y1))}) for y0, y1 in ZONES]
+    def stables(y0, y1):
+        if PP2P:                  # (lignes 0-21 : le bandeau)
+            y0 = max(y0, PP2P_Y0)
+        return {k: int(pal[y0, k]) for k in range(16) if k not in PLACES_ARBRES
+                and all(pal[y, k] == pal[y0, k] for y in range(y0, y1))}
+    return [(y0, y1, stables(y0, y1)) for y0, y1 in ZONES]
 
 
 def dist(a, b):
@@ -334,7 +350,7 @@ def welcome(imgs, cst):
     porte = planar.planar_to_indices(m1[ma.DOOR_ADR:ma.DOOR_ADR + 3 * ma.DOOR_H * ma.DOOR_L // 8],
                                      ma.DOOR_L, ma.DOOR_H, 3)
     source("maison1", "plan", ma.DOOR_ADR, ma.DOOR_L, ma.DOOR_H, 3, None, None, None)
-    cst["OB_PORTE"] = imgs.ajouter_indices([np.where(porte > 0, porte + 8, 0).astype(np.uint8)], porte > 0)
+    cst["OB_PORTE"] = imgs.ajouter_indices([np.where(porte > 0, F_PLACE[porte], 0).astype(np.uint8)], porte > 0)
 
 
 # --- ennemis (systemes A et B) ----------------------------------------------------------------
@@ -357,7 +373,9 @@ def ennemis(imgs, cst):
                 b_ = np.frombuffer(mem[adr + p_ * plan:adr + (p_ + 1) * plan], np.uint8).reshape(hh, 2 * w)
                 ind |= np.unpackbits(b_, axis=1) << p_
             source(noms_e[z], "plan", adr, 16 * w, hh, 3, None, plan, None)
-            r = imgs.ajouter_indices([np.where(ind > 0, ind + 8, 0).astype(np.uint8)], ind > 0)
+            for f_, k_ in zip(*np.unique(ind[ind > 0], return_counts=True)):
+                POIDS_F[int(f_)] = POIDS_F.get(int(f_), 0) + int(k_)
+            r = imgs.ajouter_indices([np.where(ind > 0, F_PLACE[ind], 0).astype(np.uint8)], ind > 0)
             entetes += struct.pack(">HHLL", w, hh, 0, r)
         ZONE_IMG = None
         return entetes, b""
@@ -435,6 +453,7 @@ LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
 # systemes B et A, creatures de la zone 10 ; premier plan selon la position de la zone 10 ; squelettes (images des
 # guerriers de l'arbre, contenu de la zone 10). Constantes : finale.h (FIN_*).
 FIN = False
+DONNEES = "build/data"
 # zone 10 : creatures brunes ou sombres sur le fond brun et rouge (choix du proprietaire, 2026-10-17) : couleurs de la
 # fiche -> de la plus claire a la plus sombre, couleurs de la bande des montagnes
 FIN_RECOLORE = {(0x211, 0x322, 0x433): (0x999, 0x656, 0x211),     # chauves-souris : gris clair, mauve, brun sombre
@@ -498,11 +517,26 @@ def creatures(imgs, cst):
             zones_img[zi] = (min(zl[0], y0), max(zl[1], y1))
             d_tab += struct.pack(">hhhhhhhhhh", images.index(cle), dy, dx, dyt, hh,
                                  dur, 1 if boucle else 0, ret // 14, cn, c)
+    def degagee(k_f, base):
+        """apparition sans premier plan a l'ecran ni dans l'ecran suivant (pixels camera + 3 a camera + 640)."""
+        if not (PP2P and not FIN and OCC is not None and k_f < len(table_zones)):
+            return False
+        return not any(OCC[c] for c in range((2 * base + 3) // 32, min(len(OCC) - 1, (2 * base + 640) // 32) + 1))
+    tables_riches = {(z, struct.unpack(">L", f[8:12])[0]) for k_f, (z, f) in enumerate(fiches)
+                     if degagee(k_f, struct.unpack(">H", f[:2])[0])}
+    images_riches = set()
+    for (z, table), (n, coul, att) in tables.items():
+        if (z, table) in tables_riches:
+            for i in range(n):
+                e = mems[z][table + 14 * i:table + 14 * (i + 1)]
+                img, hh = struct.unpack(">L", e[:4])[0], e[7]
+                images_riches.add(images.index((z, img, hh, coul, att)))
     d_fiches = bytearray()
-    for z, f in fiches:
+    for k_f, (z, f) in enumerate(fiches):
         base, sz, x, xlim = struct.unpack(">HHhh", f[:8])
         derriere = ((1 if struct.unpack(">H", f[0x1E:0x20])[0] == 0x23 else 0)
-                    | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0))
+                    | (2 if struct.unpack(">H", f[0x20:0x22])[0] == 0x23 else 0)
+                    | (4 if degagee(k_f, base) else 0))
         d_fiches += struct.pack(">HhhHHBBBBBBHH", base, x, xlim, off_tab[(z, struct.unpack(">L", f[8:12])[0])],
                                 sz, f[0x22], f[0x23], f[0x24], f[0x25], f[0x26], f[0x27], z, derriere)
     les_arrets = () if FIN else ((0, ma.CREATURES_STOPS, ma.CREATURES_NB_STOPS),
@@ -570,6 +604,8 @@ def creatures(imgs, cst):
             rangs.append(imgs.ajouter_couleurs(np.array(pal, np.int32)[ind], ind > 0, places))
             continue
         rangs.append(imgs.ajouter_pal(ind, pal, zs))
+        if k_i in images_riches:
+            RICHES.append((rangs[-1], np.array(pal, np.int32)[ind], ind > 0, zs, SOURCE))
     ZONE_IMG = None
     offs = b"".join(struct.pack(">L", r) for r in rangs)
     o_arr = ma.CR_HEADER + len(d_fiches)
@@ -626,6 +662,33 @@ def tables_heros():
     return bytes(saut), bytes(mort)
 
 
+def pp2p_palette(pal):
+    """PP2P=1 : lignes de PP2P.BIN dans pal (PALPF pour la zone 10), places des arbres et de WELCOME."""
+    global PLACES_ARBRES
+    d = open(os.path.join(DONNEES, "PP2P.BIN"), "rb").read()
+    y0, y1, _, *fs = struct.unpack(">9H", d[:18])
+    fs = fs[3:] if FIN else fs[:3]       # (zone 10 : trio B, celui du chateau)
+    nl = y1 - y0
+    o = 24 + (32 * nl if FIN else 0)
+    rows = np.frombuffer(d, ">u2", count=16 * nl, offset=o).reshape(nl, 16).astype(np.int32)
+    pal_f = [int(pal[y0, 8 + f]) for f in range(8)]     # (couleurs du premier plan au depart, avant la palette 2 + 2)
+    for y in range(nl):                  # (mots STE -> $0RGB)
+        for k in range(16):
+            pal[y0 + y, k] = de_ste(int(rows[y, k]))
+    PLACES_ARBRES = [4 * w + g for w in (1, 2, 3) for g in (1, 2, 3)]
+    for f in range(1, 8):                # couleur f : l'arbre w si f = f_w, sinon le plus proche (couleurs du depart)
+        c = pal_f[f]
+        w = fs.index(f) if f in fs else min(range(3), key=lambda w: dist(pal_f[fs[w]], c))
+        F_PLACE[f] = 4 * w + 5
+    mp.PLACES["welcome"] = 12            # (rouge a00 sur les lignes 22-174)
+    print("PP2P : couleurs f -> places " + " ".join(f"{f}:{F_PLACE[f]}" for f in range(1, 8)))
+
+
+def de_ste(w):
+    """mot STE -> $0RGB (4 bits par composante)."""
+    return sum((((((w >> s) & 7) << 1) | ((w >> (s + 3)) & 1)) << s) for s in (0, 4, 8))
+
+
 def construire():
     _, (fond, pal_pp, carte, tuiles, pal, carte_r, rendus) = mp.construire(6, 8, 97)
     if FIN:                              # (zone 10 : palette de chaque ligne PALPF)
@@ -634,6 +697,13 @@ def construire():
             inv = {int(pal[y, k]): k for k in range(1, 9)}
             fidx[y] = np.vectorize(inv.get)(fond[y])
         pal = mp.palettes_pf(pal, fidx)
+    if PP2P:
+        pp2p_palette(pal)
+    global OCC
+    n_r = len(rendus) - 10
+    OCC = [any(0 < carte_r[c * mp.RANGEES + r] < n_r for r in range(mp.RANGEES)) for c in range(len(carte_r) // mp.RANGEES)]
+    RICHES.clear()
+    POIDS_F.clear()
     imgs = Images(zones_palette(pal))
     imgs.pal = pal
     cst = {}
@@ -655,8 +725,9 @@ def construire():
                 x0 = 64 - larg if droite else 0
                 boite[:, x0:x0 + larg] = ind
                 source(ma.PF_STATE, "plan", a, larg, ma.WARRIOR_H, 3, None, None, (64, ma.WARRIOR_H, x0, 0))
-                imgs.ajouter_indices([np.where(boite > 0, boite + 8, 0).astype(np.uint8)], boite > 0)
+                imgs.ajouter_indices([np.where(boite > 0, F_PLACE[boite], 0).astype(np.uint8)], boite > 0)
         cst["FIN_GUERRIER_H"] = ma.WARRIOR_H
+    libre = images_riches(imgs) if PP2P else None
     saut, mort = tables_heros()
     # palettes du premier plan (places 9-15) : eclair (obstacle touche) et explosion du gobelin
     jeu = open(os.path.join(FALCON, "assets", "extracted", "mem_jeu.bin"), "rb").read()
@@ -680,11 +751,95 @@ def construire():
     cst["MORT_ETAPES"] = len(mort) // 8
     blocs = [("IMG", b"".join(imgs.dir)), ("DATA", bytes(imgs.data)), ("ENB", enb), ("CREA", crea),
              ("SAUT", saut), ("MORT", mort), ("CHUTE", chute), ("PALS", pals), ("PP", pp)]
+    if PP2P:                             # LIBRE : [4 zones][6 places] mots STE ; nombre de palettes du premier plan, puis
+        extras, carte_riche = libre      #  [palette][3] couleurs des places 4 w + 1 ; [image] rang de sa version riche
+        reps = representants([[int.from_bytes(mem_pp[a + 2 * i:a + 2 * i + 2], "big") for i in range(7)] for a in adrs])
+        blocs.append(("LIBRE", b"".join(struct.pack(">6H", *[mp.ste(c) for c in e]) for e in extras)
+                      + struct.pack(">H", len(reps)) + b"".join(struct.pack(">3H", *[mp.ste(c) for c in r_]) for r_ in reps)
+                      + struct.pack(f">{len(imgs.dir)}H", *[carte_riche.get(k, 0) for k in range(len(imgs.dir))])))
     return blocs, cst, imgs
+
+
+def representants(palettes):
+    """PP2P, places liberees : pour chaque palette du premier plan (7 couleurs f), la couleur de chaque place 4 w + 1 quand
+    aucun arbre n'est a l'ecran : parmi les 7 couleurs de la palette, celle qui rend le mieux, dans les ennemis A et B, les
+    pixels des couleurs f qui y tombent (F_PLACE ; cairns et statue : gris, pas le rouge 800 de la couleur de l'arbre)."""
+    reps = []
+    for pf in palettes:
+        r_ = []
+        for w in (1, 2, 3):
+            groupe = [f for f in range(1, 8) if F_PLACE[f] == 4 * w + 1]
+            cand = list(pf)                # (parmi les 7 couleurs de la palette : la statue en gris moyen, pas en 222)
+            r_.append(min(cand, key=lambda c: sum(POIDS_F.get(f, 0) * dist(pf[f - 1], c) for f in groupe)))
+        reps.append(r_)
+    return reps
+
+
+def images_riches(imgs):
+    """PP2P : couleurs des places liberees par zone (choisies sur les pixels des creatures riches de la zone : la plus
+    utile d'abord) et images riches (a la fin de IMG) -> (extras [4][6], {rang : rang riche})."""
+    global SOURCE
+    def d2(a, b):
+        return dist(a, b)
+    extras = []
+    for z, (_, _, st) in enumerate(imgs.zones):
+        poids = {}
+        for _, mots, alpha, zs, _ in RICHES:
+            if zs is None or z in zs:
+                for c, k in zip(*np.unique(mots[alpha], return_counts=True)):
+                    poids[int(c)] = poids.get(int(c), 0) + int(k)
+        base, pris = list(st.values()), []
+        cand = sorted(poids)
+        while len(pris) < len(LIBRE_PLACES) and cand:
+            dispo = base + pris
+            err0 = {c: min(d2(c, x) for x in dispo) for c in cand}
+            best = max(cand, key=lambda e: sum(k * (err0[c] - min(err0[c], d2(c, e))) for c, k in poids.items()))
+            if best in pris or not sum(k * err0[c] for c, k in poids.items()):
+                break
+            pris.append(best)
+        pris += [pris[-1] if pris else 0] * (len(LIBRE_PLACES) - len(pris))
+        extras.append(pris)
+    carte_riche = {}
+    for rang, mots, alpha, zs, src in RICHES:
+        zl = zs if zs is not None else range(len(imgs.zones))
+        vs = {}
+        for z in zl:
+            st = dict(imgs.zones[z][2])
+            st.update(zip(LIBRE_PLACES, extras[z]))
+            vs[z] = imgs.ajouter_couleurs_z(mots, alpha, st)
+        SOURCE = src
+        carte_riche[rang] = imgs.ajouter_indices([vs[min(zl, key=lambda z: abs(z - k))] for k in range(len(imgs.zones))],
+                                                 alpha)
+    SOURCE = None
+    print("places liberees : " + " ; ".join(" ".join(f"{c:03x}" for c in e) for e in extras)
+          + f" ; {len(carte_riche)} images riches")
+    return extras, carte_riche
 
 
 def ecrire(sortie):
     blocs, cst, imgs = construire()
+    if PP2P:                             # OBJ2P.BIN / OBJF2P.BIN, objets2p.h / finale2p.h : memes rangs
+        nom, h_, pre = ("OBJF2P.BIN", "finale2p.h", "P2_FIN_") if FIN else ("OBJ2P.BIN", "objets2p.h", "P2_")
+        with open(os.path.join(sortie, nom), "wb") as f:
+            off, offs = 4 * len(blocs), []
+            for _, d in blocs:
+                offs.append(off)
+                off += (len(d) + 3) & ~3
+            f.write(struct.pack(f">{len(blocs)}L", *offs))
+            for _, d in blocs:
+                f.write(d + bytes(((len(d) + 3) & ~3) - len(d)))
+        with open(os.path.join(sortie, h_), "w") as f:
+            f.write(f"// genere par PP2P=1 tools-py/make_objets.py{' --finale' if FIN else ''}\n#pragma once\n")
+            f.write(f"#define {pre}FLASH_Z {{ " + ", ".join(str(cst[f"FLASH_Z{z}"]) for z in range(len(imgs.zones)))
+                    + " }  // couleur du flash du heros par zone\n")
+            f.write(f"#define {pre}LIGHT_PLACE {cst['LIGHT_PLACE']}\n" if not FIN else "")
+            f.write(f"#define {pre}BLOC_LIBRE {len(blocs) - 1}  // places liberees (sans premier plan a l'ecran)\n")
+            for k in ("OB_HEROS", "OB_EXT", "OB_CHIFFRES", "OB_COEUR", "OB_BCHIFFRES", "OB_BCOEUR", "OB_WELCOME",
+                      "OB_PORTE", "OB_PIC", "OB_PIEGE", "OB_FOSSE", "CR_ENTETE", "ENB_ENTETE", "ENA_FICHE"):
+                f.write(f"static_assert({cst[k]} == {k}, \"{nom} : {k} differe de OBJETS.BIN\");\n")
+        print(f"{nom} : {off} octets, {len(imgs.dir)} images ; zones :",
+              ", ".join(f"{y0}-{y1 - 1} ({len(st)} places)" for y0, y1, st in imgs.zones))
+        return
     if FIN:                              # OBJFIN.BIN, finale.h : constantes propres a la zone 10
         nom = "OBJFIN.BIN"
         with open(os.path.join(sortie, nom), "wb") as f:
@@ -741,4 +896,5 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--finale":
         FIN = True
         del sys.argv[1]
-    ecrire(sys.argv[1] if len(sys.argv) > 1 else "build/data")
+    DONNEES = sys.argv[1] if len(sys.argv) > 1 else "build/data"
+    ecrire(DONNEES)

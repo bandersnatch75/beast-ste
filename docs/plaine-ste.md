@@ -601,3 +601,69 @@ Bilan : le mur coute deux fois moins, mais il ne pesait deja plus que 0,19 VBL (
 avec une refonte plus large des couleurs (gain de memoire surtout utile en 512 Ko, pas en 4 Mo). Pistes si on y
 revient : recopie de l'herbe au Blitter (~0,03 VBL au lieu de 0,06), meme principe pour l'ecran de titre (logo en
 2 plans fixe sur des nuages en 2 plans qui defilent : ciel anime sans redessiner le logo).
+
+### Le premier plan (arbres) en 2 + 2 plans : `BEAST2P.PRG`, la version performance (2026-11-26)
+Demande du proprietaire apres la maquette (`tools-py/apercu_arbres2p.py`) et un prototype. `BEAST2P.PRG` (`src/var/BEAST2P.cpp` :
+le jeu complet avec `-DPP2P=1`, avec `MUR2P`) ; `BEASTSTE.PRG` reste la version de qualite (4 plans). Donnees `PP2P.BIN`
+(`tools-py/make_pp2p.py`, 116 Ko), objets `OBJ2P.BIN` / `OBJF2P.BIN` (`PP2P=1 tools-py/make_objets.py [--finale]`, memes
+images et memes rangs qu'`OBJETS.BIN` / `OBJFIN.BIN` : `objets2p.h`, `finale2p.h` le verifient).
+- Lignes 22-174 : fond dans les plans 0-1, 3 places par zone de palette (ciel 22-96 : le bleu 678 et deux gris, 999 et
+  778 ; montagnes : la place du degrade (raster de la place 1, garde), a98, 766 ; herbe haute) ; les couleurs des autres
+  places **tramees** entre deux des trois (demande du proprietaire, 2026-11-26 ; avant : la plus proche, sans trame) :
+  la version 0 du fond de ces lignes est dans `PP2P.BIN` (plans 0-1), recopiee au chargement avant les versions
+  decalees (refaites depuis elle). Zone 10 (`PALPF`) : les couleurs des places gardees, dans sa palette.
+- Arbres dans les plans 2-3 : **3 des 7 couleurs f du premier plan de l'original**, pas de moyennes ; la liste ecrit a la
+  ligne du bandeau, a chaque image, la couleur 8 + f_w de la palette du premier plan du moment dans les places 4 w + g
+  (`arbres_imm`, places 5-15) : position (puits, statue, chateau), eclair, explosion suivent. Les ecritures de palette des
+  lignes suivantes sautent ces places (`couleurs(..., sauf_arbres)` : sinon les changements de zone, lignes 76, 97, 170,
+  remettaient les couleurs du depart : puits et chateau verts). Deux trios (`COL_B`, `SEUIL_B` de make_pp2p.py) :
+  A, les arbres (130 442 462 : f 4, 6, 1), et B, la statue puis le chateau et toute la zone 10 (222 333 444 : f 4, 3, 2,
+  les gris du chateau, choisis sans trame : le mur exact ; plantes et porte grises) ; le jeu prend B quand la camera du
+  premier plan depasse `SEUIL_B` (13238) : des piliers (colonnes 317-326) a la statue (424), 97 colonnes vides, jamais les
+  deux regions a l'ecran (la statue est deja dans la palette du chateau). Les tuiles de B sont des copies (121) :
+  `PP2P.BIN` a sa carte. Tramage ordonne fixe au monde pour les couleurs hors du trio ; tuiles de rendu exactes.
+- Palette d'une ligne : 0 noir, 1-3 le fond, 4 w + g l'arbre w ; places libres 4, 8, 12 (fond 0, jamais affiche) : 12 le
+  rouge a00 (yeux du heros, WELCOME, LIGHT! : `LIGHT_PLACE` 12), 4 et 8 par zone des objets : les couleurs du heros qui le
+  rendent le mieux avec celles de la ligne (ecart moyen, pas son carre : le blanc, rare, ne prend pas de place), 8 = son
+  pagne bleu 348 sur les lignes 76-169 (zone du flash : place 8 blanchie a la ligne 97, comme avant). Les lignes du flash
+  (97) et de la torche (76) ecrivent toujours leur place (`preparer_palette`). Objets : convertis dans cette palette par
+  zone (places stables 0-3, 4, 8, 12) ; couleurs f des ennemis A et B, de la porte, des squelettes -> la place de leur arbre
+  (ou de l'arbre le plus proche).
+- Par image : `pp2p_colonnes` (C) ecrit les plans 2-3 des colonnes qui entrent dans la fenetre du tampon ; `fond_2p_blit`
+  (compo.s, Blitter) recopie les plans 0-1 du fond sous les lignes en mode A. Plus de tuiles compilees, de plans par ligne,
+  de retouches ni de bord.
+- Limites : le puits est trame (ses pierres 444 / 333 entre 555 et 222 : il partage le trio A avec la foret voisine).
+- BYOD : le convertisseur PC/Mac et INSTALL.PRG font les trois fichiers (docs/byod-ste.md, operation `pp2p` de la recette).
+- **Places liberees pour les creatures** (2026-11-26, demande du proprietaire ; maquette `tools-py/apercu_ennemis.py`) : 53 % des
+  cameras des zones 0 et 4 n'ont ni arbre ni batiment a l'ecran. Alors les 6 places des arbres hors 4 w + 1 (celles des
+  ennemis A et B, qui gardent les couleurs du premier plan) prennent, par zone des objets, des couleurs pour les creatures
+  (`make_objets.py images_riches` : choisies sur leurs pixels, la plus utile d'abord). Seules les creatures qui
+  apparaissent en terrain degage (aucune colonne de premier plan des pixels camera + 3 a camera + 640 a leur base : 25
+  apparitions sur 43 ; les cas limites, pres des piliers et de la statue, gardent leurs couleurs) ont des images riches
+  (45, a la fin de IMG ; bloc `LIBRE` d'`OBJ2P.BIN` : couleurs [4 zones][6 places], rang riche de chaque image ; fiche :
+  bit 2 de "derriere"). Le heros ne change pas. Par image (`composer`) : `pp2_libre` = aucune colonne de premier plan dans
+  la fenetre (`pp2_col`), ou une creature riche visible (elle garde ses couleurs ; un arbre qui entrerait au bord en
+  meme temps : faux tons, rare : le heros revenant en arriere). La liste ecrit ces places a la ligne du bandeau
+  (`arbres_imm`) et aux lignes 76, 97, 170 (`libre_imm`, `zone_libre`, `preparer_palette` : ecriture forcee). 4 plans : non
+  fait, les ennemis A et B y utilisent les 7 places du premier plan (il faudrait couper le mode libre des qu'ils sont a
+  l'ecran). Cout : `PLAINE2T` 96,5 -> 95,6 % d'images a l'heure (ecritures de palette en plus aux lignes 76, 97, 170) ;
+  memoire du jeu complet (`BEAST2J`) : marge 330 -> 243 Ko ; INSTALL.PRG : 42 / 42 identiques (images riches comprises).
+- **Cairns et statue** (obstacles du systeme A, signales par le proprietaire : rouges et gris) : leur palette de position
+  (666 555 444 333 222 800 500) mettait le rouge 800 dans la place de leur gris principal (f 2, 5, 7 -> la place de f 6).
+  Sans arbres a l'ecran (`pp2_libre`), les places 4 w + 1 prennent pour chaque palette du premier plan la couleur qui
+  rend le mieux les pixels des ennemis A et B qui y tombent (`make_objets.py representants`, bloc `LIBRE` : 444 222 666
+  ... pour celle des cairns). Variantes `PLAINE59` / `PLAINE79` (cairns, 2 + 2 / 4 plans), `PLAINE5S` / `PLAINE7S`
+  (statue).
+
+| images a l'heure (son, combat) | arbres en 4 plans | arbres en 2 + 2 |
+|---|---|---|
+| depart : grand arbre, foret (cameras 640-3600 ; `PLAINEO1` / `PLAINEU1`) | 72.4 % (2.32 VBL) | **99.4 %** (2.00) |
+| foret dense et lac (3600-6600 ; `PLAINEO2` / `PLAINEU2`) | 89.8 % (2.12) | **97.0 %** (2.03) |
+| plaine entiere (`PLAINE2S` / `PLAINE2T`) | 87.1 % (2.15) | **96.5 %** (2.03) |
+| zone 10 (`BEASTPX` / `BEAST2X`) | 91.7 % (2.09) | 92.0 % (2.08) |
+
+Zone 10 : peu d'arbres, le gain est ailleurs (boss). Memoire du jeu complet (`BEASTMJ` / `BEAST2J`) : marge 389 -> 330 Ko.
+Variantes : `BEAST2A` (sans intro), `BEAST2T` (titre), `BEAST2U` (puits : entree, sortie, plaine relue ; module
+`SOUTMODP`), `PLAINE2K` / `PLAINE4K` (zone 4 en combat), images figees `PLAINE51`-`54` / `PLAINE71`-`74` (2 + 2 / 4 plans :
+puits 3300, 12544, statue 13300, chateau 14560), `PLAINE55`-`58` (autour de `SEUIL_B`) ; apercu sans le jeu :
+`tools-py/apercu_pp2p.py sortie.png cameras...` (premier plan seul, palette de chaque position, 4 plans au-dessus).
