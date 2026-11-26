@@ -19,3 +19,4 @@ shots/
 hostinfo.txt
 .DS_Store
 __pycache__/
+emu/hd/BEAST.RND

@@ -296,3 +296,12 @@ Piege : `scripts/keytest.sh` n'arrive pas a envoyer Echap (code 1 : sans effet, 
 VBL_A et VBL_B sont trop proches, Hatari (accelere) finit avant l'envoi de la touche et le script reste
 bloque sur la FIFO : ecarter les captures (ex. 900 et 3500). Captures de l'intro avec `HATARI_EXTRA="--borders on --crop off"`
 (overscan). Incompatibles : `MACHINE=st`, `MEMSIZE=2`, `MONITOR=mono`.
+
+### Place du dirigeable au premier titre (2026-11-26)
+Signale par le proprietaire : au lancement, le dirigeable etait toujours au meme endroit (a droite du logo). Le tirage
+(`ecrans.inl`, `T2_DEVANT`) prenait le compteur de VBL a l'entree du titre : apres un demarrage et une intro de duree
+fixe, il vaut toujours la meme chose (sous Hatari ; sur un vrai STE, a peu pres). Les horloges n'aident pas : sous Hatari
+avec EmuTOS, l'heure du GEMDOS (`Tgettime`) et celle du clavier (`Gettime`) partent de la meme valeur a chaque demarrage.
+Choix du proprietaire : un fichier `BEAST.RND` (2 octets) dans le dossier du jeu, lu et reecrit a chaque lancement
+(generateur congruentiel), melange au compteur et aux horloges (`hasard_depart`, `main` de plaine.cpp ; disque protege en
+ecriture : sans lui). Verifie : trois lancements de `BEASTA`, trois places.

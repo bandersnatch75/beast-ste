@@ -88,7 +88,7 @@ def main():
         etape("Sounds")
         outil(env, o % "make_assets.py", "sound")
         etape("The plains (scenery)")
-        outil(env, o % "make_plaine.py", donnees, "6", "8", "97")
+        outil(env, o % "make_plaine.py", donnees, "6", "8", "141")   # (make_plaine.FEUILLES)
         etape("Hero, enemies and objects")
         outil(env, o % "make_objets.py", donnees)
         outil(env, o % "make_objets.py", "--finale", donnees)

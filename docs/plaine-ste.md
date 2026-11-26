@@ -241,6 +241,17 @@ du temps : liseres de couleur fixe.
 | PLAINV8 (feuillage rempli, troncs exacts) | 89 % |
 | **PLAINM8** (ciel : tout rempli ; montagnes : feuillage seul) | **90.5 %** |
 | PLAINM8 + bords de tronc d'au plus 3 trous remplis (essai, `BORD_FIN=3`) | 92 % |
+
+**2026-11-26, PLAINM8.BIN revu** (demande du proprietaire : la forêt du depart, 71 % d'images a l'heure en combat, gachait
+la version 4 plans). Tous les trous remplis (`PLAINF8`) : 90 % en foret, 92 % sur la plaine, mais des blocs couleur sable
+autour des troncs devant les montagnes (lignes 141-168 : trois tons, sable a98 ~40 %, ombre 766 ~27 %, 876 ~20 % ; la
+couleur dominante ne s'y fond pas ; le fond defilant moins vite que les arbres, changer la forme des montagnes ne
+suffirait pas). Essais (`make_plaine.py 6 8 Y`, captures `PLAINEWM` / `PLAINEWF`) : Y = 127 (ciel dominant a 75-95 % au-dessus)
+80,9 % / 89,4 % sans blocs ; Y = 141 84,3 % / 90,2 % avec quelques taches (lignes 127-140, moitie ciel moitie sable) ;
+trame des deux couleurs dominantes de la ligne dans leurs proportions (`TRAME_TROUS`, `trous_trame`, tramage ordonne fixe
+a la tuile) : taches fondues. **Retenu : Y = 141 et trame** (`make_plaine.FEUILLES`) ; meme performance que 141 (seule la
+couleur des trous change). INSTALL.PRG : `op_ttp` recoit les places 1, 2 et le seuil de chaque ligne (`rc_dom`,
+`rc_dom2`, `rc_domk`), la trame dans `rc_groupe_fin` ; 42 / 42 identiques ; convertisseur PC/Mac : identique.
 | PLAINF6 / PLAINF8 (tout rempli) | 93 % / 96 % |
 Le cout restant est dans les bords de tronc devant les montagnes. Decor seul : le heros, le mur,
 les ennemis et le son restent a loger.

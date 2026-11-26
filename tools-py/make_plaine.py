@@ -361,6 +361,13 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0, mur=None)
         c, k = np.unique(fond[y], return_counts=True)
         c = int(c[k.argmax()])
         dom.append((c, [i for i in range(1, 9) if pal[y, i] == c][0]))
+    # trous remplis : trame des deux couleurs du fond les plus frequentes de la ligne, dans leurs proportions (tramage
+    # ordonne fixe a la tuile ; 2026-11-26, demande du proprietaire : une seule couleur faisait des blocs autour des troncs
+    # devant les montagnes a trois tons ; TRAME_TROUS=0 : comme avant)
+    trame = {}
+    for y, (p1, p2, k_t) in enumerate(trous_trame(fond, pal)):
+        b = np.array([BAYER4[y % 4][x % 4] for x in range(16)])
+        trame[y] = np.where(b < k_t, p2, p1).astype(np.uint16)
     tt, td, rendus = bytearray(), bytearray(), []
     for p, (t, r) in enumerate(paires):  # noqa: B007
         if r == "mur":                          # tuile du mur (trous remplis comme le feuillage :
@@ -399,7 +406,7 @@ def tuiles_rendu(fond, pal, carte, tuiles, seuil, remplir, feuilles=0, mur=None)
                 if 0 < op < 16 and 16 - op <= remplir and \
                         (not feuilles or y < feuilles or 16 - op <= BORD_FIN
                          or verts[ly, 16 * g:16 * g + 16][f == 0].all()):
-                    idx = np.where(f != 0, f + 8, dom[y][1])  # trous remplis : groupe plein
+                    idx = np.where(f != 0, f + 8, trame[y])  # trous remplis : groupe plein
                     op = 16
                 # 3 = fige : melange avec au plus `seuil` pixels transparents, tous isoles
                 # horizontalement (trame du feuillage), compose seulement a son entree dans la
@@ -513,6 +520,27 @@ def tuiles_compilees(tt, td, n):
                 tab.append(uniques[c])
     print(f"tuiles compilees : {len(uniques)} morceaux, {len(code)} octets")
     return bytes(code), struct.pack(f">{len(tab)}L", *tab)
+
+
+TRAME_TROUS = os.environ.get("TRAME_TROUS", "1") == "1"
+FEUILLES = 141  # PLAINM8.BIN du jeu : feuillage seul (bords de tronc composes) a partir de cette ligne (97 jusqu'au 2026-11-26)
+BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def trous_trame(fond, pal):
+    """couleur des trous remplis de chaque ligne : (place 1, place 2, seuil 0-16) ; le pixel (y, x) d'un trou prend la place
+    2 si BAYER4[y % 4][x % 4] < seuil (x : 0-15 dans le groupe), sinon la 1 (recette d'INSTALL.PRG : op ttp)."""
+    res = []
+    for y in range(fond.shape[0]):
+        c, k = np.unique(fond[y], return_counts=True)
+        o = np.argsort(-k, kind="stable")
+        p1 = [i for i in range(1, 9) if pal[y, i] == c[o[0]]][0]
+        if TRAME_TROUS and len(o) > 1:
+            p2 = [i for i in range(1, 9) if pal[y, i] == c[o[1]]][0]
+            res.append((p1, p2, int(round(16 * k[o[1]] / (k[o[0]] + k[o[1]])))))
+        else:
+            res.append((p1, p1, 0))
+    return res
 
 
 def nom_fichier(seuil, remplir, feuilles=0):

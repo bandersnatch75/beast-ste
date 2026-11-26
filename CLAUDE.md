@@ -118,7 +118,7 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
 - Prototype de la plaine (`docs/plaine-ste.md`) : `PLAINE.PRG` (fleches, Echap ; donnees `PLAINM8.BIN`,
   trous remplis ; `PLAINE.BIN` = rendu exact, utilise par les variantes de verification) ;
   donnees : `make_plaine.py sortie seuil remplir Y` -> `PLAINE<seuil>`, `PLAINF<n>` (tout rempli),
-  `PLAINV<n>` / `PLAINM<n>` (feuillage seul a partir de la ligne 1 / 97) ; variantes de jeu
+  `PLAINV<n>` / `PLAINM<n>` (feuillage seul a partir de la ligne 1 / 141 : `make_plaine.FEUILLES`, 97 jusqu'au 2026-11-26 ; trous remplis d'une trame des deux couleurs du fond les plus frequentes de la ligne : `TRAME_TROUS`, `trous_trame`) ; variantes de jeu
   `PLAINER6/8`, `PLAINEV8/12`, `PLAINEM8`, mesures `PLAINEG6/8`, `PLAINEH8/12`, `PLAINEN8` ; variantes dans
   `src/var/` (un `.cpp` qui fixe les `-D` puis inclut `plaine.cpp`, liste `PLAINE_VAR` du
   Makefile) : `PLAINET` (marche a droite), `PLAINEB1/2/3` (mesure : plaine 3136, foret 576, pire

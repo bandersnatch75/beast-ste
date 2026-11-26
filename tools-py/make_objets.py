@@ -64,7 +64,8 @@ F_PLACE = np.arange(16) + 8  # couleur f du premier plan (1-7) -> place
 # PP2P, places liberees (2026-11-26, demande du proprietaire) : quand ni arbre ni batiment n'est a l'ecran, les places des
 # arbres autres que celles des ennemis A et B (4 w + 1) prennent, par zone, des couleurs pour les creatures qui
 # n'apparaissent qu'en terrain degage (fiche : bit 2 de "derriere") ; images riches ajoutees a la fin de IMG, bloc LIBRE
-LIBRE_PLACES = [6, 7, 10, 11, 14, 15]
+LIBRE_4P = os.environ.get("LIBRE_4P") == "1"  # (4 plans : essai du 2026-11-26, non retenu ; jeu avec -DLIBRE=1)
+LIBRE_PLACES = [6, 7, 10, 11, 14, 15]   # (4 plans : 9-15, si aucun ennemi A ou B a l'ecran : plaine.cpp ; libre_places())
 OCC = None        # colonnes de la carte avec du premier plan (construire)
 RICHES = []       # (rang, mots, alpha, zones, source) des images des creatures riches
 POIDS_F = {}      # couleur f (1-7) -> pixels des ennemis A et B (obstacles : cairns, statue...)
@@ -519,7 +520,7 @@ def creatures(imgs, cst):
                                  dur, 1 if boucle else 0, ret // 14, cn, c)
     def degagee(k_f, base):
         """apparition sans premier plan a l'ecran ni dans l'ecran suivant (pixels camera + 3 a camera + 640)."""
-        if not (PP2P and not FIN and OCC is not None and k_f < len(table_zones)):
+        if not ((PP2P or LIBRE_4P) and not FIN and OCC is not None and k_f < len(table_zones)):
             return False
         return not any(OCC[c] for c in range((2 * base + 3) // 32, min(len(OCC) - 1, (2 * base + 640) // 32) + 1))
     tables_riches = {(z, struct.unpack(">L", f[8:12])[0]) for k_f, (z, f) in enumerate(fiches)
@@ -727,7 +728,7 @@ def construire():
                 source(ma.PF_STATE, "plan", a, larg, ma.WARRIOR_H, 3, None, None, (64, ma.WARRIOR_H, x0, 0))
                 imgs.ajouter_indices([np.where(boite > 0, F_PLACE[boite], 0).astype(np.uint8)], boite > 0)
         cst["FIN_GUERRIER_H"] = ma.WARRIOR_H
-    libre = images_riches(imgs) if PP2P else None
+    libre = images_riches(imgs) if PP2P or LIBRE_4P else None
     saut, mort = tables_heros()
     # palettes du premier plan (places 9-15) : eclair (obstacle touche) et explosion du gobelin
     jeu = open(os.path.join(FALCON, "assets", "extracted", "mem_jeu.bin"), "rb").read()
@@ -751,10 +752,11 @@ def construire():
     cst["MORT_ETAPES"] = len(mort) // 8
     blocs = [("IMG", b"".join(imgs.dir)), ("DATA", bytes(imgs.data)), ("ENB", enb), ("CREA", crea),
              ("SAUT", saut), ("MORT", mort), ("CHUTE", chute), ("PALS", pals), ("PP", pp)]
-    if PP2P:                             # LIBRE : [4 zones][6 places] mots STE ; nombre de palettes du premier plan, puis
-        extras, carte_riche = libre      #  [palette][3] couleurs des places 4 w + 1 ; [image] rang de sa version riche
-        reps = representants([[int.from_bytes(mem_pp[a + 2 * i:a + 2 * i + 2], "big") for i in range(7)] for a in adrs])
-        blocs.append(("LIBRE", b"".join(struct.pack(">6H", *[mp.ste(c) for c in e]) for e in extras)
+    if PP2P or LIBRE_4P:                 # LIBRE : [4 zones][6 ou 7 places] mots STE ; nombre de palettes du premier plan, puis
+        extras, carte_riche = libre      #  [palette][3] couleurs des places 4 w + 1 (PP2P) ; [image] rang de sa version riche
+        reps = representants([[int.from_bytes(mem_pp[a + 2 * i:a + 2 * i + 2], "big") for i in range(7)] for a in adrs]) \
+            if PP2P else []
+        blocs.append(("LIBRE", b"".join(struct.pack(f">{len(e)}H", *[mp.ste(c) for c in e]) for e in extras)
                       + struct.pack(">H", len(reps)) + b"".join(struct.pack(">3H", *[mp.ste(c) for c in r_]) for r_ in reps)
                       + struct.pack(f">{len(imgs.dir)}H", *[carte_riche.get(k, 0) for k in range(len(imgs.dir))])))
     return blocs, cst, imgs
@@ -775,6 +777,10 @@ def representants(palettes):
     return reps
 
 
+def libre_places():
+    return LIBRE_PLACES if PP2P else list(range(9, 16))
+
+
 def images_riches(imgs):
     """PP2P : couleurs des places liberees par zone (choisies sur les pixels des creatures riches de la zone : la plus
     utile d'abord) et images riches (a la fin de IMG) -> (extras [4][6], {rang : rang riche})."""
@@ -790,14 +796,14 @@ def images_riches(imgs):
                     poids[int(c)] = poids.get(int(c), 0) + int(k)
         base, pris = list(st.values()), []
         cand = sorted(poids)
-        while len(pris) < len(LIBRE_PLACES) and cand:
+        while len(pris) < len(libre_places()) and cand:
             dispo = base + pris
             err0 = {c: min(d2(c, x) for x in dispo) for c in cand}
             best = max(cand, key=lambda e: sum(k * (err0[c] - min(err0[c], d2(c, e))) for c, k in poids.items()))
             if best in pris or not sum(k * err0[c] for c, k in poids.items()):
                 break
             pris.append(best)
-        pris += [pris[-1] if pris else 0] * (len(LIBRE_PLACES) - len(pris))
+        pris += [pris[-1] if pris else 0] * (len(libre_places()) - len(pris))
         extras.append(pris)
     carte_riche = {}
     for rang, mots, alpha, zs, src in RICHES:
@@ -805,7 +811,7 @@ def images_riches(imgs):
         vs = {}
         for z in zl:
             st = dict(imgs.zones[z][2])
-            st.update(zip(LIBRE_PLACES, extras[z]))
+            st.update(zip(libre_places(), extras[z]))
             vs[z] = imgs.ajouter_couleurs_z(mots, alpha, st)
         SOURCE = src
         carte_riche[rang] = imgs.ajouter_indices([vs[min(zl, key=lambda z: abs(z - k))] for k in range(len(imgs.zones))],

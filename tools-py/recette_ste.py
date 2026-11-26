@@ -851,7 +851,7 @@ def plaine(r):
     r.out("PLAINM8.BIN", ref)
     sortie = sys.stdout
     sys.stdout = open(os.devnull, "w")
-    blocs, (fond, _, carte_z, tuiles_z, pal, carte_r, _) = mp.construire(6, 8, 97)
+    blocs, (fond, _, carte_z, tuiles_z, pal, carte_r, _) = mp.construire(6, 8, mp.FEUILLES)
     sys.stdout = sortie
     d = dict(blocs)
     offs = entete_blocs(r, ref)
@@ -883,14 +883,12 @@ def plaine(r):
     r.plan(0x5BAC0, 672, 200, 3, 84, 0x41A0)
     r.crop(0, mp.MUR_Y, 320, mp.MUR_H)
     r.calcule(OP_PIC_MUR)
-    # places de la couleur dominante de chaque ligne (decision de make_plaine.tuiles_rendu)
-    dom = []
-    for y in range(mp.H):
-        c, k = np.unique(fond[y], return_counts=True)
-        c = int(c[k.argmax()])
-        dom.append([i for i in range(1, 9) if pal[y, i] == c][0])
+    # couleur des trous remplis de chaque ligne : places 1 et 2, seuil de la trame (decision de make_plaine.trous_trame ;
+    # le mur : la place 1)
+    tt = mp.trous_trame(fond, pal)
     nt = len(d["TTYPES"]) // 50
-    r.calcule(OP_TTP, nt, 6, 8, 97, mp.MUR_Y, mp.MUR_H, *dom, n=len(d["TTYPES"]))
+    r.calcule(OP_TTP, nt, 6, 8, mp.FEUILLES, mp.MUR_Y, mp.MUR_H, *[t[0] for t in tt], *[t[1] for t in tt], *[t[2] for t in tt],
+              n=len(d["TTYPES"]))
     r.calcule(OP_TDP, n=len(d["TDATA"]))
     r.verifier_ici("TTYPES, TDATA")
     r.couleurs(list(struct.unpack(f">{len(d['PAL']) // 2}H", d["PAL"])), [chip, etat("chip_arbre")])

@@ -97,10 +97,35 @@ static bool installer()
 	return donnees_la();
 }
 
+// hasard du premier titre (place du dirigeable, ecrans.inl) : le compteur de VBL seul y valait toujours la meme chose
+// (demarrage et intro de duree fixe ; les horloges du TOS et du clavier aussi, sous Hatari) : un fichier BEAST.RND dans
+// le dossier du jeu, avance a chaque lancement (2026-11-26, choix du proprietaire), et les horloges
+// (une machine dont l'heure est reglee)
+static u16 hasard_depart;
+
 int main(int argc, char **argv)
 {
 	if (!installer())
 		return 0;
+	u32 h = (u32)Gettime();
+	hasard_depart = (u16)(h ^ (h >> 16) ^ (u16)Tgettime());
+	{										// BEAST.RND (2 octets) : le hasard du lancement precedent, avance et reecrit
+		u16 g = 0;
+		long f = Fopen("BEAST.RND", 0);
+		if (f >= 0)
+		{
+			Fread((short)f, 2, &g);
+			Fclose((short)f);
+		}
+		g = (u16)(g * 25173u + 13849u);
+		f = Fcreate("BEAST.RND", 0);
+		if (f >= 0)							// (disque protege en ecriture : sans le fichier)
+		{
+			Fwrite((short)f, 2, &g);
+			Fclose((short)f);
+		}
+		hasard_depart ^= g;
+	}
 	Supexec(bureau_noter);
 	return agt_main(argc, argv);
 }
@@ -120,8 +145,8 @@ AGT_MAIN;
 #ifndef FIGE
 #define FIGE 0
 #endif
-#if !defined(FICHIER)
-#define FICHIER "PLAINM8.BIN"		// choix du proprietaire (docs/plaine-ste.md) ; PLAINE.BIN : rendu exact
+#if !defined(FICHIER)						// choix du proprietaire (docs/plaine-ste.md ; depuis le 2026-11-26 : feuillage seul a
+#define FICHIER "PLAINM8.BIN"				//  partir de la ligne 141, trous remplis tramees) ; PLAINE.BIN : rendu exact
 #endif
 #ifndef MODE_B
 #define MODE_B 1
@@ -591,14 +616,7 @@ static u16 pp2_fa[3], pp2_fb[3];				// couleur f (8 + f de la palette du premier
 static s32 pp2_seuil;							//  (arbres), trio B (chateau, zone 10) a partir de la camera du premier plan
 static u16 *pp2_carte;							//  pp2_seuil ; carte des tuiles (celles du chateau : les siennes)
 static const u32 *pp2_tuiles;					// [tuile de rendu][25 lignes][2 groupes] plans 2-3
-// places liberees (2026-11-26) : sans premier plan a l'ecran, les places des arbres hors 4 w + 1 (celles des ennemis A et B)
-// prennent par zone des couleurs pour les creatures riches (fiche : bit 2 de "derriere" ; make_objets.py images_riches)
-static u8 pp2_col[1024];						// colonne de la carte avec du premier plan
-static s16 pp2_nc;
-static const u16 *ob_libre, *ob_reps, *ob_riche;	// [4 zones][6 places] couleurs STE ; [palette du premier plan][3] places
-												//  4 w + 1 (ennemis A et B : cairns, statue) ; [image] rang riche (0 : aucune)
-static bool pp2_libre;							// image en cours : places liberees
-static const s16 LIBRE_PLACES[6] = { 6, 7, 10, 11, 14, 15 };
+static const s16 LIBRE_PLACES[6] = { 6, 7, 10, 11, 14, 15 };	// (places liberees, ci-dessous)
 extern "C" void fond_2p_blit(const void *runs, long n);
 
 static bool pp2p_charger()
@@ -622,15 +640,6 @@ static bool pp2p_charger()
 	const u16 *f2 = p + 32 * nl;				// fond tramee : plans 0-1 de la version 0 (40 groupes par ligne)
 	pp2_carte = (u16 *)(f2 + 80 * nl);
 	pp2_tuiles = (const u32 *)(pp2_carte + (s32)nc * RANGEES);
-	pp2_nc = nc < 1024 ? nc : 1024;
-	for (s16 c = 0; c < pp2_nc; c++)
-	{
-		u8 o = 0;
-		for (s16 r = 0; r < RANGEES; r++)
-			if (pp2_carte[(s32)c * RANGEES + r])
-				o = 1;
-		pp2_col[c] = o;
-	}
 	if (finale)
 		p += 16 * nl;
 	u16 *pl = (u16 *)pal + 16 * pp2_y0;
@@ -649,6 +658,24 @@ static bool pp2p_charger()
 	return true;
 }
 
+#endif
+
+// places liberees (2026-11-26, demande du proprietaire ; make_objets.py images_riches, bloc LIBRE) : sans premier plan a
+// l'ecran, des places du premier plan prennent par zone des couleurs pour les creatures riches (celles qui n'apparaissent
+// qu'en terrain degage ; fiche : bit 2 de "derriere"). 2 + 2 (PP2P) : les 6 places des arbres hors 4 w + 1 (celles des
+// ennemis A et B, qui prennent alors des couleurs choisies pour eux : ob_reps). 4 plans (-DLIBRE=1, essai, donnees non
+// faites par defaut) : les 7 places 9-15, seulement si aucun ennemi A ou B n'est a l'ecran (ils les utilisent)
+#ifndef LIBRE
+#define LIBRE PP2P								// (4 plans : essaye le 2026-11-26, la creature riche n'avait ses couleurs
+#endif											//  que 23 % du temps, ennemis A et B presque toujours la : 104 Ko, -1,7 point)
+static const s16 NB_LIBRE = PP2P ? 6 : 7;
+static u8 pp_col[1024];							// colonne de la carte avec du premier plan
+static s16 pp_nc;
+static const u16 *ob_libre, *ob_reps, *ob_riche;	// [4 zones][NB_LIBRE places] couleurs STE ; nombre de palettes du premier
+												//  plan, [palette][3] places 4 w + 1 (PP2P) ; [image] rang riche (0 : aucune)
+static bool libre_img;							// image en cours : places liberees
+#if BENCH_TOUR
+static long libre_n[4];							// (mesure) images : creature riche visible, dont libres ; libres ; toutes
 #endif
 
 static bool charger(const char *nom)
@@ -683,6 +710,15 @@ static bool charger(const char *nom)
 	memset((u16 *)carte_r, 0, 2L * PL_CARTE_COLS * RANGEES);	// essai : plus de premier plan (arbres, piliers, chateau)
 #endif
 #endif
+	pp_nc = PL_CARTE_COLS < 1024 ? PL_CARTE_COLS : 1024;
+	for (s16 c = 0; c < pp_nc; c++)
+	{
+		u8 o = 0;
+		for (s16 r = 0; r < RANGEES; r++)
+			if (carte_r[(s32)c * RANGEES + r])
+				o = 1;
+		pp_col[c] = o;
+	}
 	ctab = (u32 *)(dat + offs[PL_CTAB]);
 	u32 code = (u32)(dat + offs[PL_CODE]);
 	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
@@ -728,10 +764,10 @@ static bool charger_objets()
 	ob_chute = d + offs[OB_BLOC_CHUTE];
 	ob_pals = (const u16 *)(d + offs[OB_BLOC_PALS]);
 	ob_pp = d + offs[OB_BLOC_PP];
-#if PP2P
+#if LIBRE
 	ob_libre = (const u16 *)(d + offs[P2_BLOC_LIBRE]);
-	ob_reps = ob_libre + 4 * 6 + 1;
-	ob_riche = ob_reps + 3 * ob_libre[4 * 6];
+	ob_reps = ob_libre + 4 * NB_LIBRE + 1;
+	ob_riche = ob_reps + 3 * ob_libre[4 * NB_LIBRE];
 #endif
 	return true;
 }
@@ -1088,12 +1124,12 @@ static const s16 TORCHE_LIGNE = 76;
 static const s16 ARB_P0 = PP2P ? 5 : 9;
 // PP2P, places liberees : lignes de debut des zones des objets 1-3 (la zone 0 : ligne du bandeau, arbres_imm) ; immediats
 // des 6 places par tampon et par zone
-static const s16 LIBRE_P0 = 6;
+static const s16 LIBRE_P0 = PP2P ? 6 : 9;
 static inline s16 zone_libre(s16 y)
 {
-	return !PP2P ? -1 : y == 76 ? 1 : y == 97 ? 2 : y == 170 ? 3 : -1;
+	return !LIBRE ? -1 : y == 76 ? 1 : y == 97 ? 2 : y == 170 ? 3 : -1;
 }
-static u16 *libre_imm[NB_TAMPONS][4][6];
+static u16 *libre_imm[NB_TAMPONS][4][7];
 static void preparer_palette()
 {
 	pal_ver++;
@@ -1129,13 +1165,13 @@ static void preparer_palette()
 			if (z < force)
 				z = force;
 		}
-		if (zone_libre(y) > 0)					// (lignes des zones des objets : places liberees ecrites, immediats)
+#endif
+		if (zone_libre(y) > 0 && bandeau_h)		// (lignes des zones des objets : places liberees ecrites, immediats)
 		{
 			if (a > LIBRE_P0)
 				a = LIBRE_P0;
 			z = 15;
 		}
-#endif
 		pal_a[y] = (s8)a;
 		pal_z[y] = (s8)z;
 		bande_debut[y] = bande_de[y] != bande_de[y - 1];
@@ -1595,8 +1631,10 @@ static inline bool place_arbre(s16 i)
 {
 	return i >= 5 && (i & 3);
 }
-static inline s16 slot_libre(s16 i)				// place liberee -> 0-5, sinon -1
+static inline s16 slot_libre(s16 i)				// place liberee -> 0-5 (PP2P) ou 0-6 (4 plans), sinon -1
 {
+	if (!PP2P)
+		return i >= 9 && i <= 15 ? i - 9 : -1;
 	return i == 6 ? 0 : i == 7 ? 1 : i == 10 ? 2 : i == 11 ? 3 : i == 14 ? 4 : i == 15 ? 5 : -1;
 }
 
@@ -1622,7 +1660,7 @@ static inline __attribute__((always_inline)) void couleurs(code_t &c, const u16 
 			if (paire && i + 1 >= ARB_P0)
 				arbres[i + 1 - ARB_P0] = c.p + 2;
 		}
-		if (PP2P && libre)
+		if (libre)
 		{
 			if (slot_libre(i) >= 0)
 				libre[slot_libre(i)] = c.p + 1;
@@ -1812,6 +1850,8 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		arbres_imm[b][k] = 0;
 	for (s16 k = 0; k < 4 * 6; k++)
 		libre_imm[b][k / 6][k % 6] = 0;
+	for (s16 k = 0; k < 4; k++)
+		libre_imm[b][k][6] = 0;
 #if LISTE_DUMP
 	dump_n = b * 32;
 #endif
@@ -1950,7 +1990,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 					 bandeau_h && y == bandeau_h && !en_titre ? arbres_imm[b] : 0,
 					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE,
 					 PP2P && bandeau_h && y > bandeau_h && y < AP_H && !en_titre,
-					 PP2P && bandeau_h && !en_titre && zone_libre(y) > 0 ? libre_imm[b][zone_libre(y)] : 0);
+					 LIBRE && bandeau_h && !en_titre && zone_libre(y) > 0 ? libre_imm[b][zone_libre(y)] : 0);
 		fin_entree(c, e);
 		rt++;
 		n++;
@@ -2405,8 +2445,8 @@ static void dessiner_objets(s16 b, s16 w0, s32 camera, const s16 *p0)
 	else if (creature_visible(base))
 	{
 		s16 rang = (s16)cr_image(m_img);
-#if PP2P
-		if (pp2_libre && (lw(m_fiche + 18) & 4) && ob_riche[rang])	// (creature riche : places liberees)
+#if LIBRE
+		if (libre_img && (lw(m_fiche + 18) & 4) && ob_riche[rang])	// (creature riche : places liberees)
 			rang = (s16)ob_riche[rang];
 #endif
 		objet(rang, HEROS_X + 2 * (m_x - base), m_y - M_VSTART);
@@ -2886,18 +2926,36 @@ static void composer(s16 b, s32 camera_jeu)
 	}
 	PROF(4);
 
-#if PP2P
-	{											// places liberees : aucun premier plan a l'ecran, ou une creature riche visible
-		pp2_libre = false;						//  (elle garde ses couleurs ; un arbre qui entre au bord : faux tons)
-		if (zone != 10 && !en_titre)
+#if LIBRE
+	{											// places liberees : aucun premier plan a l'ecran (PP2P : ou une creature riche
+		libre_img = false;						//  visible, elle garde ses couleurs ; 4 plans : ni ennemi A ou B a l'ecran)
+		if (zone != 10 && !en_titre && bandeau_h)
 		{
-			bool riche = creature_visible((s16)(camera_jeu >> 1)) && (lw(m_fiche + 18) & 4);
 			bool pp = false;
 			for (s16 c = (s16)((camera + 3) >> 5); c <= (s16)((camera + 322) >> 5) && !pp; c++)
-				if (c >= 0 && c < pp2_nc && pp2_col[c])
+				if (c >= 0 && c < pp_nc && pp_col[c])
 					pp = true;
-			pp2_libre = riche || !pp;
+#if PP2P
+			bool riche = creature_visible((s16)(camera_jeu >> 1)) && (lw(m_fiche + 18) & 4);
+			libre_img = riche || !pp;
+#else
+			bool ab = en_explosion || eclair;	// (eclair, explosion : leurs palettes dans les places 9-15)
+			for (s16 i = 0; i < EB_NB && !ab; i++)
+				if (enb[i].actif)
+					ab = true;
+			for (s16 i = 0; i < EA_NB && !ab; i++)
+				if (ena[i].etat)
+					ab = true;
+			libre_img = !pp && !ab;
+#endif
 		}
+#if BENCH_TOUR
+		bool rv = creature_visible((s16)(camera_jeu >> 1)) && (lw(m_fiche + 18) & 4);
+		libre_n[0] += rv;
+		libre_n[1] += rv && libre_img;
+		libre_n[2] += libre_img;
+		libre_n[3]++;
+#endif
 	}
 #endif
 	dessiner_objets(b, w0, camera_jeu, p0);
@@ -2967,13 +3025,13 @@ static void composer(s16 b, s32 camera_jeu)
 		for (s16 w = 1; w <= 3; w++)
 		{
 			u16 c = pa[8 + fs[w - 1]];
-			if (pp2_libre && pa == pal0_pp[pp_courante] && pp_courante < (s16)ob_libre[4 * 6])	// (sans arbres : la couleur
+			if (libre_img && pa == pal0_pp[pp_courante] && pp_courante < (s16)ob_libre[4 * NB_LIBRE])	// (sans arbres : la couleur
 				c = ob_reps[3 * pp_courante + w - 1];									//  des ennemis A et B)
 			for (s16 g = 1; g <= 3; g++)
 			{
 				u16 *i = arbres_imm[b][4 * w + g - ARB_P0];
 				if (i)
-					*i = g > 1 && pp2_libre ? ob_libre[slot_libre(4 * w + g)] : c;	// (zone 0 : ligne du bandeau)
+					*i = g > 1 && libre_img ? ob_libre[slot_libre(4 * w + g)] : c;	// (zone 0 : ligne du bandeau)
 			}
 		}
 		for (s16 zl = 1; zl < 4; zl++)			// zones 1-3 : leurs places liberees, ou les couleurs des arbres
@@ -2981,12 +3039,20 @@ static void composer(s16 b, s32 camera_jeu)
 			{
 				u16 *i = libre_imm[b][zl][k];
 				if (i)
-					*i = pp2_libre ? ob_libre[6 * zl + k] : pa[8 + fs[(LIBRE_PLACES[k] >> 2) - 1]];
+					*i = libre_img ? ob_libre[NB_LIBRE * zl + k] : pa[8 + fs[(LIBRE_PLACES[k] >> 2) - 1]];
 			}
-#else
+#else											// (4 plans : places 9-15, ou les places liberees de chaque zone)
+		bool lib = LIBRE && libre_img && pa == pal0_pp[pp_courante];
 		for (s16 k = 0; k < 7; k++)
 			if (arbres_imm[b][k])
-				*arbres_imm[b][k] = pa[9 + k];
+				*arbres_imm[b][k] = lib ? ob_libre[k] : pa[9 + k];
+		for (s16 zl = 1; zl < 4; zl++)
+			for (s16 k = 0; k < 7; k++)
+			{
+				u16 *i = libre_imm[b][zl][k];
+				if (i)
+					*i = lib ? ob_libre[7 * zl + k] : pa[9 + k];
+			}
 #endif
 	}
 #endif
@@ -3799,6 +3865,10 @@ int AGT_EntryPoint()
 		long n = 0;
 		for (s16 k = 0; k < 8; k++)
 			n += tour_hist[k];
+#if LIBRE
+		printf("BENCH places liberees : creature riche visible %ld images, dont libres %ld ; libres %ld sur %ld\r\n",
+			libre_n[0], libre_n[1], libre_n[2], libre_n[3]);
+#endif
 		printf("BENCH tour (%ld images) : moyenne %ld.%02ld VBL ; images de 0-7 VBL :", n, tour_vbl / n,
 			tour_vbl * 100 / n % 100);
 		for (s16 k = 0; k < 8; k++)

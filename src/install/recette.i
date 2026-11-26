@@ -1667,6 +1667,7 @@ rc_groupe_p:
 .o:	addq.w	#1,d0
 .w:	addq.l	#1,a1
 	dbra	d4,.c
+	clr.w	rc_fk
 	moveq	#0,d3			; couleur des trous
 	move.w	d0,d7			; opaques apres remplissage
 	beq.s	.fr
@@ -1684,6 +1685,14 @@ rc_groupe_p:
 	beq.s	.fr
 .oui:	lea	rc_dom,a0
 	move.b	(a0,d6.w),d3
+	moveq	#0,d4			; (trame : place 2, seuil, ligne)
+	lea	rc_dom2,a0
+	move.b	(a0,d6.w),d4
+	move.w	d4,rc_fp2
+	lea	rc_domk,a0
+	move.b	(a0,d6.w),d4
+	move.w	d4,rc_fk
+	move.w	d6,rc_fy
 	moveq	#16,d7
 .fr:	moveq	#0,d1			; type
 	tst.w	d7
@@ -1718,6 +1727,24 @@ rc_groupe_fin:
 	addq.b	#8,d6
 	bra.s	.u
 .t:	move.b	d3,d6
+	tst.w	rc_fk			; (trame : place 2 si BAYER4[y & 3][x & 3] < seuil, x = 15 - d7)
+	beq.s	.u
+	move.l	a1,-(sp)
+	move.w	rc_fy,d6
+	and.w	#3,d6
+	lsl.w	#2,d6
+	lea	rc_bayer(pc),a1
+	add.w	d6,a1
+	move.w	d7,d6
+	not.w	d6
+	and.w	#3,d6
+	move.b	(a1,d6.w),d6
+	move.l	(sp)+,a1
+	cmp.w	rc_fk,d6
+	bcc.s	.p1
+	move.b	rc_fp2+1,d6
+	bra.s	.u
+.p1:	move.b	d3,d6
 .u:	tst.b	d6
 	seq	-(sp)
 	move.b	(sp)+,rc_b
@@ -1745,6 +1772,7 @@ rc_groupe_fin:
 ; mur : a2 = 16 pixels (lignes >= hauteur du mur : vides), d6.w = ligne de la tuile
 rc_groupe_m:
 	movem.l	d5-d7/a2,-(sp)
+	clr.w	rc_fk
 	cmp.w	rc_mur_h,d6
 	blo.s	.d
 	lea	rc_vide16(pc),a2
@@ -2020,7 +2048,8 @@ op_carter:
 	move.l	rc_carter_n,d0
 	bra	rc_emit
 
-; nt, seuil des trous figes, remplir, feuilles, y et hauteur du mur, places de la couleur dominante des 200 lignes
+; nt, seuil des trous figes, remplir, feuilles, y et hauteur du mur ; couleur des trous remplis des 200 lignes : places 1
+; (la dominante), places 2, seuils de la trame (make_plaine.trous_trame)
 op_ttp:	move.w	(a6)+,rc_nt
 	move.w	(a6)+,rc_figer
 	move.w	(a6)+,rc_remplir
@@ -2028,7 +2057,7 @@ op_ttp:	move.w	(a6)+,rc_nt
 	move.w	(a6)+,rc_mur_y
 	move.w	(a6)+,rc_mur_h
 	lea	rc_dom,a0
-	move.w	#199,d0
+	move.w	#3*200-1,d0		; (rc_dom, rc_dom2, rc_domk se suivent)
 .d:	addq.l	#1,a6
 	move.b	(a6)+,(a0)+
 	dbra	d0,.d
@@ -2825,6 +2854,11 @@ rc_ti:		ds.b	25*32
 rc_vert:	ds.b	25*32
 rc_ot:		ds.b	16
 rc_dom:		ds.b	200
+rc_dom2:	ds.b	200		; (trame des trous : place 2, seuil ; op_ttp les lit a la suite de rc_dom)
+rc_domk:	ds.b	200
+rc_fk:		ds.w	1		; groupe en cours : seuil de la trame des trous (0 : place d3 seule), place 2, ligne
+rc_fp2:		ds.w	1
+rc_fy:		ds.w	1
 	even
 rc_gb:		ds.b	50*12
 rc_mb:		ds.w	64

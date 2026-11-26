@@ -1169,12 +1169,14 @@ static void t2_bandeaux()
 	{
 		// position du dirigeable : une autre a chaque affichage du titre (demande du proprietaire), au groupe de 16 px pres
 		// (meme nombre de groupes, donc meme cout par image) ; hasard : le compteur de VBL a l'entree (temps passe en jeu,
-		// au chargement...), jamais deux fois la meme de suite
+		// au chargement...) melange a l'heure du lancement (le premier titre : hasard_depart), jamais deux fois la meme
+		// de suite
 		static s16 gx_prec = -1;
 		s16 g0 = (s16)t2_devant[2], gn = (s16)t2_devant[3];
 		s16 npos = 20 - gn + 1;					// premiers groupes possibles : 0 a 20 - gn
-		u16 r = (u16)g_vbl;
+		u16 r = (u16)g_vbl ^ hasard_depart;
 		r ^= (u16)(r >> 7);
+		r ^= (u16)(r << 3);
 		s16 gx = (s16)(r % (u16)npos);
 		if (gx == gx_prec)
 			gx = (s16)((gx + 1 + (r >> 4) % (u16)(npos - 1)) % npos);
