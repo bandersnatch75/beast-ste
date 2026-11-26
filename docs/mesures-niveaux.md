@@ -188,3 +188,17 @@ de titre et la zone 10. Mesures : `preparer_liste` 0.11 -> 0.08 VBL (sans le son
 avec le son) ; `PLAINE2S` 84.2 -> **85.4 %** d'images a l'heure (2.19 VBL). Reste : les listes refaites en entier (~130 fois
 sur le parcours, quand les modes des lignes changent) coutent 190 000 a 240 000 cycles chacune (plus d'une VBL : autant
 d'images en retard) ; c'est le chemin lent, en C (generation du code de chaque entree).
+
+### Liste refaite en entier : 185 000 -> 77 000 cycles (2026-11-26)
+Mesure seule (`PLAINE2R` : `-DMESURE_REFAITE`, la reconstruction forcee 10 fois sur une image sur 64, sans effet) : ~185 000
+cycles, dont ~100 000 pour parcourir les 198 lignes (le test d'une ligne : ~130 cycles avec gcc, bien plus dans le corps de
+la vraie boucle) et ~60 000 pour les 21 entrees. Etalon de la mesure : intervalle vide 173 cycles, boucle de 12 000 cycles
+mesuree 13 800 (interruptions).
+- Lignes a entree cherchees une fois par disposition (`le_y` : `structure_ver`, `pal_ver` de `preparer_palette`, bandeau,
+  titre) au lieu d'une fois par tampon ; `entree`, `fin_entree`, `couleurs`, `registres`, `ligne_fixe` integrees
+  (`always_inline` : +2,8 Ko de programme). Mesure seule : **~77 000 cycles** ; en jeu, ~88 000 (la recherche : le premier
+  des 3 tampons).
+- Verifie : `-DVERIF_LISTE` compare aussi les lignes gardees a une recherche refaite : 0 ecart (plaine entiere, titre,
+  zone 10).
+- `PLAINE2Q` (sans le son) : 96.8 -> **97.4 %** a l'heure, images de 4 VBL ou plus 42 -> 16. `PLAINE2S` (son) : 85.4 ->
+  85.5 %, 2.19 -> **2.17 VBL**, images de 5 VBL ou plus 17 -> 2. Titre inchange (996 / 997).

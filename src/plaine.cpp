@@ -965,8 +965,10 @@ static bool __attribute__((unused)) preparer_lignes()
 static s8 pal_a[H], pal_z[H];
 static u8 bande_debut[H];						// premiere ligne d'une bande
 
+static u16 pal_ver;								// change a chaque preparer_palette (lignes_entrees)
 static void preparer_palette()
 {
+	pal_ver++;
 	for (s16 y = 1; y < H; y++)
 	{
 		const u16 *p = &pal[y * 16], *q = &pal[(y - 1) * 16];
@@ -1310,7 +1312,7 @@ static void preparer_offsets()
 static u8 *bandeau[NB_TAMPONS];					// bandeau fixe (BANDEAU lignes de 160 octets)
 static const int BANDEAU_LIGNE = 160;
 
-static inline void registres(affichage_t &a, s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
+static inline __attribute__((always_inline)) void registres(affichage_t &a, s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
 {
 	if (mode_l[y] == LIGNE_H)
 	{
@@ -1361,7 +1363,7 @@ static volatile u16 dump_lu[64];				// derniere valeur lue du compteur
 
 // debut d'une entree (ligne y >= 2, declenchee a la fin de la ligne y - 2) : ecarts, chainage, puis attente du debut
 // de la ligne y : le compteur d'adresse video (mots $ff8207/$ff8209) atteint `cible` (fin de la ligne y - 1)
-static void entree(code_t &c, u16 *liste, etat_liste &e, s16 y, u16 cible)
+static inline __attribute__((always_inline)) void entree(code_t &c, u16 *liste, etat_liste &e, s16 y, u16 cible)
 {
 #if LISTE_DUMP
 	if (dump_n < 64)
@@ -1411,7 +1413,7 @@ static void entree(code_t &c, u16 *liste, etat_liste &e, s16 y, u16 cible)
 
 // fin d'une entree : ecart (complete plus tard ; 0 = 256 lignes : plus rien avant le VBL), vecteur (complete par
 // l'entree suivante ; sinon fin de chaine), fin d'interruption
-static void fin_entree(code_t &c, etat_liste &e)
+static inline __attribute__((always_inline)) void fin_entree(code_t &c, etat_liste &e)
 {
 	c.mot(0x11FC); e.tbdr2 = e.tbdr1; e.tbdr1 = c.p; c.mot(0); c.mot(0xFA21);	// move.b #ecart,tbdr
 	u32 rien = (u32)liste_rien;
@@ -1445,7 +1447,7 @@ static u16 *torche_imm[NB_TAMPONS];
 static u16 *arbres_imm[NB_TAMPONS][7];
 
 // flash : immediat de la place `place` (flash du heros, LIGHT!)
-static void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0, s16 place = FLASH_PLACE)
+static inline __attribute__((always_inline)) void couleurs(code_t &c, const u16 *p, s16 a, s16 z, u16 **flash = 0, u16 **arbres = 0, s16 place = FLASH_PLACE)
 {
 	for (s16 i = a; i <= z; )
 	{
@@ -1521,7 +1523,7 @@ static inline u16 cible_de(s16 y, s16 b, s16 w0, s32 camera, const s16 *p0)
 }
 
 // genre et decalage de la ligne y (la meme chose que registres(), sans la part de la camera)
-static void ligne_fixe(s16 y, u8 &k, u16 &off, u8 &bande)
+static inline __attribute__((always_inline)) void ligne_fixe(s16 y, u8 &k, u16 &off, u8 &bande)
 {
 	u8 m = mode_l[y];
 	bande = bande_de[y];
@@ -1557,7 +1559,8 @@ static u32 verif_liste_ecarts;						// (verification : ecarts entre le chemin ra
 #endif
 #if PROFIL
 extern "C" u32 prof_temps();
-static u32 prof_lattente, prof_lcomplet, prof_lcomplet_t;			// preparer_liste : attente de la liste armee, listes refaites en entier
+static u32 prof_lattente, prof_lcomplet, prof_lcomplet_t, prof_mr, prof_mr_n;
+static u32 prof_mr_boucle, prof_mr_noter, prof_mr_entrees;			// preparer_liste : attente de la liste armee, listes refaites en entier
 #endif
 static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 {
@@ -1628,6 +1631,9 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		}
 		return;
 	}
+#ifdef MESURE_REFAITE
+	u32 mr0 = prof_temps();
+#endif
 	liste_ver[b] = structure_ver;
 	flash_imm[b] = 0;
 	light_imm[b] = 0;
@@ -1641,13 +1647,53 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	etat_liste e = { 0, 0, 0, 0 };
 	l[0] = 0;
 	s16 n = 0;
-	for (s16 y = 2; y < H; y++)					// (rien a la ligne 1 : espacer_entrees)
+	// lignes a entree : les memes pour les 3 tampons (modes, palette, bandeau) : cherchees une fois par disposition (avant :
+	// les 198 lignes parcourues a chaque liste refaite, ~100 000 cycles sur ~190 000)
+	static s16 le_y[H];
+	static s16 le_n = -1, le_h;
+	static u16 le_ver, le_pal;
+	static bool le_titre;
+	if (le_n < 0 || le_ver != structure_ver || le_pal != pal_ver || le_h != bandeau_h || le_titre != en_titre)
 	{
+		le_ver = structure_ver;
+		le_pal = pal_ver;
+		le_h = bandeau_h;
+		le_titre = en_titre;
+		le_n = 0;
+		for (s16 y = 2; y < H; y++)				// (rien a la ligne 1 : espacer_entrees)
+		{
+			bool video = mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]);
+			s16 z = pal_z[y];
+			bool pre = BANDEAU && y == bandeau_h - 2 && !en_titre && !video && z < 0 && pal_z[bandeau_h] >= 0;
+			if (video || z >= 0 || pre)
+				le_y[le_n++] = y;
+		}
+	}
+#ifdef VERIF_LISTE
+	{											// (verification : les lignes gardees contre une recherche refaite)
+		s16 k = 0;
+		for (s16 y = 2; y < H; y++)
+		{
+			bool video = mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]);
+			s16 z = pal_z[y];
+			bool pre = BANDEAU && y == bandeau_h - 2 && !en_titre && !video && z < 0 && pal_z[bandeau_h] >= 0;
+			if (video || z >= 0 || pre)
+			{
+				if (k >= le_n || le_y[k] != y)
+					verif_liste_ecarts++;
+				k++;
+			}
+		}
+		if (k != le_n)
+			verif_liste_ecarts++;
+	}
+#endif
+	for (s16 i = 0; i < le_n; i++)
+	{
+		s16 y = le_y[i];
 		bool video = mode_l[y] != mode_l[y - 1] || (mode_l[y] == LIGNE_B && bande_debut[y]);
 		s16 z = pal_z[y];
 		bool pre = BANDEAU && y == bandeau_h - 2 && !en_titre && !video && z < 0 && pal_z[bandeau_h] >= 0;
-		if (!video && z < 0 && !pre)
-			continue;
 		const u16 *p = &pal[y * 16];
 		s16 a = pal_a[y];
 		if (c.p > l + LISTE_MOTS - 80 || n == RETOUCHES)
@@ -1735,9 +1781,17 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		rt++;
 		n++;
 	}
+#ifdef MESURE_REFAITE
+	u32 mr1 = prof_temps();
+#endif
 	nb_retouches[b] = n;
 	for (s16 k = 0; k < n; k++)
 		retouche_noter(&retouches[b][k]);
+#ifdef MESURE_REFAITE
+	prof_mr_boucle += mr1 - mr0;
+	prof_mr_noter += prof_temps() - mr1;
+	prof_mr_entrees += n;
+#endif
 #ifdef SAUVE_MESURE
 	{											// (mesure : mots de la liste d'affichage au plus, m $244 du debogueur)
 		u32 u = (u32)(c.p - l);
@@ -2629,6 +2683,20 @@ static void composer(s16 b, s32 camera_jeu)
 	if (plc)
 		prof_lcomplet_t += prof_temps() - pliste0;
 #endif
+#ifdef MESURE_REFAITE
+	if (!(prof_images & 63))					// (mesure : la reconstruction seule, 10 fois de suite, sans effet)
+	{
+		u32 t0 = prof_temps();
+		for (s16 k = 0; k < 10; k++)
+		{
+			liste_ver[b] = (u16)(structure_ver - 1);
+			preparer_liste(b, w0, camera, p0);
+		}
+		prof_mr += prof_temps() - t0;
+		prof_mr_n += 10;
+
+	}
+#endif
 
 	if (flash_imm[b])
 		*flash_imm[b] = flash && !mort ? 0xfff : pal[FLASH_LIGNE * 16 + FLASH_PLACE];
@@ -3414,6 +3482,10 @@ int AGT_EntryPoint()
 	printf("BENCH   liste : preparer_liste %ld centiemes, dont attente %ld ; listes refaites : %ld\r\n",
 		(long)(prof_pliste * 651 / prof_images * 100 / 160256), (long)(prof_lattente * 651 / prof_images * 100 / 160256),
 		(long)prof_lcomplet);
+	if (prof_mr_n)
+		printf("BENCH   liste refaite (mesure seule) : %ld cycles ; boucle des lignes %ld, retouche_noter %ld, %ld entrees\r\n",
+			(long)(prof_mr * 651 / prof_mr_n), (long)(prof_mr_boucle * 651 / prof_lcomplet), (long)(prof_mr_noter * 651 / prof_lcomplet),
+			(long)(prof_mr_entrees / prof_lcomplet));
 	if (prof_lcomplet)
 		printf("BENCH   liste refaite : %ld cycles chacune (%ld centiemes par image en moyenne)\r\n",
 			(long)(prof_lcomplet_t * 651 / prof_lcomplet), (long)(prof_lcomplet_t * 651 / prof_images * 100 / 160256));
