@@ -19,6 +19,13 @@ beast-ste et ceux de beast-falcon qu'ils utilisent, cote a cote. Le joueur lance
 | donnees non compressees (comme le Makefile) | `make_assets.py sound`, `make_plaine.py`, `make_objets.py`, `make_ecrans.py`, `make_souter.py`, `make_intro.py` |
 | format du disque | `compacte.py` (`compacter`), `tools-py/lzm.py` (`tools-c/lzm.c` en Python, meme resultat) |
 
+Depuis le 2026-11-26 (2 + 2 plans, docs/decisions.md) : `make_mur2p.py`, `make_titre2p.py` (`DEVANT=1`) et `make_arbre2p.py`
+font `MUR2P.BIN`, `TITRE2D.BIN`, `ARBRE2P.BIN` (compresses comme `TITREL.BIN`) ; verifie : identiques a ceux du Makefile
+(WHDLoad NTSC), jeu lance depuis le dossier converti. Le kit copie aussi `recipe_engine.py` de beast-falcon (importe par son
+`make_assets.py` depuis peu : le kit ne tournait plus).
+**INSTALL.PRG ne fait pas encore ces trois fichiers** : un jeu installe par lui ne demarre pas (lecture impossible). A faire :
+leurs recettes (tramage ordonne, choix des 3 couleurs, plans) dans `recette_ste.py` et le moteur `recette.i`.
+
 `assets/` et les donnees intermediaires sont retires a la fin ; les fichiers du jeu sont deplaces a la fin seulement. Le
 programme refuse de tourner dans un depot (il efface `assets/` a cote de lui). `BEAST_FALCON` : dossier des outils et
 d'`assets/` de beast-falcon (defaut `~/Projets/beast-falcon`) ; `BEAST_TABLEAU` : image du tableau (`make_intro.py` ; sans

@@ -42,3 +42,14 @@
 - Fin de partie : crane (16 couleurs) et musique de fin, lus a la mort (memoire).
 - Musique de l'intro : 6258 Hz mixee en temps reel (comme la plaine) ; pas de musique pre-calculee
   (~1 Mo de disque, refuse par le proprietaire) : la qualite lui convient depuis le rattrapage des ticks.
+
+## 2026-11-26 : herbe, mur et ecran de titre en 2 + 2 plans (choix du proprietaire)
+- D'apres une autre adaptation STE (Ranx, "Shadow Of The Beast STE+ 512ko", YouTube) : moins de plans par couche,
+  priorite par la palette, un peu de tramage. Essais et mesures : docs/plaine-ste.md, docs/ecrans-ste.md.
+- **Jeu** : herbe et mur des lignes 175-199 en 2 + 2 plans (mur en 3 couleurs tramees au lieu de 7 : "un trade-off
+  acceptable") ; plaine entiere en combat 82 -> 84 % d'images a l'heure.
+- **Ecran de titre** : nuages qui defilent sous le logo (3 couleurs par bande, logo en 3 couleurs), gros dirigeable fixe
+  devant les nuages (plus derriere : trop cher), plus de lune, grand arbre a sa taille d'origine (montagnes en 3 couleurs
+  sur le titre seulement) ; 99,9 % des images a l'heure, marge ~5 000 cycles par image. Ecarte : dirigeable mobile, logo
+  plus grand (~0,06 et ~0,1 VBL de plus chacun : pas de marge).
+- Memoire du jeu complet : 119 Ko de plus (marge du tas 511 -> 392 Ko).

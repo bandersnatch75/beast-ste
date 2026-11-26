@@ -122,6 +122,101 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
   retouches des lignes quand la fenetre avance (une image sur 4) : 98,8 % ; entrees du bandeau fixe plus
   retouchees a chaque image ; couleurs du logo changees au plus toutes les 6 lignes (`TITRE_ECART`, chaque entree
   de la liste attend le debut de sa ligne) et arbre a 70 % : 100 %. Le menu : deux objets a la largeur des textes.
+- **Retenu le 2026-11-26 : titre en 2 + 2 plans, defaut du jeu** (`TITRE2P`, `T2_DEVANT`, `T2_ARBRE`, `MUR2P` valent
+  `ECRANS` ; docs/decisions.md). Nuages qui defilent, gros dirigeable devant eux, pas de lune, grand arbre entier, mur en 2 + 2
+  plans. Variantes gardees : `BEASTT2` (mesure : 996 / 997 images a 2 VBL), `BEASTTP` (profil), `BEASTT2V` (l'ancien titre :
+  997 / 998), `BEASTTK` (+ 10 000 cycles : 99,3 %). Les variantes d'essai citees plus bas (`BEASTT2C` a `BEASTT2J`,
+  `BEASTTP*`, `BEASTTK2-4`, `BEASTTG*`) sont retirees : leurs reglages sont dans le texte (`-DT2_OBJETS`, `-DT2_DEVANT=0`
+  avec `TITRE2P.BIN`, `-DT2_ARBRE=0`...). Zone 10 apres le titre, boucle titre / partie / mort / titre (`BEASTM`), puits
+  aller-retour (`BEASTPM`), fin de la zone 10 jusqu'au titre (`BEASTPT`) : verifies par captures.
+  Meme jour (demande du proprietaire) : le dirigeable change de place a chaque affichage du titre (nouvelle partie,
+  retour) : premier groupe de 0 a 16 (x = 0 a 256, par 16 px : toujours 4 groupes, meme cout par image ; `BEASTT2` 996 /
+  997), tire du compteur de VBL a l'entree (`g_vbl`), jamais deux fois le meme de suite ; pose dans les bandeaux par
+  `t2_bandeaux` (derriere le logo la ou il le croise). `TITRE_GROS_X` ne sert plus qu'a l'ancien titre.
+- **Essai : bandeau en 2 + 2 plans, nuages qui defilent sous le logo** (2026-11-26, variantes gardees, pas dans le jeu ;
+  suite de l'essai du mur, docs/plaine-ste.md). `-DTITRE2P=1`, donnees `TITRE2P.BIN` (`tools-py/make_titre2p.py
+  build/data sortie.bin [apercu.png]`, 26 Ko) ; variantes `BEASTT2C` (= BEASTT2), `BEASTTPC` (profil), `BEASTT2D` /
+  `BEASTTPD` (avec aussi l'herbe et le mur en 2 + 2 plans, `MUR2P`), `BEASTT2E` / `BEASTT2F` (= T2D sans la lune / sans
+  lune ni dirigeable : `-DT2_OBJETS`, 1 lune, 2 dirigeable).
+  - Lignes 0-84 (`t2_h` : jusqu'au bas du logo), un bandeau par tampon (`t2_bandeaux`, 3 x 15,5 Ko) : nuages dans les
+    plans 0-1, 3 couleurs par bande de nuages (le bleu dominant impose, sinon la bande du haut changeait de bleu ; 4-7
+    avant ; les pixels du gros dirigeable comptent dans le choix : bande 22-62 = 456 678 aaa), tramage ordonne fixe au
+    motif du ciel ; logo dans les plans 2-3, 3 couleurs (800 b66 ecc ; 5 avant, plus de reflets blancs), ecrit une
+    fois. Nuages recopies a chaque image par le Blitter (`ciel_2p`, compo.s : skew + FXSR pour le decalage fin, HOG une
+    ligne par transfert, comme objets.s) ; lune et gros dirigeable recomposes derriere eux (`ciel_objet`, compo.s :
+    seulement sur les pixels du bleu de la ligne ; lune tramee entre le bleu et 999, sinon invisible : 789/89a).
+  - Lignes 85-96 : mode B, le ciel d'origine (couleurs et defilement materiel). Changement de palette a la ligne 85 :
+    places 4-8 ecrites d'abord (le ciel d'origine les montre ; c'etait le rouge du logo : premiers pixels de la ligne
+    rouges).
+  - Le ciel du titre suit sa propre horloge (`t2_ciel_base`, un pas par tick modulo sa periode, 19200 en base : p0 des
+    bandes des lignes 0-96 remplace dans `composer`) : pas de saut quand la camera du titre recule (rebouclage).
+  - Essai ecarte : zones de palette coupees aux lignes du dirigeable (20-46) : couture visible dans les nuages a 47.
+
+  | ecran de titre (2000 ticks, son) | a 2 VBL | 3 VBL | objets (dont ciel) | mur |
+  |---|---|---|---|---|
+  | actuel (`BEASTT2`, `BEASTTP`) | **100 %** (997 / 998) | 0 | 0.43 | 0.26 + 0.06 |
+  | nuages, bandeau sur 97 lignes, sans lune ni dirigeable (premier essai) | 97.7 % | 22 | 0.83 | 0.27 + 0.06 |
+  | idem + herbe et mur en 2 + 2 plans | 99.9 % | 1 | 0.79 | 0.12 + 0.02 |
+  | nuages (lignes 0-84) + mur 2 + 2, sans lune ni dirigeable (`BEASTT2F`) | **99.9 %** (996 / 997) | 1 | | |
+  | + gros dirigeable (`BEASTT2E`) | 97 % | 29 | | |
+  | + lune et dirigeable (`BEASTT2D`, `BEASTTPD`) | 92 % | 75 | 1.11 | 0.13 + 0.02 |
+  | lune et dirigeable, mur en 4 plans (`BEASTT2C`, `BEASTTPC`) | 87 % | 123 | 1.09 | 0.28 + 0.06 |
+
+  Couts : nuages ~0,35 VBL par image (Blitter), lune + dirigeable ~0,3 (~120 cycles par groupe de 16 px, ~400 groupes ;
+  la lune les deux tiers, pour un croissant a peine visible). Le mur en 2 + 2 plans paie les nuages, pas les objets.
+- **Essai : grand arbre a sa taille d'origine en 2 + 2 plans** (2026-11-26, suite de l'essai precedent, demande du
+  proprietaire : arbre, mur et ciel anime ensemble). `-DT2_ARBRE=1` (avec `TITRE2P`), donnees `ARBRE2P.BIN`
+  (`tools-py/make_arbre2p.py build/data sortie.bin [apercu.png]`, 35 Ko) ; variantes `BEASTT2G` (tout : nuages, lune,
+  dirigeable, arbre, mur), `BEASTT2H` (sans lune ni dirigeable), `BEASTTPG` (profil), `BEASTTG1` / `BEASTTG2` (marge :
+  10 000 / 20 000 cycles de plus par image).
+  - Mesure d'avant (arbre a 70 % en 4 plans) : 0,31 VBL par image en moyenne (`BEASTTP` - `BEASTTPA`, sans l'arbre), ~0,45
+    quand il est a l'ecran (64 % du temps) ; a 100 % (surface x 2) : ~+0,45, impossible en 4 plans (marge du titre :
+    20 000 cycles, `BEASTTK2` 100 %, `BEASTTK3` 99 %, `BEASTTK4` 97 %).
+  - Lignes 85-174 du titre : decor dans les plans 0-1 (copie propre au titre ecrite dans `fond0` en entrant, la version 0
+    du fond remise en sortant : `a2_decor`), 3 places de la palette d'origine par zone (85-90, 91-96, 97-169, 170-174 :
+    le degrade derriere les pitons garde ses lignes ; les autres places tramees, ecart jusqu'a 3 crans : montagnes 876
+    entre a98 et 766) ; arbre 128 x 105 (lignes 70-174, le haut derriere le bandeau du logo) dans les plans 2-3, ses 3
+    couleurs (442 331 553). Par image et par bande de lignes, dans le tampon : rectangle precedent a zero, puis l'arbre
+    copie au Blitter avec son decalage fin (`plans23`, compo.s : sans masque ni sauvegarde). Menu : place 4 (decor 0 +
+    arbre 1 : jamais affichee par eux), objet 4 plans dessine par-dessus.
+
+  | ecran de titre (2000 ticks, son) | a 2 VBL | 3 VBL |
+  |---|---|---|
+  | actuel (`BEASTT2`) : ciel fige, arbre a 70 % | 100 % (997 / 998) | 0 |
+  | **tout en 2 + 2 plans** (`BEASTT2G`) : nuages, lune, dirigeable, arbre a 100 %, mur | **99.9 %** (995 / 996) | 1 |
+  | idem sans lune ni dirigeable (`BEASTT2H`) | 99.9 % (996 / 997) | 1 |
+  | `BEASTT2G` + 10 000 / 20 000 cycles par image (`BEASTTG1` / `BEASTTG2`) | 99.7 % / 97 % | |
+
+  Profil (`BEASTTPG`) : objets 1,12 VBL (nuages, lune, dirigeable, arbre, menu), effacement 0,04 (menu seul), mur 0,13 +
+  0,02. L'arbre en 2 + 2 plans coute moins a 100 % qu'en 4 plans a 70 % : c'est lui qui paie la lune et le dirigeable.
+  - **Haut de l'arbre** (lignes 70-84, signale par le proprietaire : coupe net sous le bandeau du logo ; l'original le
+    fait passer derriere le titre, visible entre les lettres) : dessine a chaque image dans le bandeau du tampon
+    (`a2_haut`, `arbre_haut` de compo.s : la ou le logo est transparent, plans 2-3 = l'arbre, plans 0-1 a zero ; places
+    4, 8, 12 du bandeau, jamais affichees par les nuages = ses couleurs ; rectangle precedent : plans 2-3 du logo seul,
+    `a2_logo`). Raccord invisible a la ligne 85. Cout : la marge ne suffit plus pour tout garder :
+
+  | avec le haut de l'arbre (2000 ticks, son) | a 2 VBL | 3 VBL |
+  |---|---|---|
+  | nuages, lune, dirigeable, arbre, mur (`BEASTT2G`) | 92 % (880 / 958) | 78 |
+  | sans la lune (`BEASTT2I`) | 97 % (952 / 982) | 30 |
+  | sans lune ni dirigeable (`BEASTT2H`) | **99.9 %** (996 / 997) | 1 |
+- **Dirigeable devant les nuages** (2026-11-26, choix du proprietaire : plus de lune). `-DT2_DEVANT=1`, `TITRE2D.BIN`
+  (`DEVANT=1 tools-py/make_titre2p.py`) ; variantes `BEASTT2J` (nuages, dirigeable devant, arbre entier, mur ; sans la
+  lune), `BEASTTGJ` (marge : + 10 000 cycles). Le gros dirigeable est fixe dans les plans 2-3 des bandeaux, comme le
+  logo (derriere lui la ou il le recouvre), ses 3 bleus d'origine (345 456 567) dans les places 4, 8, 12 de ses lignes
+  (nuages 0 : jamais affichees par eux) ; il ne compte plus dans le choix des couleurs des nuages (bande 22-62 : 678 999
+  bbb, comme sans lui). Par image, apres les nuages : ses pixels a zero dans les plans 0-1 (`masquer_01`, compo.s : un
+  `and.l` par groupe non vide, liste faite au chargement). Devant les nuages au lieu de derriere (l'original : derriere).
+  Optimisations du meme jour : l'arbre n'efface plus de son rectangle precedent que ce que sa nouvelle copie ne recouvre
+  pas (elle ecrit tous ses groupes) ; `arbre_haut` saute les groupes sans pixel de l'arbre.
+
+  | titre (2000 ticks, son) | a 2 VBL | 3 VBL |
+  |---|---|---|
+  | dirigeable derriere les nuages (`BEASTT2I`) | 97 % | 30 |
+  | dirigeable devant, effacement en C | 99.0 % | 10 |
+  | + `masquer_01` (assembleur) | 99.3 % | 7 |
+  | + effacement partiel de l'arbre (`BEASTT2J`) | **99.9 %** (996 / 997) | 1 |
+  | `BEASTT2J` + 10 000 cycles par image (`BEASTTGJ`) | 99.3 % | 7 |
 - **Rebouclage sans saut** : la camera du titre recule avant la zone 4 (sinon, montagnes qui sautaient a une autre
   position toutes les ~60 s, signale par le proprietaire) d'un multiple de la periode du decor visible sous le
   bandeau (`titre_periode` : decalage d'une bande (base num + P) / den mod 320, periode 320 den / pgcd(num,

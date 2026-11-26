@@ -417,3 +417,347 @@ _retoucher_lignes:
 .rl_fin:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
+
+; --------------------------------------------------------------
+; void herbe_2p(const compo_t *cfg) : MUR2P (plaine.cpp) : plans 0-1 de l herbe dans le ruban du mur
+;   (lignes 179-199 : 21 groupes par ligne, plans 2-3 du mur laisses) ; source : CF_BANDES comme composer_code,
+;   pas entre deux lignes du fond : celui de _fond_pas_lignes
+; --------------------------------------------------------------
+	.globl	_herbe_2p
+_herbe_2p:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	CF_DST(a6),a3
+	move.w	_fond_pas_lignes+2,d5
+	ext.l	d5
+	move.w	CF_NBANDES(a6),d2
+	subq.w	#1,d2
+	bmi	h2_fin
+	lea	CF_BANDES(a6),a6
+h2_bande:
+	move.w	(a6),d7
+	subq.w	#1,d7
+	move.l	4(a6),a4
+	addq.l	#8,a6
+h2_ligne:
+	move.l	a4,a0
+	move.l	a3,a1
+	move.l	(a0),(a1)
+	move.l	8(a0),8(a1)
+	move.l	16(a0),16(a1)
+	move.l	24(a0),24(a1)
+	move.l	32(a0),32(a1)
+	move.l	40(a0),40(a1)
+	move.l	48(a0),48(a1)
+	move.l	56(a0),56(a1)
+	move.l	64(a0),64(a1)
+	move.l	72(a0),72(a1)
+	move.l	80(a0),80(a1)
+	move.l	88(a0),88(a1)
+	move.l	96(a0),96(a1)
+	move.l	104(a0),104(a1)
+	move.l	112(a0),112(a1)
+	move.l	120(a0),120(a1)
+	move.l	128(a0),128(a1)
+	move.l	136(a0),136(a1)
+	move.l	144(a0),144(a1)
+	move.l	152(a0),152(a1)
+	move.l	160(a0),160(a1)
+	add.l	d5,a4
+	lea	RUBAN_LIGNE(a3),a3
+	dbra	d7,h2_ligne
+	dbra	d2,h2_bande
+h2_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void ciel_2p(const ciel2_t *c) : TITRE2P (src/ecrans.inl) : nuages du bandeau du titre, plans 0-1, par le
+;   Blitter (decalage fin par le skew) ; plans 2-3 (logo) laisses. ciel2_t : w nombre de bandes, w (libre), puis par
+;   bande : l source (ciel 2 plans : 40 groupes de 4 octets par ligne, groupe du premier mot), l destination (bandeau,
+;   160 octets par ligne), w lignes, w decalage s (0-15 : pixels a gauche). Mode HOG, une ligne par transfert
+;   (~170 cycles : la liste d'affichage attend au plus ce temps, comme objets.s).
+; --------------------------------------------------------------
+C2_XI	=	$ffff8a20
+C2_YI	=	$ffff8a22
+C2_SRC	=	$ffff8a24
+C2_EM1	=	$ffff8a28
+C2_DXI	=	$ffff8a2e
+C2_DYI	=	$ffff8a30
+C2_DST	=	$ffff8a32
+C2_XC	=	$ffff8a36
+C2_YC	=	$ffff8a38
+C2_HOP	=	$ffff8a3a
+C2_CTRL	=	$ffff8a3c
+C2_SKEW	=	$ffff8a3d
+
+	.globl	_ciel_2p
+_ciel_2p:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.w	(a6),d2				; bandes
+	subq.w	#1,d2
+	bmi	c2_fin
+	addq.l	#4,a6
+	moveq	#-1,d0
+	move.w	d0,C2_EM1.w
+	move.w	d0,C2_EM1+2.w
+	move.w	d0,C2_EM1+4.w
+	move.w	#4,C2_XI.w
+	move.w	#8,C2_DXI.w
+	move.w	#8,C2_DYI.w			; (19 x 8 + 8 = 160)
+	move.w	#20,C2_XC.w
+	move.w	#$0203,C2_HOP.w			; source seule, copie
+	lea	C2_YC.w,a5
+	lea	C2_CTRL.w,a4
+c2_bande:
+	move.l	(a6)+,a0			; source
+	move.l	(a6)+,a1			; destination
+	move.w	(a6)+,d3			; lignes
+	move.w	(a6)+,d4			; s
+	beq.s	c2_s0
+	moveq	#16,d5
+	sub.w	d4,d5
+	or.w	#$80,d5				; FXSR, skew 16 - s : (mot j << s) | (mot j + 1 >> 16 - s)
+	move.w	#80,d6				; 21 lectures : 20 x 4 + 80 = 160
+	bra.s	c2_plans
+c2_s0:	moveq	#0,d5
+	move.w	#84,d6				; 20 lectures : 19 x 4 + 84
+c2_plans:
+	move.b	d5,C2_SKEW.w
+	move.w	d6,C2_YI.w
+	moveq	#1,d7				; plan 0, puis 1
+c2_plan:
+	move.l	a0,C2_SRC.w
+	move.l	a1,C2_DST.w
+	move.w	d3,d1
+	subq.w	#1,d1
+c2_ligne:
+	move.w	#1,(a5)
+	move.b	#$c0,(a4)			; HOG, une ligne (les adresses continuent)
+	dbra	d1,c2_ligne
+	addq.l	#2,a0
+	addq.l	#2,a1
+	dbra	d7,c2_plan
+	dbra	d2,c2_bande
+c2_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void *ciel_objet(u8 *dst, const u16 *d, long h) : TITRE2P : lune ou dirigeable derriere les nuages (plans 0-1
+;   du bandeau, seulement sur le bleu du ciel), h lignes a partir de dst (160 octets par ligne). Par ligne : n, e0, e1
+;   (bits de la valeur du bleu : 0 ou $ffff), puis n groupes : octet dans la ligne, masque, plan 0, plan 1. Rend
+;   l'adresse apres les donnees de l'objet.
+; --------------------------------------------------------------
+	.globl	_ciel_objet
+_ciel_objet:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a2
+	move.l	ARGS+4(sp),a0
+	move.l	ARGS+8(sp),d6
+	subq.w	#1,d6
+	bmi.s	co_fin
+co_ligne:
+	move.w	(a0)+,d5
+	move.w	(a0)+,d4			; e0
+	move.w	(a0)+,d3			; e1
+	subq.w	#1,d5
+	bmi.s	co_suite
+co_groupe:
+	move.w	(a0)+,d0
+	lea	(a2,d0.w),a1
+	move.w	(a1),d0				; plans 0-1 des nuages
+	move.w	2(a1),d1
+	move.w	d0,d2				; m = masque & (pixels de la valeur du bleu)
+	eor.w	d4,d2
+	move.w	d1,d7
+	eor.w	d3,d7
+	or.w	d7,d2
+	not.w	d2
+	and.w	(a0)+,d2
+	move.w	(a0)+,d7			; p ^= (p ^ objet) & m
+	eor.w	d0,d7
+	and.w	d2,d7
+	eor.w	d7,d0
+	move.w	d0,(a1)+
+	move.w	(a0)+,d7
+	eor.w	d1,d7
+	and.w	d2,d7
+	eor.w	d7,d1
+	move.w	d1,(a1)
+	dbra	d5,co_groupe
+co_suite:
+	lea	160(a2),a2
+	dbra	d6,co_ligne
+co_fin:
+	move.l	a0,d0
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void plans23(const plans23_t *p) : T2_ARBRE (src/ecrans.inl) : plans 2-3 d'un rectangle d'une copie du fond
+;   (fond0b, 320 octets par ligne), par le Blitter : copie decalee de s pixels vers la droite (source a 2 plans, un
+;   groupe vide de chaque cote : FXSR) ou mise a zero (op 0). plans23_t : l source (groupe precedant le premier mot),
+;   l destination (plan 2 du premier groupe), w lignes, w mots par ligne et par plan (n), w s, w octets par ligne de la
+;   source, w op (0 zero, 3 copie). HOG, une ligne par transfert (comme objets.s).
+; --------------------------------------------------------------
+P23_SRC	=	0
+P23_DST	=	4
+P23_N	=	8
+P23_MOTS =	10
+P23_S	=	12
+P23_SPAS =	14
+P23_OP	=	16
+
+	.globl	_plans23
+_plans23:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.w	P23_MOTS(a6),d3			; n
+	ble	p23_fin
+	move.w	P23_N(a6),d4
+	ble	p23_fin
+	moveq	#-1,d0
+	move.w	d0,C2_EM1.w
+	move.w	d0,C2_EM1+2.w
+	move.w	d0,C2_EM1+4.w
+	move.w	#4,C2_XI.w
+	move.w	P23_SPAS(a6),d0			; source : n + 1 lectures, n x 4 octets avant le saut de ligne
+	move.w	d3,d1
+	add.w	d1,d1
+	add.w	d1,d1
+	sub.w	d1,d0
+	move.w	d0,C2_YI.w
+	move.w	#8,C2_DXI.w
+	move.w	#320+8,d0			; destination : 320 - 8 (n - 1)
+	move.w	d3,d1
+	lsl.w	#3,d1
+	sub.w	d1,d0
+	move.w	d0,C2_DYI.w
+	move.w	d3,C2_XC.w
+	move.w	P23_S(a6),d0
+	or.w	#$80,d0				; FXSR, skew s
+	move.b	d0,C2_SKEW.w
+	tst.w	P23_OP(a6)
+	beq.s	p23_zero
+	move.w	#$0203,C2_HOP.w			; source seule, copie
+	bra.s	p23_go
+p23_zero:
+	move.w	#$0000,C2_HOP.w			; zero (ni source ni destination lues)
+p23_go:
+	move.l	P23_SRC(a6),a0
+	move.l	P23_DST(a6),a1
+	lea	C2_YC.w,a5
+	lea	C2_CTRL.w,a4
+	moveq	#1,d7				; plan 2, puis 3
+p23_plan:
+	move.l	a0,C2_SRC.w
+	move.l	a1,C2_DST.w
+	move.w	d4,d1
+	subq.w	#1,d1
+p23_ligne:
+	move.w	#1,(a5)
+	move.b	#$c0,(a4)
+	dbra	d1,p23_ligne
+	addq.l	#2,a0
+	addq.l	#2,a1
+	dbra	d7,p23_plan
+p23_fin:
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void arbre_haut(const haut_t *p) : T2_ARBRE (src/ecrans.inl) : haut du grand arbre dans le bandeau du titre
+;   (lignes au-dessus de t2_h : nuages dans les plans 0-1, logo dans les plans 2-3), derriere le logo : la ou le logo est
+;   transparent, plans 2-3 = l'arbre (valeur w), plans 0-1 a zero (places 4, 8, 12 : les couleurs de l'arbre). haut_t :
+;   l source (groupe precedant le premier mot : plan 2, plan 3), l destination (premier groupe, ligne 0), w lignes,
+;   w groupes, w s (decalage vers la droite), w octets par ligne de la source.
+; --------------------------------------------------------------
+H_SRC	=	0
+H_DST	=	4
+H_N	=	8
+H_G	=	10
+H_S	=	12
+H_SPAS	=	14
+
+	.globl	_arbre_haut
+_arbre_haut:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	ARGS(sp),a6
+	move.l	H_SRC(a6),a4
+	move.l	H_DST(a6),a5
+	move.w	H_S(a6),d5
+	move.w	H_N(a6),a2			; lignes
+	bra.s	ah_test
+ah_ligne:
+	move.l	a4,a0
+	move.l	a5,a1
+	move.w	(a0)+,d2			; groupe precedent : en haut des registres
+	move.w	(a0)+,d3
+	swap	d2
+	swap	d3
+	move.w	H_G(a6),d4
+	subq.w	#1,d4
+	bmi.s	ah_suite
+ah_groupe:
+	move.w	(a0)+,d2
+	move.w	(a0)+,d3
+	move.l	d2,d6				; groupe sans pixel de l'arbre (ce groupe et le precedent vides) : rien
+	or.l	d3,d6
+	beq.s	ah_vide
+	move.w	4(a1),d0			; logo
+	move.w	6(a1),d1
+	move.w	d0,d7
+	or.w	d1,d7
+	not.w	d7				; ~ logo
+	move.l	d2,d6
+	lsr.l	d5,d6
+	and.w	d7,d6				; arbre (plan 2) hors du logo
+	or.w	d6,d0
+	move.w	d6,a3
+	move.l	d3,d6
+	lsr.l	d5,d6
+	and.w	d7,d6
+	or.w	d6,d1
+	move.w	a3,d7
+	or.w	d6,d7
+	not.w	d7				; ~ (pixels de l'arbre affiches)
+	and.w	d7,(a1)
+	and.w	d7,2(a1)
+	move.w	d0,4(a1)
+	move.w	d1,6(a1)
+ah_vide:
+	addq.l	#8,a1
+	swap	d2
+	swap	d3
+	dbra	d4,ah_groupe
+ah_suite:
+	add.w	H_SPAS(a6),a4
+	lea	160(a5),a5
+ah_test:
+	move.w	a2,d0
+	subq.w	#1,a2
+	tst.w	d0
+	bgt.s	ah_ligne
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; --------------------------------------------------------------
+; void masquer_01(u8 *bande, const u16 *liste) : T2_DEVANT (src/ecrans.inl) : plans 0-1 a zero sous le gros
+;   dirigeable (devant les nuages). liste : n, puis n x (w octet dans le bandeau, l masque des plans 0-1).
+; --------------------------------------------------------------
+	.globl	_masquer_01
+_masquer_01:
+	move.l	4(sp),a1
+	move.l	8(sp),a0
+	move.w	(a0)+,d1
+	subq.w	#1,d1
+	bmi.s	m01_fin
+m01_groupe:
+	move.w	(a0)+,d0
+	move.l	(a0)+,d2
+	and.l	d2,(a1,d0.w)
+	dbra	d1,m01_groupe
+m01_fin:
+	rts

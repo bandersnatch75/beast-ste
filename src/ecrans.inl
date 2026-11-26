@@ -1020,7 +1020,7 @@ static u8 arbre_e[OB_ENTREE], menu_e[2][OB_ENTREE];			// entrees d'objet (format
 static const u8 *arbre_base;
 static s16 arbre_y;
 static const u16 *arbre_coul;					// 3 couleurs (places 9-11 sous le bandeau)
-static const s16 MENU_PLACE = 12;				// texte du menu sous le bandeau : place libre (pas de premier plan), gris
+static const s16 MENU_PLACE = T2_ARBRE ? 4 : 12;	// (T2_ARBRE : place 4, decor 0 + arbre 1 : jamais affichee par eux)				// texte du menu sous le bandeau : place libre (pas de premier plan), gris
 static const u16 MENU_GRIS = 0xccc;				//  999 comme beast-falcon (mot STE : bit de poids faible en bit 3)
 // lune (beast-falcon dessiner_ciel) : fixe, dans le bandeau, derriere les nuages (sur le bleu du ciel seulement) et le
 // logo ; couleurs : les places 1-8 les plus proches sur chaque ligne ; dessinee une fois. (Dirigeables : pas pour
@@ -1039,6 +1039,346 @@ static u8 *menu_obj[2];
 static s16 menu_y, menu_x[2];
 
 static inline u16 tl_mot(s16 k) { return *(const u16 *)(titre_logo + 2 * k); }
+
+#if TITRE2P
+// Ecran de titre en 2 + 2 plans (2026-11-26, defaut du jeu ; tools-py/make_titre2p.py, docs/ecrans-ste.md) : nuages dans les plans 0-1 (3 couleurs par bande),
+// logo dans les plans 2-3 (3 couleurs), priorite du logo par la palette. Un bandeau par tampon d'image : le logo y est
+// ecrit une fois (titre_entrer), les nuages recopies a chaque image par le Blitter avec le decalage de leur bande
+// (ciel_2p, compo.s) : ils defilent sous le logo ; la lune et le gros dirigeable recomposes derriere eux (ciel_objet,
+// compo.s : seulement sur le bleu du ciel). Lignes du ciel sous le logo (t2_h a TITRE_BANDE - 1) : mode B, le ciel
+// d'origine. Le ciel suit sa propre horloge (t2_ciel_base, modulo sa periode t2_per) : pas de saut au retour de la
+// camera du titre.
+struct ciel2_bande_t { const u8 *src; u8 *dst; s16 n, s; };
+struct ciel2_t { s16 nb, libre; ciel2_bande_t b[8]; };
+extern "C" void ciel_2p(const ciel2_t *c);
+extern "C" const u16 *ciel_objet(u8 *dst, const u16 *d, long h);
+#ifndef T2_OBJETS
+#define T2_OBJETS (T2_DEVANT ? 0 : 3)			// objets du ciel recomposes derriere les nuages : 1 la lune, 2 le gros dirigeable
+												//  (defaut : aucun ; le dirigeable est devant, T2_DEVANT)
+#endif
+#if T2_DEVANT
+// gros dirigeable devant les nuages (make_titre2p.py, DEVANT=1) : dans les plans 2-3 des bandeaux, derriere le logo (la
+// ou le logo est transparent), ses bleus dans les places 4, 8, 12 de ses lignes ; a chaque image, apres les nuages, ses
+// pixels visibles remis a zero dans les plans 0-1 (t2_devant_masque : un mot par groupe)
+static const u16 *t2_devant;					// y, h, premier groupe, groupes, puis h x groupes x (masque, plan 2, plan 3)
+static u16 *t2_devant_masque;
+extern "C" void masquer_01(u8 *bande, const u16 *liste);
+#endif
+static s16 t2_h;								// lignes du bandeau (logo : y + h)
+static u16 t2_per;								// periode du ciel des lignes 0 a TITRE_BANDE - 1 (en base)
+static const u8 *t2_dat;						// TITRE2P.BIN : en-tete (ng, h, x, y du logo), PAL, CIEL, LOGO
+static u8 *t2_bande[NB_TAMPONS];
+static inline const u16 *t2_pal() { return (const u16 *)(t2_dat + 8); }
+static inline const u8 *t2_ciel() { return t2_dat + 8 + 32L * TITRE_BANDE; }
+static inline const u32 *t2_logo() { return (const u32 *)(t2_dat + 8 + 32L * TITRE_BANDE + 160L * TITRE_BANDE); }
+static inline const u16 *t2_objets_d()
+{
+	const u16 *h = (const u16 *)t2_dat;
+	return (const u16 *)(t2_logo() + (long)h[0] * h[1]);
+}
+
+#if T2_ARBRE
+// Grand arbre a sa taille d'origine (tools-py/make_arbre2p.py, ARBRE2P.BIN) : lignes 85-174 du titre en 2 + 2 plans,
+// le decor (copie propre au titre dans fond0, remise en sortant) dans les plans 0-1, l'arbre dans les plans 2-3 des
+// copies du fond (fond0b) : par bande de lignes, son rectangle precedent dans ce tampon mis a zero, puis l'arbre copie
+// a sa nouvelle place (plans23, compo.s : Blitter, decalage fin, sans masque ni sauvegarde).
+struct plans23_t { const u8 *src; u8 *dst; s16 n, mots, s, spas, op; };
+extern "C" void plans23(const plans23_t *p);
+static const u8 *a2_dat;						// ARBRE2P.BIN : en-tete (y0, lignes, TW, TH, haut), PAL, FOND, ARBRE
+static inline u16 a2_mot(s16 k) { return ((const u16 *)a2_dat)[k]; }
+static inline const u16 *a2_pal() { return (const u16 *)(a2_dat + 10); }
+static inline const u8 *a2_fond() { return a2_dat + 10 + 32L * a2_mot(1); }
+static inline const u8 *a2_arbre() { return a2_fond() + 320L * a2_mot(1); }
+static s16 a2_prec[NB_TAMPONS][16][2];			// par tampon et par bande : premier groupe et nombre de mots ecrits
+// haut de l'arbre (lignes du haut de l'arbre a t2_h - 1) : dans le bandeau, derriere le logo (comme l'original : l'arbre
+// passe derriere le titre) ; places 4, 8, 12 du bandeau (nuages 0 : jamais affichees par eux) = ses couleurs
+struct haut_t { const u8 *src; u8 *dst; s16 n, g, s, spas; };
+extern "C" void arbre_haut(const haut_t *p);
+static u8 *a2_logo;								// plans du bandeau sur ces lignes avant l'arbre (logo seul)
+static s16 a2_hprec[NB_TAMPONS][2];				// par tampon : premier groupe et groupes ecrits
+#endif
+
+static bool t2_charger()
+{
+	long t;
+	t2_dat = lire_fichier(T2_DEVANT ? "TITRE2D.BIN" : "TITRE2P.BIN", &t);
+	if (!t2_dat)
+		return false;
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		if (!(t2_bande[b] = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2)))
+			return false;
+	const u16 *h = (const u16 *)t2_dat;
+	t2_h = (s16)(h[3] + h[1]);
+	s32 per = 1;								// (comme titre_periode, lignes du ciel)
+	for (s16 y = 0; y < TITRE_BANDE; y++)
+	{
+		const u16 *p = &phases[3 * y];
+		s32 t = 320L * p[2] / pgcd(p[0], 320L * p[2]);
+		per = per / pgcd(per, t) * t;
+	}
+	t2_per = (u16)per;
+#if T2_DEVANT
+	{
+		const u16 *d = t2_objets_d();			// (apres la lune et le dirigeable de derriere : leurs lignes sautees)
+		s16 n = (s16)*d++;
+		for (s16 i = 0; i < n; i++)
+		{
+			s16 hh = (s16)d[1];
+			d += 2;
+			for (s16 l = 0; l < hh; l++)
+				d += 3 + 4 * d[0];
+		}
+		t2_devant = d;
+		t2_devant_masque = (u16 *)alloc(2L + 6L * d[1] * d[3]);	// (n, puis octet et masque des plans 0-1 par groupe)
+		if (!t2_devant_masque)
+			return false;
+	}
+#endif
+#if T2_ARBRE
+	a2_dat = lire_fichier("ARBRE2P.BIN", &t);
+	a2_logo = (u8 *)alloc(16L * BANDEAU_LIGNE);
+	if (!a2_dat || !a2_logo)
+		return false;
+#endif
+	return true;
+}
+
+// bandeaux des 3 tampons : plans 0-1 a zero (les nuages : a chaque image), plans 2-3 : le logo
+static void t2_bandeaux()
+{
+	const u16 *h = (const u16 *)t2_dat;
+	s16 ng = (s16)h[0], lh = (s16)h[1], x = (s16)h[2], y0 = (s16)h[3];
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		u32 *d = (u32 *)t2_bande[b];
+		for (s16 k = 0; k < TITRE_BANDE * BANDEAU_LIGNE / 4; k++)
+			d[k] = 0;
+		const u32 *s = t2_logo();
+		for (s16 y = 0; y < lh; y++)
+		{
+			u32 *l = (u32 *)(t2_bande[b] + (long)BANDEAU_LIGNE * (y0 + y) + (x >> 1) + 4);
+			for (s16 g = 0; g < ng; g++, l += 2)
+				*l = *s++;
+		}
+		bandeau[b] = t2_bande[b];
+	}
+#if T2_DEVANT
+	{
+		// position du dirigeable : une autre a chaque affichage du titre (demande du proprietaire), au groupe de 16 px pres
+		// (meme nombre de groupes, donc meme cout par image) ; hasard : le compteur de VBL a l'entree (temps passe en jeu,
+		// au chargement...), jamais deux fois la meme de suite
+		static s16 gx_prec = -1;
+		s16 g0 = (s16)t2_devant[2], gn = (s16)t2_devant[3];
+		s16 npos = 20 - gn + 1;					// premiers groupes possibles : 0 a 20 - gn
+		u16 r = (u16)g_vbl;
+		r ^= (u16)(r >> 7);
+		s16 gx = (s16)(r % (u16)npos);
+		if (gx == gx_prec)
+			gx = (s16)((gx + 1 + (r >> 4) % (u16)(npos - 1)) % npos);
+		gx_prec = gx;
+		g0 += gx;
+		s16 dy = (s16)t2_devant[0], dh = (s16)t2_devant[1];
+		const u16 *s = t2_devant + 4;
+		u16 *cm = t2_devant_masque + 1;
+		u16 nm = 0;
+		for (s16 y = 0; y < dh; y++)
+			for (s16 g = 0; g < gn; g++, s += 3)
+			{
+				u16 *d0 = (u16 *)(t2_bande[0] + (long)BANDEAU_LIGNE * (dy + y) + 8 * (g0 + g));
+				u16 m = (u16)(s[0] & ~(d0[2] | d0[3]));	// hors du logo
+				if (m)
+				{
+					*cm++ = (u16)(BANDEAU_LIGNE * (dy + y) + 8 * (g0 + g));
+					*cm++ = (u16)~m;
+					*cm++ = (u16)~m;
+					nm++;
+				}
+				for (s16 b = 0; b < NB_TAMPONS; b++)
+				{
+					u16 *d = (u16 *)(t2_bande[b] + (long)BANDEAU_LIGNE * (dy + y) + 8 * (g0 + g));
+					d[2] |= (u16)(s[1] & m);
+					d[3] |= (u16)(s[2] & m);
+				}
+			}
+		t2_devant_masque[0] = nm;
+	}
+#endif
+}
+
+// nuages du tampon b : chaque bande des lignes 0-96 a son decalage de l'image (p0 : premier pixel affiche)
+#if T2_ARBRE
+// decor des lignes 85-174 : fond0 (copie du titre, ou celle d'origine : version 0 du fond), puis les copies fond0b
+static void a2_decor(bool titre)
+{
+	s16 y0 = (s16)a2_mot(0), n = (s16)a2_mot(1);
+	for (s16 y = 0; y < n; y++)
+	{
+		u32 *d = (u32 *)(fond0 + (s32)FOND0_LIGNE * (y0 + y));
+		const u32 *sr = titre ? (const u32 *)(a2_fond() + 320L * y) : (const u32 *)(fond + (s32)(y0 + y) * FOND_PAS);
+		for (s16 k = 0; k < FOND0_LIGNE / 4; k++)
+			d[k] = sr[k];
+	}
+	recopier_fond0b();
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+	{
+		for (s16 k = 0; k < 16; k++)
+			a2_prec[b][k][1] = 0;
+		a2_hprec[b][1] = 0;
+	}
+	s16 ty = (s16)a2_mot(4);
+	if (titre && ty < t2_h)						// bandeau (logo seul, t2_bandeaux vient de l'ecrire) : ses lignes ou passe
+	{											//  le haut de l'arbre
+		const u32 *sr = (const u32 *)(t2_bande[0] + (long)BANDEAU_LIGNE * ty);
+		u32 *d = (u32 *)a2_logo;
+		for (s16 k = 0; k < (t2_h - ty) * BANDEAU_LIGNE / 4; k++)
+			d[k] = sr[k];
+	}
+}
+
+// haut de l'arbre dans le bandeau du tampon b (apres les nuages : ils ont reecrit les plans 0-1)
+static void a2_haut(s16 b, s16 x)
+{
+	s16 tw = (s16)a2_mot(2), ty = (s16)a2_mot(4), n = t2_h - ty;
+	if (n <= 0)
+		return;
+	u8 *ligne = t2_bande[b] + (long)BANDEAU_LIGNE * ty;
+	s16 *pr = a2_hprec[b];
+	for (s16 y = 0; y < n && pr[1] > 0; y++)	// rectangle precedent : plans 2-3 du logo seul
+	{
+		u32 *d = (u32 *)(ligne + (long)BANDEAU_LIGNE * y + 8 * pr[0] + 4);
+		const u32 *sr = (const u32 *)(a2_logo + (long)BANDEAU_LIGNE * y + 8 * pr[0] + 4);
+		for (s16 g = 0; g < pr[1]; g++)
+			d[2 * g] = sr[2 * g];
+	}
+	pr[1] = 0;
+	if (x <= -16 * tw || x >= 320)
+		return;
+	s16 dg = x >> 4, g = tw + 1, c = 0;
+	if (dg < 0)
+	{
+		c = -dg;
+		g -= c;
+		dg = 0;
+	}
+	if (dg + g > 20)
+		g = 20 - dg;
+	if (g <= 0)
+		return;
+	static haut_t h;
+	h.src = a2_arbre() + (long)c * 4;
+	h.dst = ligne + 8 * dg;
+	h.n = n;
+	h.g = g;
+	h.s = x & 15;
+	h.spas = (s16)(4 * (tw + 2));
+	arbre_haut(&h);
+	pr[0] = dg;
+	pr[1] = g;
+}
+
+// l'arbre dans le tampon b (x : ecran ; p0 : premier pixel affiche de chaque bande)
+static void a2_dessiner(s16 b, const s16 *p0, s16 x)
+{
+	s16 y0 = (s16)a2_mot(0), tw = (s16)a2_mot(2), th = (s16)a2_mot(3), ty = (s16)a2_mot(4);
+	s16 haut = ty > y0 ? ty : y0;
+	static plans23_t p;
+	for (s16 k = 0; k < nb_bandes; k++)
+	{
+		s16 l0 = bandes_y0[k], l1 = bandes_y0[k + 1];
+		if (l0 < haut)
+			l0 = haut;
+		if (l1 > ty + th)
+			l1 = ty + th;
+		if (l0 >= l1)
+			continue;
+		u8 *ligne = fond0b[b] + off_fond0[l0] + 4;	// (plan 2)
+		s16 *pr = a2_prec[b][k];
+		s16 X = p0[k] + x, dg = X >> 4, n = tw + 1, c = 0, wg0 = p0[k] >> 4;
+		if (x <= -16 * tw || x >= 320)
+			n = 0;
+		if (dg < wg0)
+		{
+			c = wg0 - dg;
+			n -= c;
+			dg = wg0;
+		}
+		if (dg + n > wg0 + 21)
+			n = wg0 + 21 - dg;
+		if (n < 0)
+			n = 0;
+		if (pr[1] > 0)								// rectangle precedent : a zero, sauf ce que la nouvelle copie
+		{											//  recouvre (elle ecrit tous ses groupes, transparents compris)
+			s16 a = pr[0], z = pr[0] + pr[1];		// [a, z[ moins [dg, dg + n[ : a gauche, a droite
+			s16 morceaux[2][2];
+			morceaux[0][0] = a;
+			morceaux[0][1] = n ? (dg < z ? dg : z) : z;
+			morceaux[1][0] = n ? (s16)(dg + n > a ? dg + n : a) : z;
+			morceaux[1][1] = z;
+			for (s16 i = 0; i < 2; i++)
+				if (morceaux[i][1] > morceaux[i][0])
+				{
+					p.dst = ligne + 8 * morceaux[i][0];
+					p.n = l1 - l0;
+					p.mots = morceaux[i][1] - morceaux[i][0];
+					p.s = 0;
+					p.spas = 0;
+					p.op = 0;
+					plans23(&p);
+				}
+			pr[1] = 0;
+		}
+		if (n <= 0)
+			continue;
+		p.src = a2_arbre() + ((s32)(l0 - ty) * (tw + 2) + c) * 4;
+		p.dst = ligne + 8 * dg;
+		p.n = l1 - l0;
+		p.mots = n;
+		p.s = X & 15;
+		p.spas = (s16)(4 * (tw + 2));
+		p.op = 3;
+		plans23(&p);
+		pr[0] = dg;
+		pr[1] = n;
+	}
+}
+#endif
+
+static void t2_nuages(s16 b, const s16 *p0)
+{
+	static ciel2_t c;
+	c.nb = 0;
+	for (s16 k = 0; k < nb_bandes; k++)
+	{
+		s16 y0 = bandes_y0[k], y1 = bandes_y0[k + 1];
+		if (y0 >= t2_h)
+			break;
+		if (y1 > t2_h)
+			y1 = t2_h;
+		s16 o = p0[k];
+		ciel2_bande_t &e = c.b[c.nb++];
+		e.src = t2_ciel() + 160L * y0 + 4 * (o >> 4);
+		e.dst = t2_bande[b] + (long)BANDEAU_LIGNE * y0;
+		e.n = y1 - y0;
+		e.s = o & 15;
+	}
+	ciel_2p(&c);
+#if T2_DEVANT
+	masquer_01(t2_bande[b], t2_devant_masque);
+#endif
+	const u16 *d = t2_objets_d();				// lune, gros dirigeable : derriere les nuages
+	s16 n = (s16)*d++;
+	for (s16 i = 0; i < n; i++)
+	{
+		s16 y = (s16)d[0], h = (s16)d[1];
+		d += 2;
+		if ((T2_OBJETS >> i) & 1)
+			d = ciel_objet(t2_bande[b] + (long)BANDEAU_LIGNE * y, d, h);
+		else
+			for (s16 l = 0; l < h; l++)			// (objet saute : ses lignes, n groupes de 4 mots)
+				d += 3 + 4 * d[0];
+	}
+}
+#endif
 
 static void entree_objet(u8 *e8, s16 w, s16 h, u32 o_masque, u32 o_plans)
 {
@@ -1064,6 +1404,10 @@ static bool charger_titre()
 	{
 		return false;
 	}
+#if TITRE2P
+	if (!t2_charger())
+		return false;
+#endif
 	for (s16 k = 0; k < 16 * AP_H; k++)			// (avant le bandeau du jeu)
 		pal_origine[k] = pal[k];
 	// apres le logo (en-tete, palettes, ng x h x 5 mots) : le grand arbre
@@ -1313,12 +1657,20 @@ static void titre_bandeau()
 // objets de l'ecran de titre (dessiner_objets) : le grand arbre (derriere le bandeau : coupe a sa fin), le menu
 static void titre_dessiner()
 {
+#if TITRE2P
+	t2_nuages(d_b, d_p0);
+#endif
 	s16 x = (s16)(2 * arbre_h - 128);
 #ifdef TITRE_SANS_ARBRE
 	x = 320;
 #endif
+#if T2_ARBRE
+	a2_dessiner(d_b, d_p0, x);
+	a2_haut(d_b, x);
+#else
 	if (x > -128 && x < 320)
 		objet_e(arbre_e, arbre_base, x, arbre_y);
+#endif
 	for (s16 i = 0; i < 2; i++)
 		objet_e(menu_e[i], menu_obj[i], menu_x[i], (s16)(menu_y - 1 + 10 * i));
 }
@@ -1341,6 +1693,17 @@ static void titre_palette()
 			pw[16 * y + 9 + k] = arbre_coul[k < 3 ? k : 0];
 		pw[16 * y + MENU_PLACE] = MENU_GRIS;	// (meme couleur sur toutes les lignes : pas d'entree de liste en plus)
 	}
+#if TITRE2P
+	for (s16 k = 0; k < 16 * t2_h; k++)			// bandeau : nuages (places 0-3), logo (4-15) ; dessous : le ciel d'origine
+		pw[k] = t2_pal()[k];
+#endif
+#if T2_ARBRE
+	for (s16 k = 0; k < 16 * (s16)a2_mot(1); k++)	// lignes 85-174 : decor (1-3), arbre (4 w + g), menu (place 4)
+		pw[16 * a2_mot(0) + k] = (k & 15) == MENU_PLACE ? MENU_GRIS : a2_pal()[k];
+	for (s16 y = (s16)a2_mot(4); y < t2_h; y++)	// bandeau, lignes du haut de l'arbre : places 4, 8, 12 = ses couleurs
+		for (s16 w = 1; w < 4; w++)				//  (celles des lignes 85-174, places 4 w + 1)
+			pw[16 * y + 4 * w] = a2_pal()[4 * w + 1];
+#endif
 	for (s16 k = 0; k < 16; k++)
 		pal0_titre[k] = pw[k];
 	preparer_palette();
@@ -1373,6 +1736,15 @@ static void titre_entrer()
 	for (s16 b = 0; b < NB_TAMPONS; b++)
 		bandeau[b] = titre_bande;
 	titre_bandeau();
+#if TITRE2P
+	t2_bandeaux();
+	bandeau_h = t2_h;							// (lignes t2_h a TITRE_BANDE - 1 : mode B, le ciel d'origine)
+	t2_ciel_h = TITRE_BANDE;
+	t2_ciel_base = (u16)(TITRE_CAM0 / 2 % t2_per);
+#endif
+#if T2_ARBRE
+	a2_decor(true);
+#endif
 	titre_menu();
 	titre_palette();
 	titre_mur_foret = mur_foret;
@@ -1392,6 +1764,12 @@ static void titre_entrer()
 static void titre_sortir()
 {
 	en_titre = false;
+#if TITRE2P
+	t2_ciel_h = 0;
+#endif
+#if T2_ARBRE
+	a2_decor(false);
+#endif
 	bandeau_h = BANDEAU;
 	titre_ciel = 0;
 	for (s16 b = 0; b < NB_TAMPONS; b++)
@@ -1411,6 +1789,10 @@ static s16 titre_tick(u8 j)
 {
 	ticks_jeu++;
 	cam += 2;									// le fond : un pas de marche a droite (sub_2f840)
+#if TITRE2P
+	if (++t2_ciel_base >= t2_per)
+		t2_ciel_base = 0;
+#endif
 	if (cam >= TITRE_CAM_FIN)					// (avant la zone 4 : retour d'un multiple de la periode du decor
 		cam -= titre_retour;					//  visible : pas de saut)
 	if (arbre_p)								// grand arbre ($33ae8)

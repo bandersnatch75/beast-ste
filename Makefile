@@ -62,7 +62,7 @@ IMAGES := ./images
 PY := $(HOME)/Projets/beast-falcon/tools/venv/bin/python
 FALCON_DATA := $(HOME)/Projets/beast-falcon/build/data
 # prototype de la plaine (docs/plaine-ste.md) et ses variantes (src/var/)
-PLAINE_VAR := PLAINEZ1 PLAINEZ2 PLAINEZ3 PLAINEZ4 PLAINEMP PLAINEMS PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 \
+PLAINE_VAR := PLAINE2S PLAINE2P PLAINEZ1 PLAINEZ2 PLAINEZ3 PLAINEZ4 PLAINEMP PLAINEMS PLAINET PLAINEWD PLAINEW1 PLAINEW2 PLAINEKT PLAINEK5 \
 	PLAINEMJ PLAINEP4 PLAINETZ PLAINEKH PLAINEK4 PLAINEJ4 PLAINEB1 PLAINEB2 PLAINEB3 PLAINEF1 PLAINEF2 PLAINEF3 \
 	PLAINEF4 PLAINEF5 PLAINEF6 PLAINEF7 PLAINEF8 PLAINE4 PLAINEC1 PLAINEC2 PLAINEC3 PLAINE6 PLAINED1 PLAINED2 \
 	PLAINED3 PLAINET0 PLAINET6 PLAINEQ0 PLAINEQ6 PLAINETF PLAINER6 PLAINER8 PLAINEG6 PLAINEG8 PLAINEFR PLAINEV8 \
@@ -93,7 +93,7 @@ SOUTER_VAR := SOUTERXO SOUTERXP SOUTERXQ SOUTERXR SOUTERXM SOUTERXN SOUTERXB SOU
 	SOUTERV2 SOUTERJZ SOUTERJR SOUTERJU SOUTERJV SOUTERM3 SOUTERKB SOUTERKC SOUTERKA SOUTERK9 SOUTERK8 SOUTERK7 \
 	SOUTERK6 SOUTERK5 SOUTERK4 SOUTERK3 SOUTERK2 SOUTERR1 SOUTERU1 SOUTERY2 SOUTERY1 SOUTERI1 SOUTERX1 SOUTERV1 \
 	SOUTERW2 SOUTERW1
-BEAST_VAR := BEASTL BEASTZM BEAST4G BEASTN4 BEASTZRI BEASTZRG BEASTZRH BEASTZRA BEASTZRB BEASTZRC BEASTZRD BEASTZRE \
+BEAST_VAR := BEASTT2V BEASTTK BEASTL BEASTVX BEASTZM BEAST4G BEASTN4 BEASTZRI BEASTZRG BEASTZRH BEASTZRA BEASTZRB BEASTZRC BEASTZRD BEASTZRE \
 	BEASTZRF BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM BEASTPF BEASTPT BEASTPB BEASTPS BEASTPX BEASTMM \
 	BEASTPU BEASTT BEASTTE BEASTC1 BEASTC2 BEASTC3 BEASTT2 BEASTTP BEASTT0 BEASTI BEASTWL BEASTX BEASTS0 BEASTM \
 	BEASTA BEASTMJ BEASTQ BEASTW
@@ -213,6 +213,20 @@ build/data/PLAINM%.BIN: tools-py/make_plaine.py
 # tels quels (lus de la meme facon)
 build/lzm: tools-c/lzm.c
 	cc -O2 -o $@ $<
+# herbe et mur, ecran de titre en 2 + 2 plans (defaut du jeu complet depuis le 2026-11-26 ; docs/plaine-ste.md,
+# docs/ecrans-ste.md). Fichiers non compresses (petits) ; le convertisseur les compresse (install_ste.py).
+all: $(HD)/MUR2P.BIN $(HD)/TITRE2D.BIN $(HD)/ARBRE2P.BIN
+build/data/MUR2P.BIN: tools-py/make_mur2p.py tools-py/make_plaine.py build/data/PLAINM8.BIN
+	$(PY) tools-py/make_mur2p.py build/data/PLAINM8.BIN $@
+build/data/TITRE2D.BIN: tools-py/make_titre2p.py tools-py/make_mur2p.py build/data/PLAINM8.BIN build/data/TITREL.BIN
+	DEVANT=1 $(PY) tools-py/make_titre2p.py build/data $@
+build/data/TITRE2P.BIN: tools-py/make_titre2p.py tools-py/make_mur2p.py build/data/PLAINM8.BIN build/data/TITREL.BIN
+	$(PY) tools-py/make_titre2p.py build/data $@	# (essai -DT2_DEVANT=0 : dirigeable derriere les nuages ; pas dans all)
+build/data/ARBRE2P.BIN: tools-py/make_arbre2p.py tools-py/make_mur2p.py tools-py/make_ecrans.py build/data/PLAINM8.BIN
+	$(PY) tools-py/make_arbre2p.py build/data $@
+$(HD)/MUR2P.BIN $(HD)/TITRE2D.BIN $(HD)/TITRE2P.BIN $(HD)/ARBRE2P.BIN: $(HD)/%.BIN: build/data/%.BIN
+	cp $< $@
+
 $(HD)/PLAINM8.BIN: build/data/PLAINM8.BIN tools-py/compacte.py build/lzm
 	$(PY) tools-py/compacte.py plaine $< $@
 # essai de la version 1 Mo : fond reduit a 4 versions (plaine.cpp -DFOND_V=4, variantes PLAINEY*)

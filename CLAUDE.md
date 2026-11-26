@@ -33,6 +33,13 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
   `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon. Tests sur vraie machine : `docs/tests-materiel.md`.
+- **2 + 2 plans** (defaut du jeu complet depuis le 2026-11-26, `ECRANS` ; docs/plaine-ste.md, docs/ecrans-ste.md) : herbe
+  et mur des lignes 175-199 (`MUR2P`, `MUR2P.BIN` de `tools-py/make_mur2p.py` : herbe plans 0-1, mur plans 2-3, 3 couleurs
+  tramees ; zone 10 : sa palette) ; ecran de titre (`TITRE2P`, `T2_DEVANT`, `T2_ARBRE` ; `TITRE2D.BIN` de `DEVANT=1
+  tools-py/make_titre2p.py`, `ARBRE2P.BIN` de `tools-py/make_arbre2p.py`) : nuages qui defilent sous le logo (Blitter),
+  gros dirigeable fixe devant eux (une autre place a chaque titre), grand arbre a sa taille d'origine (lignes 85-174 en 2 + 2 plans, haut de l'arbre
+  derriere le logo). `BEASTT2` / `BEASTTP` : mesure et profil du titre ; `BEASTT2V` : l'ancien titre (4 plans) ; `BEASTTK` :
+  marge (+ 10 000 cycles par image). Le convertisseur PC/Mac fait les trois fichiers ; **INSTALL.PRG pas encore**.
 - **Souterrains dans le jeu complet** : `src/souter.cpp` compile en module (`src/souter_mod.cpp`, `-DSOUTER_MODULE`,
   interface `src/souter_mod.h`), lie aux seuls programmes BEAST ; memoire : tas a marque (`mem_alloc`, plaine.cpp) :
   la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue
@@ -121,6 +128,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   Contenu : fond, arbres, mur (ruban du mur), heros (fleches : marche, course, demi-tour
   immediat), musique (`SON=0` : muet, `SON_FREQ`). `PLAINEE0`/`PLAINEE1` : part du processeur
   prise par les interruptions sans / avec son (`ETALON_PLAINE`) ; `PLAINEN9` : PLAINEN8 sans son ;
+  `PLAINE2S` / `PLAINE2P` : PLAINEMS / PLAINEMP avec l'herbe et le mur en 2 + 2 plans (`-DMUR2P=1` ; le prototype de la
+  plaine garde les 4 plans, compare au rendu de reference).
   `PLAINEP` : profil par poste (`-DPROFIL=1`, Timer A ; `NOMAKE=1 scripts/bench.sh PLAINEP.PRG 40000`),
   `PLAINEP0` : idem sans son (sans le biais du mixage de la VBL). `PLAINETG` : marche a gauche
   depuis 4600 (`verif_marche.py`). Mur cache en foret : `-DMUR_FORET=0` (touche M retiree en 0.3.3),

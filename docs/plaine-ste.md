@@ -562,3 +562,36 @@ et `PLAINEY5` (memoire, fond reduit / reference), `PLAINEY6` (profil zone 0, com
   forets) ; un segment degage : 107 Ko. Le decoupage ne regle pas le fond des forets.
 - Conclusion : la version 1 Mo bute sur le fond des forets ; seul un fond decale a chaque image (Blitter, ~3 VBL,
   etude du 2026-10-15) s'en passe. Arret de la piste propose au proprietaire.
+
+### Herbe et mur en 2 + 2 plans (2026-11-26 ; defaut du jeu complet le meme jour, `MUR2P` = `ECRANS`)
+Retenu avec l'ecran de titre en 2 + 2 plans (docs/ecrans-ste.md, docs/decisions.md). Zone 10 : `MUR2P.BIN` porte aussi la
+palette des lignes 175-199 pour PALPF (memes places, couleurs de la zone 10). Objets : coupes a la ligne 175 (`objet_e`,
+`bas`), pas concernes. Le prototype de la plaine (`PLAINE*`) garde les 4 plans (rendu de reference).
+Idee : une autre adaptation STE (Ranx, "Shadow Of The Beast STE+ 512ko", YouTube, 2026) reduit les couleurs de ses
+couches (tramage) ; ici, seulement pour le bas de l'ecran. `-DMUR2P=1` (defaut 0 : jeu inchange), donnees
+`MUR2P.BIN` (`tools-py/make_mur2p.py build/data/PLAINM8.BIN sortie.bin [apercu.png]`, 2880 octets), variantes
+`PLAINE2S` (= PLAINEMS) et `PLAINE2P` (profil).
+- Lignes 175-199 : herbe dans les plans 0-1 (valeurs 1-3 ; 0 jamais : couleur de la bordure), 3 couleurs par zone
+  (175-178, 179-183, 184-188, 189-199 ; changements de palette aux lignes 179, 184, 189 : places 1-3 seulement) ;
+  mur dans les plans 2-3 (0 = transparent), **3 couleurs pour tout le mur** (222 431 444 ; 7 dans l'original),
+  tramage ordonne 4 x 4 entre deux couleurs a au plus 2 crans par composante (`TRAME_MAX` ; 3 : 222/542/555, pierres
+  granuleuses ; 0 : sans tramage, 333/431/444, pierres plates). Palette : place g = herbe g, places 4 w + g = mur w.
+- Au chargement (`mur2p_charger`, fin de `charger`) : herbe de toutes les versions du fond remappee (place -> valeur,
+  par mintermes des 4 plans), palettes des lignes 175-199 remplacees.
+- Par image (mur visible) : `mur2p_colonnes` ecrit les plans 2-3 des seules colonnes entrees dans la fenetre depuis la
+  derniere image du tampon (une colonne restee dans la fenetre garde les siens : le groupe w de la ligne y ne partage sa
+  place qu'avec les groupes w +- 21 k d'autres lignes, jamais dans la meme fenetre) ; `herbe_2p` (compo.s) recopie les
+  plans 0-1 de l'herbe (21 `move.l d(a0),d(a1)` par ligne). Plus de tuiles compilees du mur (`preparer_plan_mur`).
+- Rendu verifie par capture (mur, barriere, herbe en place). Non fait : zone 10 (PALPF), ecran de titre, couleurs des
+  objets sous la ligne 175 (OBJETS.BIN garde les places de l'ancienne palette), convertisseur et INSTALL.PRG (BYOD).
+
+| PLAINEMS / PLAINE2S (toute la plaine en combat, son, ennemis) | mur (compo + prep.) | a l'heure | moyenne |
+|---|---|---|---|
+| 4 plans (actuel) | 0.15 + 0.04 VBL | 82.0 % | 2.22 |
+| 2 + 2 plans | **0.06 + 0.02** | **83.7 %** | 2.20 |
+
+Bilan : le mur coute deux fois moins, mais il ne pesait deja plus que 0,19 VBL (composition sautee camera immobile) :
++1,7 point d'images a l'heure pour un mur a 3 couleurs. Pas retenu pour le jeu (2026-11-26) ; a reprendre seulement
+avec une refonte plus large des couleurs (gain de memoire surtout utile en 512 Ko, pas en 4 Mo). Pistes si on y
+revient : recopie de l'herbe au Blitter (~0,03 VBL au lieu de 0,06), meme principe pour l'ecran de titre (logo en
+2 plans fixe sur des nuages en 2 plans qui defilent : ciel anime sans redessiner le logo).

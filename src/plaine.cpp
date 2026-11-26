@@ -52,8 +52,55 @@ static long bureau_noter();
 #define main agt_main
 AGT_MAIN;
 #undef main
+
+// Premier lancement (comme beast-falcon, mt_install) : sans les fichiers de donnees, INSTALL.PRG est lance par Pexec, avant AGT
+// (mode utilisateur, clavier et ecran du TOS tels quels), avec l'argument "GAME" : le jeu suit. Seulement sur une machine qui convient
+// (STE ou Mega STE, 4 Mo, couleur) : sinon l'ecran du materiel dit ce qui manque. false : toujours pas de donnees, le bureau.
+static long install_machine()						// (superviseur) cookie _MCH, phystop
+{
+	long *c = *(long **)0x5a0;
+	long mch = -1;
+	if (c)
+		for (; c[0]; c += 2)
+			if (c[0] == 0x5f4d4348L)				// '_MCH'
+			{
+				mch = c[1];
+				break;
+			}
+	return (mch == 0x00010000L || mch == 0x00010010L) && *(long *)0x42e >= 0x400000L;
+}
+
+static bool donnees_la()
+{
+	long h = Fopen("PLAINM8.BIN", 0);				// (le meme temoin qu'INSTALL.PRG : ci_n_res)
+	if (h < 0)
+		return false;
+	Fclose((short)h);
+	return true;
+}
+
+static bool installer()
+{
+	if (donnees_la() || Getrez() == 2 || !Supexec(install_machine))
+		return true;
+	long r = Pexec(0, "INSTALL.PRG", "\004GAME", 0);
+	Cconws("\033E");
+	if (r < 0)
+	{
+		Cconws("\r\nTHE GAME'S DATA FILES ARE NOT HERE.\r\nPUT INSTALL.PRG NEXT TO THE GAME.\r\n\r\n"
+			"PRESS A KEY TO RETURN TO THE DESKTOP\r\n");
+		while (Bconstat(2))
+			Bconin(2);
+		Bconin(2);
+		return false;
+	}
+	return donnees_la();
+}
+
 int main(int argc, char **argv)
 {
+	if (!installer())
+		return 0;
 	Supexec(bureau_noter);
 	return agt_main(argc, argv);
 }
@@ -190,6 +237,20 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #ifndef ECRANS
 #define ECRANS 0								// jeu complet (BEASTSTE.PRG) : ecran du materiel, intro, ecran de titre, fin de
 #endif											//  partie (src/ecrans.inl)
+// 2 + 2 plans (2026-11-26, docs/plaine-ste.md, docs/ecrans-ste.md) : defaut du jeu complet (ECRANS) ; les variantes du
+// prototype de la plaine gardent les 4 plans (comparees au rendu de reference)
+#ifndef MUR2P
+#define MUR2P ECRANS							// herbe et mur des lignes 175-199 en 2 + 2 plans (MUR2P.BIN)
+#endif
+#ifndef TITRE2P
+#define TITRE2P ECRANS							// titre : bandeau en 2 + 2 plans, nuages qui defilent sous le logo (src/ecrans.inl)
+#endif
+#ifndef T2_DEVANT
+#define T2_DEVANT TITRE2P						// titre : gros dirigeable fixe devant les nuages, plans 2-3 (TITRE2D.BIN ; 0 :
+#endif											//  derriere, TITRE2P.BIN)
+#ifndef T2_ARBRE
+#define T2_ARBRE TITRE2P						// titre : grand arbre a sa taille d'origine, en 2 + 2 plans sur le decor des
+#endif											//  lignes 85-174 (ARBRE2P.BIN)
 #ifndef ENERGIE_DEPART
 #define ENERGIE_DEPART 20						// $382d6 ; 8 : mort au premier coup (test)
 #endif
@@ -300,6 +361,10 @@ static s16 titre_ciel;							// ecran de titre : lignes bandeau_h a titre_ciel -
 												//  premier plan, comme l'attract mode de l'original)
 static bool finale;								// zone 10 (src/finale.inl) : OBJFIN.BIN et la palette PALPF chargees
 static bool en_titre;							// ecran de titre (ECRANS) : pas de heros ni de compteur
+#if TITRE2P
+static u16 t2_ciel_base;						// essai TITRE2P : position du ciel du titre (un pas par tick, modulo sa periode)
+static s16 t2_ciel_h;							// lignes du ciel qui la suivent (titre : 0 a TITRE_BANDE - 1 ; 0 en jeu)
+#endif
 
 #include "tables.h"
 #include "jeu.inl"
@@ -425,6 +490,66 @@ static void puits_construire()
 }
 #endif
 
+#if MUR2P
+// Herbe et mur des lignes 175-199 en 2 + 2 plans (2026-11-26, tools-py/make_mur2p.py, MUR2P.BIN ; docs/plaine-ste.md) :
+// herbe dans les plans 0-1 (valeurs 1-3), mur dans les plans 2-3 (0 = transparent), priorite du mur par la palette. Le mur
+// n'est plus compose sur l'herbe : ses plans 2-3 sont ecrits une fois par colonne qui entre dans le ruban du mur, l'herbe
+// recopiee dans les plans 0-1 a chaque image (herbe_2p, compo.s). Zone 10 : sa palette (PALPF de MUR2P.BIN). Objets :
+// coupes a la ligne 175, pas concernes.
+static const int MUR2_Y = 175;
+static const u8 *mur2_lut;						// [25][16] place de l'herbe -> valeur 1-3
+static const u32 *mur2_p23;						// [20 groupes du motif][21 lignes] plans 2-3
+static s16 mur2_prec[NB_TAMPONS];				// fenetre du mur dont les plans 2-3 sont ecrits dans chaque ruban
+
+static bool mur2p_charger()
+{
+	long t;
+	u8 *d = lire_fichier("MUR2P.BIN", &t);
+	if (!d)
+		return false;
+	mur2_lut = d;
+	mur2_p23 = (const u32 *)(d + 16 * (H - MUR2_Y) + 32 * (H - MUR2_Y));
+	const u16 *p = (const u16 *)(finale ? (const u8 *)(mur2_p23 + 20 * PL_MUR_H)	// (zone 10 : sa palette, apres P23)
+										: d + 16 * (H - MUR2_Y));
+	u16 *pl = (u16 *)pal + 16 * MUR2_Y;			// palettes des lignes 175-199
+	for (s16 i = 0; i < 16 * (H - MUR2_Y); i++)
+		pl[i] = p[i];
+	// herbe des lignes 175-199, toutes les versions decalees : place -> valeur 1-3 (plans 0-1), plans 2-3 a zero
+	for (s16 y = MUR2_Y; y < H; y++)
+	{
+		const u8 *lut = mur2_lut + 16 * (y - MUR2_Y);
+		u8 ki[16], kv[16];
+		s16 nk = 0;
+		for (s16 k = 1; k < 16; k++)
+			if (lut[k])
+			{
+				ki[nk] = (u8)k;
+				kv[nk++] = lut[k];
+			}
+		u16 *g = (u16 *)(fond + (s32)y * FOND_PAS);
+		for (s16 n = FOND_V * NG_SRC; n > 0; n--, g += 4)
+		{
+			u16 p0 = g[0], p1 = g[1], p2 = g[2], p3 = g[3], q0 = 0, q1 = 0;
+			for (s16 i = 0; i < nk; i++)
+			{
+				u8 k = ki[i];
+				u16 m = (k & 1 ? p0 : (u16)~p0) & (k & 2 ? p1 : (u16)~p1) & (k & 4 ? p2 : (u16)~p2) & (k & 8 ? p3 : (u16)~p3);
+				if (kv[i] & 1)
+					q0 |= m;
+				if (kv[i] & 2)
+					q1 |= m;
+			}
+			g[0] = q0;
+			g[1] = q1;
+			g[2] = g[3] = 0;
+		}
+	}
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		mur2_prec[b] = -1000;
+	return true;
+}
+#endif
+
 static bool charger(const char *nom)
 {
 	long taille;								// (taille variable : le code des tuiles compilees depend du seuil des
@@ -469,6 +594,10 @@ static bool charger(const char *nom)
 	u32 code = (u32)(dat + offs[PL_CODE]);
 	for (s32 i = 0; i < 3L * PL_NTUILES * 25; i++)
 		ctab[i] += code;						// offsets -> adresses
+#if MUR2P
+	if (!mur2p_charger())
+		return false;
+#endif
 	return true;
 }
 
@@ -1111,6 +1240,34 @@ static void preparer_plan_mur(s16 w0)
 		plans_mur_lignes[y] = (u32)plan_mur;
 }
 
+#if MUR2P
+extern "C" void herbe_2p(const compo_t *cfg);	// compo.s : plans 0-1 de l'herbe dans le ruban du mur
+// Plans 2-3 du mur dans le ruban du tampon b : seulement les colonnes entrees dans la fenetre depuis la derniere image de
+// ce tampon. Le groupe w de la ligne y est a ruban + 168 y + 8 w : il partage sa place avec les groupes w +- 21 k des
+// lignes y -+ k, jamais dans la meme fenetre de 21 groupes : une colonne restee dans la fenetre garde ses plans 2-3.
+static void mur2p_colonnes(u8 *rm, s16 b)
+{
+	static const u32 zero[PL_MUR_H] = { 0 };
+	s16 w0 = mur_w0, p = mur2_prec[b], a, z;
+	if (p == -1000 || p - w0 >= 21 || w0 - p >= 21)
+		a = w0, z = w0 + 20;
+	else if (w0 > p)
+		a = p + 21, z = w0 + 20;
+	else
+		a = w0, z = p - 1;
+	for (s16 w = a; w <= z; w++)
+	{
+		u16 j;
+		divu16((u32)w, 20, &j);
+		const u32 *s = dans_trou(w) ? zero : mur2_p23 + PL_MUR_H * j;
+		u32 *d = (u32 *)(rm + 8 * (s32)w + 4);
+		for (s16 y = 0; y < PL_MUR_H; y++, d += RUBAN_LIGNE / 4)
+			*d = s[y];
+	}
+	mur2_prec[b] = w0;
+}
+#endif
+
 // ---------------------------------------------------------------------------------------------------------------------
 //	Liste d'affichage d'un tampon (src/liste.s) : une entree = un morceau de code genere (ecritures immediates), declenche
 //	par le Timer B a la fin de la ligne qui precede l'entree
@@ -1475,6 +1632,16 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 			if (a <= BANDEAU_FOND && BANDEAU_FOND <= z)
 				c.mot_(p[BANDEAU_FOND], (u16)(0x8240 + 2 * BANDEAU_FOND));
 		}
+#if TITRE2P && !T2_ARBRE								// (T2_ARBRE : le decor dessous est en 2 + 2 plans, places 1-3 :
+		else if (en_titre && y == bandeau_h && a <= 4 && z >= 8)	//  ordre normal)	// (titre en 2 + 2 plans, fin du bandeau : le ciel d'origine
+		{														//  dessous montre les places 1-8 ; 4-8 etaient le logo,
+			couleurs(c, p, 4, 8);								//  rouge : ecrites d'abord, sinon les premiers pixels de
+			if (a < 4)											//  la ligne restaient rouges)
+				couleurs(c, p, a, 3);
+			if (z > 8)
+				couleurs(c, p, 9, z);
+		}
+#endif
 		else if (z >= 0)
 			couleurs(c, p, a, z,
 					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
@@ -2139,6 +2306,10 @@ static void composer(s16 b, s32 camera_jeu)
 				o += 320;
 		}
 #endif
+#if TITRE2P
+		if (en_titre && y1 <= t2_ciel_h)		// ciel du titre : sa propre horloge (pas de saut au retour de la camera)
+			o = (s16)decalage16(k, t2_ciel_base);
+#endif
 		dec_bande[k] = o;
 		p0[k] = o >= 16 ? o - 16 : o + 304;		// (o - 16) mod 320
 		if (y0 >= AP_H)
@@ -2233,7 +2404,12 @@ static void composer(s16 b, s32 camera_jeu)
 	static s16 mur_prec[NB_TAMPONS] = PAR_TAMPON(-1000);	// (fenetre du mur composee dans chaque ruban du mur)
 	if (!mur_visible)
 		for (s16 k = 0; k < NB_TAMPONS; k++)
+		{
 			mur_prec[k] = -1000;
+#if MUR2P
+			mur2_prec[k] = -1000;
+#endif
+		}
 	if (mur_visible)
 	{
 		u32 mu = (u32)base * PL_MUR_NUM + PL_MUR_P + 304;	// monde du mur au pixel 0 de l'ecran (+ 320 : positif)
@@ -2242,11 +2418,13 @@ static void composer(s16 b, s32 camera_jeu)
 		u16 om, mw0m;
 		divu16(mu + 16, 320, &om);				// decalage du mur o = (base * 7 + 45) mod 320
 		divu16((u32)mur_w0, 20, &mw0m);
+#if !MUR2P										// (MUR2P : pas de tuiles du mur)
 		if (mur_w0 != plan_mur_w0)
 		{
 			preparer_plan_mur(mur_w0);
 			plan_mur_w0 = mur_w0;
 		}
+#endif
 		static compo_t cm;
 		u8 *rm = mur_ruban[b];
 		cm.dst = rm + 8 * (s32)MUR_DEC(mur_w0);
@@ -2274,7 +2452,12 @@ static void composer(s16 b, s32 camera_jeu)
 		PROF(4);
 		if (!meme || mur_w0 != mur_prec[b])		// (camera identique : le mur aussi, sauf s'il vient de reapparaitre)
 		{
+#if MUR2P
+			mur2p_colonnes(rm, b);
+			herbe_2p(&cm);
+#else
 			composer_code(&cm);
+#endif
 		}
 		mur_prec[b] = mur_w0;
 		PROF(9);
