@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                              version 0.5
+                              version 0.6
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
@@ -57,13 +57,14 @@ Atari itself (INSTALL.PRG, further below, about 30 minutes).
      Optional third argument: your own picture of the painting of the
      introduction (PNG, BMP...), instead of the 16-colour one of the disks.
      It takes less than a few minutes.
-  3. Copy BEASTSTE.PRG and the data files written (.BIN, .COR, .PCS) into the
-     same folder of the Atari (any folder), then run BEASTSTE.PRG from the
+  3. Copy BEASTSTE.PRG, BEAST2P.PRG and the data files written (.BIN, .COR,
+     .PCS) into the same folder of the Atari (any folder), then run
+     BEASTSTE.PRG (or BEAST2P.PRG, the faster version) from the
      desktop.
 
 Or on the Atari, with INSTALL.PRG (no other computer needed):
   1. Put in one folder of the hard disk or memory card: BEASTSTE.PRG,
-     INSTALL.PRG, and your disks, as DISK1.IPF and DISK2.IPF or as INIT, DISK.1
+     BEAST2P.PRG, INSTALL.PRG, and your disks, as DISK1.IPF and DISK2.IPF or as INIT, DISK.1
      and DISK.2 (same releases as above). Optional: PAINTING.BMP (640 x 400,
      24 bits), your own picture of the painting of the introduction.
   2. Run INSTALL.PRG. It needs 3.5 MB of free memory (a 4 MB machine, with few
@@ -72,7 +73,14 @@ Or on the Atari, with INSTALL.PRG (no other computer needed):
      installation. It takes about 30 minutes on an STE, half that on a Mega
      STE. Nothing is written next
      to the game before the end, and any other disks are refused.
-  3. Run BEASTSTE.PRG. You can then remove your disks' files from the folder.
+  3. Run BEASTSTE.PRG (or BEAST2P.PRG). You can then remove your disks' files
+     from the folder.
+
+Two programs, the same game:
+  BEASTSTE.PRG   the full colours of the plains (16 per line);
+  BEAST2P.PRG    a faster version: the trees of the plains drawn with fewer
+                 colours (2 + 2 bitplanes), smoother in the forests (about
+                 95 % of the frames on time in combat, against 90 %).
 
 At startup, a text screen shows the machine found (computer, processor and
 its frequency, TOS, monitor, memory, Blitter). If the machine is not
@@ -81,12 +89,19 @@ Blitter), it says what is missing and returns to the desktop after a key
 press.
 
   BEASTSTE.PRG             the program
+  BEAST2P.PRG              the faster version (see above)
   PSY, REFL, TITRE,
   TABLEAU .PCS             introduction screens (PhotoChrome images)
   TITREL.BIN               title screen logo
   TABLES.BIN               small tables of the game
   PLAINM8.BIN              the plains (scenery)
+  MUR2P.BIN                grass and wall of the plains
+  TITRE2D.BIN, ARBRE2P.BIN title screen (clouds and airship, big tree)
   OBJETS.BIN, OBJFIN.BIN   hero, enemies and objects (plains, final plains)
+  PP2P.BIN, OBJ2P.BIN,
+  OBJF2P.BIN               trees and objects of BEAST2P.PRG
+  BEAST.RND                written by the game at each start (the airship
+                           of the title screen takes another place)
   SOUTERR6.BIN             the tree, the well and the caverns
   CHATEAU.BIN              the castle
   JETPACK.BIN              the jetpack flight

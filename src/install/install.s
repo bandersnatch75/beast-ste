@@ -787,7 +787,8 @@ ci_t_ntsc:	dc.b	"Release: NTSC",13,10,0
 ci_t_pal:	dc.b	"Release: PAL",13,10,0
 ci_t_st:	dc.b	13,"Reading state 00 / ",RC_ETATS_N/10+'0',RC_ETATS_N//10+'0',0
 ci_t_prog:	dc.b	13,"Converting 00 / ",RC_SORTIES/10+'0',RC_SORTIES//10+'0',0
-ci_t_done:	dc.b	13,27,"K","Done. Run BEASTSTE.PRG.",13,10
+ci_t_done:	dc.b	13,27,"K","Done. Run BEASTSTE.PRG, or BEAST2P.PRG",13,10
+		dc.b	"(faster, fewer colours).",13,10
 		dc.b	"You can now remove the disks' files",13,10
 		dc.b	"from this folder.",13,10,0
 ci_t_err:	dc.b	13,10,10,"Stopped: ",0
