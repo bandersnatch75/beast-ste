@@ -201,9 +201,24 @@ machine68k cote PC/Mac, le 68000 lui-meme cote STE).
   part pendant l'ecran de chargement CHMARAIS (`ecran_chargement`) ; au retour des souterrains, pendant l'ecran de la
   sortie ; `titre_entrer` coupe le mixeur prepare (`son_prep_arret` : notes preparees en cours coupees) et relit le
   titre. Sans `SONPREP.BIN` (absent, memoire pleine) : mixeur d'origine, sans erreur.
-- Pourquoi pas sur l'ecran de titre : le morceau 1 n'est pas prepare, mais ses notes qui commencent comme une note
+- D'abord pas sur l'ecran de titre : le morceau 1 n'etait pas prepare, mais ses notes qui commencent comme une note
   preparee (meme debut, meme longueur) etaient jouees par le mixeur prepare, avec la boucle et les hauteurs des
-  morceaux 2-4 : notes fausses (entendu par le proprietaire). Le titre est deja a 2 VBL.
+  morceaux 2-4 : notes fausses (entendu par le proprietaire).
+- **Ecran de titre (2026-11-28)** : `SONPREP1.BIN` (morceau 1 seul : 3 cles, 24 variantes, 224 486 octets ; Makefile)
+  lu par `zone_titre` apres les fichiers du titre, `son_prep` dessus ; `zone_prep` l'arrete avant de l'ecraser
+  (`son_prep_arret`). Chaque fichier n'a que ses morceaux : pas de note d'un autre morceau prise pour une des siennes.
+  `TITRE_PREP` (1 par defaut ; 0 : le titre garde le mixeur d'origine). But : de la marge pour un dirigeable mobile.
+  Enregistrements (`scripts/avi.sh BEASTT2 / BEASTT2O`) : enveloppes correlees a 0,997 / 0,993 (gauche / droite) avec le
+  mixeur d'origine ; ecoute : `shots/son/titre_prep_v2.m4a`, `titre_orig_v2.m4a`. Memoire : titre + `SONPREP1.BIN` =
+  317 160 octets (9 Ko de plus que `SONPREP.BIN`) : marge sur le titre `BEASTSTE` 248 Ko, `BEAST2P` 88 Ko.
+
+  | titre, 2000 ticks, cycles ajoutes par image (`TITRE_CHARGE`) | 0 | 10 000 | 30 000 | 40 000 | 50 000 | 60 000 | 70 000 |
+  |---|---|---|---|---|---|---|---|
+  | mixeur d'origine (`BEASTT2O`, `BEASTTKO`, `BEASTTO3`-`TO7`) | 100 % | 100 % | 96,1 % | 93,7 % | 90,6 % | 86,7 % | 80,8 % |
+  | mixeur prepare (`BEASTT2`, `BEASTTK`, `BEASTTM2`-`TM7`) | 100 % | 100 % | 100 % | **100 %** | 98,8 % | 97,0 % | 94,5 % |
+
+  Marge du titre : ~20 000 cycles par image avec le mixeur d'origine, ~40 000 avec le mixeur prepare (20 000 a +20 000 :
+  100 % aussi). Le titre a gagne depuis les mesures de `docs/ecrans-ste.md` (`BEASTTGJ`, + 10 000 : 99,3 %).
 - Combat, plaine entiere (meme seance Hatari) :
 
 | | `PLAINEOR` (origine) | `PLAINE2S` (prepare) |
@@ -214,4 +229,4 @@ machine68k cote PC/Mac, le 68000 lui-meme cote STE).
 
 - Memoire (Hatari, EmuTOS 4 Mo ; `BEASTMM`, `BEAST2M`) : titre 92,7 Ko, `SONPREP.BIN` 308 Ko, a la meme place.
   Marge en jeu (SONPREP lu) : `BEASTSTE` **257 Ko**, `BEAST2P` **97 Ko** (avant : 165 Ko et 5,7 Ko).
-- Reste : produire `SONPREP.BIN` dans le convertisseur BYOD et `INSTALL.PRG` ; l'ajouter au zip.
+- `SONPREP1.BIN` fait aussi par le convertisseur PC/Mac et `INSTALL.PRG` (2026-11-28, docs/byod-ste.md).

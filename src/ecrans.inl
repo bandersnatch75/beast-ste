@@ -28,7 +28,7 @@ extern "C"
 	extern volatile u16 son_fini;
 }
 
-static const char VERSION_STE[] = "V0.7.0";	// (0.3.2-0.4 : meme numero que beast-falcon ; 0.5 : le STE seul ; 0.6 : 2026-11-26 ; 0.6.1 : 2026-11-27 ; 0.6.2 : horizon de BEAST2P ; 0.7.0 : mixeur prepare de la plaine)
+static const char VERSION_STE[] = "V0.7.1";	// (0.3.2-0.4 : meme numero que beast-falcon ; 0.5 : le STE seul ; 0.6 : 2026-11-26 ; 0.6.1 : 2026-11-27 ; 0.6.2 : horizon de BEAST2P ; 0.7.0 : mixeur prepare de la plaine ; 0.7.1 : titre : musique preparee, dirigeable mobile)
 
 // XBIOS 5 (Setscreen du ST ; le 4e mot ne sert qu'au Falcon avec rez = 3)
 static inline void Setscreen(void *log, void *phys, s16 rez) { VsetScreen(log, phys, rez, 0); }
@@ -1067,6 +1067,22 @@ extern "C" const u16 *ciel_objet(u8 *dst, const u16 *d, long h);
 static const u16 *t2_devant;					// y, h, premier groupe, groupes, puis h x groupes x (plan 2, plan 3)
 static u16 *t2_devant_masque;
 extern "C" void masquer_01(u8 *bande, const u16 *liste);
+#ifndef T2_MOBILE
+#define T2_MOBILE 1								// le gros dirigeable avance (+1 px tous les 3 ticks, comme l'original ; 0 : fixe)
+#endif
+#if T2_MOBILE
+// dirigeable mobile (2026-11-28) : redessine a chaque image au pixel pres (dirigeable_2p, compo.s) ; le rectangle
+// precedent du tampon remis aux plans 2-3 du logo seul (t2_g_logo) avant. Pas de masque fixe (masquer_01).
+struct dirig_t { u8 *dst; const u32 *logo; const u32 *src; s16 h, n, dsaut, lsaut, ssaut; };
+extern "C" void dirigeable_2p(const dirig_t *p);
+static u32 *t2_g_logo;							// plans 2-3 du logo seul, lignes du dirigeable (h x 20 groupes)
+static u32 *t2_g_dec;							// 16 decalages x h lignes x (groupes + 1) : plans 2-3 du dirigeable
+static s16 t2_g_prec[NB_TAMPONS][2];			// rectangle dessine dans chaque tampon : premier groupe, groupes
+static s16 t2_gros_x, t2_gros_t;				// x a l'ecran (de -64 a 447, boucle de 512 comme le HSTART de l'original)
+#ifndef T2_GROS_VISIBLE
+#define T2_GROS_VISIBLE 0						// mesure : boucle sur l'ecran seulement (toujours visible : le pire cas)
+#endif
+#endif
 #endif
 static s16 t2_h;								// lignes du bandeau (logo : y + h)
 static u16 t2_per;								// periode du ciel des lignes 0 a TITRE_BANDE - 1 (en base)
@@ -1145,6 +1161,31 @@ static bool t2_charger()						// (zone du titre : titre_donnees)
 		t2_devant_masque = (u16 *)alloc(2L + 6L * d[1] * d[3]);	// (n, puis octet et masque des plans 0-1 par groupe)
 		if (!t2_devant_masque)
 			return false;
+#if T2_MOBILE
+		t2_g_logo = (u32 *)alloc(4L * 20 * d[1]);
+		t2_g_dec = (u32 *)alloc(4L * 16 * d[1] * (d[3] + 1));
+		if (!t2_g_logo || !t2_g_dec)
+			return false;
+		s16 dh = (s16)d[1], gn = (s16)d[3];		// (decalages faits une fois : 16 x h x (gn + 1) mots longs)
+		const u16 *sr = d + 4;
+		u32 *o = t2_g_dec;
+		for (s16 dec = 0; dec < 16; dec++)
+			for (s16 y = 0; y < dh; y++)
+			{
+				const u16 *l = sr + 2L * gn * y;
+				for (s16 g = 0; g <= gn; g++)
+				{
+					u32 v = 0;
+					for (s16 p = 0; p < 2; p++)
+					{
+						u32 a = g < gn ? l[2 * g + p] : 0, pr = g > 0 ? l[2 * (g - 1) + p] : 0;
+						u16 w = (u16)(((pr << 16) | a) >> dec);
+						v = (v << 16) | w;
+					}
+					*o++ = v;
+				}
+			}
+#endif
 	}
 #endif
 #if T2_ARBRE
@@ -1192,6 +1233,19 @@ static void t2_bandeaux()
 		if (gx == gx_prec)
 			gx = (s16)((gx + 1 + (r >> 4) % (u16)(npos - 1)) % npos);
 		gx_prec = gx;
+#if T2_MOBILE
+		{
+			s16 dy = (s16)t2_devant[0], dh = (s16)t2_devant[1];
+			for (s16 y = 0; y < dh; y++)		// plans 2-3 du logo seul (avant tout dirigeable)
+				for (s16 g = 0; g < 20; g++)
+					t2_g_logo[20 * y + g] = *(const u32 *)(t2_bande[0] + (long)BANDEAU_LIGNE * (dy + y) + 8 * g + 4);
+			for (s16 b = 0; b < NB_TAMPONS; b++)
+				t2_g_prec[b][1] = 0;
+			t2_gros_x = (s16)(16 * gx + (r >> 9) % 16);
+			t2_gros_t = 0;
+			return;
+		}
+#endif
 		g0 += gx;
 		s16 dy = (s16)t2_devant[0], dh = (s16)t2_devant[1];
 		const u16 *s = t2_devant + 4;
@@ -1359,6 +1413,41 @@ static void a2_dessiner(s16 b, const s16 *p0, s16 x)
 }
 #endif
 
+#if T2_MOBILE
+// gros dirigeable mobile dans le bandeau du tampon b (apres les nuages)
+static void t2_gros(s16 b)
+{
+	s16 dy = (s16)t2_devant[0], dh = (s16)t2_devant[1], gn = (s16)t2_devant[3];
+	u8 *haut = t2_bande[b] + (long)BANDEAU_LIGNE * dy;
+	s16 *pr = t2_g_prec[b];
+	if (pr[1] > 0)								// rectangle precedent : plans 2-3 du logo seul
+		for (s16 y = 0; y < dh; y++)
+		{
+			u32 *d = (u32 *)(haut + (long)BANDEAU_LIGNE * y + 8 * pr[0] + 4);
+			const u32 *sr = t2_g_logo + 20 * y + pr[0];
+			for (s16 g = 0; g < pr[1]; g++)
+				d[2 * g] = sr[g];
+		}
+	pr[1] = 0;
+	s16 x = t2_gros_x, gx = (s16)(x >> 4);
+	s16 lo = gx < 0 ? 0 : gx, hi = gx + gn > 19 ? 19 : gx + gn;
+	if (lo > hi)
+		return;
+	static dirig_t p;
+	p.dst = haut + 8 * lo;
+	p.logo = t2_g_logo + lo;
+	p.src = t2_g_dec + (long)(x & 15) * dh * (gn + 1) + (lo - gx);
+	p.h = dh;
+	p.n = (s16)(hi - lo + 1);
+	p.dsaut = (s16)(BANDEAU_LIGNE - 8 * p.n);
+	p.lsaut = (s16)(4 * (20 - p.n));
+	p.ssaut = (s16)(4 * (gn + 1 - p.n));
+	dirigeable_2p(&p);
+	pr[0] = lo;
+	pr[1] = p.n;
+}
+#endif
+
 static void t2_nuages(s16 b, const s16 *p0)
 {
 	static ciel2_t c;
@@ -1378,7 +1467,9 @@ static void t2_nuages(s16 b, const s16 *p0)
 		e.s = o & 15;
 	}
 	ciel_2p(&c);
-#if T2_DEVANT
+#if T2_MOBILE
+	t2_gros(b);
+#elif T2_DEVANT
 	masquer_01(t2_bande[b], t2_devant_masque);
 #endif
 	const u16 *d = t2_objets_d();				// lune, gros dirigeable : derriere les nuages
@@ -1827,6 +1918,19 @@ static s16 titre_tick(u8 j)
 #if TITRE2P
 	if (++t2_ciel_base >= t2_per)
 		t2_ciel_base = 0;
+#endif
+#if T2_MOBILE
+	if (++t2_gros_t >= 3)						// gros dirigeable : +1 px tous les 3 ticks (sub_2cad8 de l'original)
+	{
+		t2_gros_t = 0;
+#if T2_GROS_VISIBLE
+		if (++t2_gros_x > 320 - 16 * (s16)t2_devant[3])
+			t2_gros_x = 0;
+#else
+		if (++t2_gros_x >= 448)
+			t2_gros_x -= 512;
+#endif
+	}
 #endif
 	if (cam >= TITRE_CAM_FIN)					// (avant la zone 4 : retour d'un multiple de la periode du decor
 		cam -= titre_retour;					//  visible : pas de saut)

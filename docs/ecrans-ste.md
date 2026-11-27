@@ -111,6 +111,28 @@ PhotoChrome : `src/pcs.s` ; donnees : `tools-py/make_intro.py` (+ `make_pcs.py`)
   les 1,5 image, pour une marge de moins de 20 000 cycles par image (`TITRE_CHARGE`). Pas de temps libre a
   l'attente de la VBL : une image du titre demande toujours plus d'une VBL. Pistes : un pas toutes les 4 images
   (saccade), ou assembleur et un pas toutes les 2 images.
+  2026-11-28 : mixeur prepare sur le titre (`SONPREP1.BIN`, docs/son-ste.md) : marge mesuree ~40 000 cycles par image
+  (100 % a + 40 000 ; mixeur d'origine : ~20 000).
+- **Gros dirigeable mobile** (2026-11-28, `T2_MOBILE`, 1 par defaut depuis le meme jour, choix du proprietaire ; 0 : fixe ; variantes `BEASTTD` (a regarder),
+  `BEASTTDM` (mesure, `T2_GROS_VISIBLE` : toujours a l'ecran, le pire cas), `BEASTTDK` / `BEASTTDL` (+ 10 000 / 20 000
+  cycles), `BEASTTDO` (mixeur d'origine sur le titre) ; film `shots/film/titre_dirigeable_mobile.mp4`). Comme l'original
+  (`sub_2cad8`) : + 1 px tous les 3 ticks vers la droite, boucle de 512 px (hors de l'ecran de 320 a 447, puis repart de
+  -64) ; depart a une place au hasard a chaque titre. Par image, apres les nuages : rectangle precedent du tampon remis
+  aux plans 2-3 du logo seul (`t2_g_logo`, en C), puis `dirigeable_2p` (compo.s) sur ses groupes : 16 decalages faits au
+  chargement (`t2_g_dec`, 8,6 Ko ; avec `t2_g_logo` : 10,8 Ko de plus dans la zone du titre), plans 2-3 = logo | (dirigeable
+  hors du logo), plans 0-1 (nuages) mis a zero sous lui ; groupes sans pixel visible sautes. Remplace `masquer_01`.
+
+  | titre (2000 ticks, son, dirigeable toujours a l'ecran) | a 2 VBL | 3 VBL |
+  |---|---|---|
+  | `BEASTTDM` (mixeur prepare) | **100 %** (998 / 998) | 0 |
+  | + 10 000 cycles (`BEASTTDK`) | 100 % | 0 |
+  | + 20 000 cycles (`BEASTTDL`) | 99,5 % | 5 |
+  | mixeur d'origine (`BEASTTDO`) | 97,2 % | 28 |
+
+  Cout du dirigeable mobile : ~20 000 cycles par image (la marge passe de ~40 000 a ~20 000).
+  Par defaut (boucle de 512 px, hors de l'ecran une partie du temps) : `BEASTT2` et `BEAST2T` 100 % (998 / 998). Memoire
+  sur le titre (fichiers du titre, `SONPREP1.BIN`, dirigeable : 327 960 octets ; `BEAST2M`, `BEASTMM`) : marge `BEAST2P`
+  75 Ko, `BEASTSTE` 231 Ko.
 - **Essai abandonne : ciel qui defile sous le logo** (logo en objet redessine sur le ciel en mode B, seulement la
   ou la bande de nuages a bouge) : les bandes bougent presque a chaque image (et le triple tampon compare a 3 images
   plus tot) ; effacer + redessiner le logo coute plus d'une VBL (limite par la memoire : ~32 acces par groupe de

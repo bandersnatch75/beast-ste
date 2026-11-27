@@ -35,6 +35,10 @@ et le reste par trame : sans division ; `make_sonprep.reechantillonner` passe au
 `SONPREP.BIN` en NTSC et en PAL : les 2 octets de la banque PAL qui different ne sont dans aucune note preparee (verifie avec
 la banque PAL de `beast-ste/build/byod/game_palw`). Verifie : `recette_ste.py check` 43 / 43 identiques ; `install_test.sh whd` : **43 fichiers sur 43
 identiques**, 29,9 min (temps de `SONPREP.BIN` negligeable). Pas d'IPF ni de PAL sur cette machine pour l'essai sur STE.
+Depuis le 2026-11-28 : aussi `SONPREP1.BIN` (morceau 1, ecran de titre ; `make_sonprep.py ... 1`), par le convertisseur
+(`sonprep` d'`install_ste.py`) et INSTALL.PRG (`sonprep(r, "SONPREP1")`) ; meme fichier en NTSC et en PAL (ses notes
+n'utilisent pas non plus les 2 octets qui different). Convertisseur (kit, `beast-falcon/orig/ShadowOfTheBeastNTSC`) :
+`SONPREP.BIN` et `SONPREP1.BIN` identiques a ceux du Makefile, 31 s en tout. `install_test.sh whd` : **44 fichiers sur 44 identiques**, 30,0 min (3613 Ko libres au depart).
 INSTALL.PRG les fait aussi (2026-11-26, `deux_plus_deux` de `recette_ste.py`) : les images viennent des sources comme pour les
 autres fichiers (fond et mur de `chip`, logo par les operations de `TITREL.BIN`, sprites du dirigeable et du grand arbre), le
 tramage par une operation nouvelle, **`trame`** (op 55 : par ligne et par index, `va | vb << 4 | k << 8` ; le pixel devient

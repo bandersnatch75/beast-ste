@@ -213,6 +213,9 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #ifndef SON_PREP
 #define SON_PREP 1					// mixeur prepare des musiques de la plaine (SONPREP.BIN, docs/son-ste.md) : 0 = mixeur
 #endif								//  d'origine seul (aussi si le fichier manque ou que la memoire manque)
+#ifndef TITRE_PREP
+#define TITRE_PREP 1					// ecran de titre : morceau 1 prepare (SONPREP1.BIN) ; 0 = mixeur d'origine
+#endif
 #ifndef SON_FREQ
 #define SON_FREQ 0					// 0 = 6258 Hz (choix du proprietaire), 1 = 12517 Hz
 #endif
@@ -3165,16 +3168,25 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 static void finale_quitter();
 #endif
 
-// Haut du tas (au-dessus de la plaine, tas_jeu) : SONPREP.BIN en jeu, les fichiers du titre sur l'ecran de titre (ils ne
-// servent jamais ensemble : la musique du titre n'est pas preparee). zone_prep : SONPREP.BIN (actif : le son tourne,
-// son_prep tout de suite ; sinon plaine_activer le fera) ; sans lui (absent, memoire pleine) : le mixeur d'origine.
+// Haut du tas (au-dessus de la plaine, tas_jeu) : SONPREP.BIN en jeu, les fichiers du titre et SONPREP1.BIN (morceau 1
+// prepare, TITRE_PREP) sur l'ecran de titre (jamais ensemble : chaque fichier n'a que les notes de ses morceaux ; une note
+// d'un autre morceau qui commence comme une des siennes serait jouee fausse). zone_prep : SONPREP.BIN (actif : le son
+// tourne, son_prep tout de suite ; sinon plaine_activer le fera) ; sans lui (absent, memoire pleine) : le mixeur d'origine.
 static s32 tas_jeu;
 static s16 zone_haut;							// 0 rien, 1 le titre, 2 SONPREP.BIN
+#if ECRANS
+static u8 *son_prep_titre;						// SONPREP1.BIN (zone_haut = 1)
+#endif
 static void zone_prep(bool actif)
 {
 #if SON && SON_PREP
 	if (zone_haut == 2)
 		return;
+	if (zone_haut == 1)
+		son_prep_arret();						// (SONPREP1.BIN va etre ecrase)
+#if ECRANS
+	son_prep_titre = 0;
+#endif
 	if (tas)
 		tas_pos = tas_jeu;
 	zone_haut = 0;
@@ -3195,7 +3207,13 @@ static int echec(const char *m, const char *nom);
 static bool zone_titre()						// (ecran de titre : ses fichiers a la place de SONPREP.BIN)
 {
 	if (zone_haut == 1)
+	{
+#if SON && SON_PREP && TITRE_PREP
+		if (son_prep_titre)						// (un son_init depuis l'a peut-etre arrete : rien si deja en marche)
+			son_prep(son_prep_titre);
+#endif
 		return true;
+	}
 #if SON
 	son_prep_arret();
 #endif
@@ -3205,6 +3223,12 @@ static bool zone_titre()						// (ecran de titre : ses fichiers a la place de SO
 	if (!titre_donnees())
 		return false;
 	zone_haut = 1;
+#if SON && SON_PREP && TITRE_PREP
+	long t;										// (absent, memoire pleine : le mixeur d'origine)
+	son_prep_titre = lire_fichier("SONPREP1.BIN", &t);
+	if (son_prep_titre)
+		son_prep(son_prep_titre);
+#endif
 	return true;
 }
 #endif

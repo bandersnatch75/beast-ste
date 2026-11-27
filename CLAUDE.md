@@ -32,12 +32,12 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
-  `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon. Tests sur vraie machine : `docs/tests-materiel.md`.
+  `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon ; mixeur prepare : `SONPREP.BIN` (plaine), `SONPREP1.BIN` (titre, `TITRE_PREP`). Tests sur vraie machine : `docs/tests-materiel.md`.
 - **2 + 2 plans** (defaut du jeu complet depuis le 2026-11-26, `ECRANS` ; docs/plaine-ste.md, docs/ecrans-ste.md) : herbe
   et mur des lignes 175-199 (`MUR2P`, `MUR2P.BIN` de `tools-py/make_mur2p.py` : herbe plans 0-1, mur plans 2-3, 3 couleurs
   tramees ; zone 10 : sa palette) ; ecran de titre (`TITRE2P`, `T2_DEVANT`, `T2_ARBRE` ; `TITRE2D.BIN` de `DEVANT=1
   tools-py/make_titre2p.py`, `ARBRE2P.BIN` de `tools-py/make_arbre2p.py`) : nuages qui defilent sous le logo (Blitter),
-  gros dirigeable fixe devant eux (une autre place a chaque titre), grand arbre a sa taille d'origine (lignes 85-174 en 2 + 2 plans, haut de l'arbre
+  gros dirigeable devant eux, qui avance (`T2_MOBILE`, `dirigeable_2p` de compo.s ; depart au hasard ; `BEASTTD`, mesure `BEASTTDM`), grand arbre a sa taille d'origine (lignes 85-174 en 2 + 2 plans, haut de l'arbre
   derriere le logo). `BEASTT2` / `BEASTTP` : mesure et profil du titre ; `BEASTT2V` : l'ancien titre (4 plans) ; `BEASTTK` :
   marge (+ 10 000 cycles par image). Le convertisseur PC/Mac et INSTALL.PRG font les trois fichiers (recette : operation
   `trame`, `deux_plus_deux` de `tools-py/recette_ste.py` ; docs/byod-ste.md).
@@ -96,8 +96,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   souter.cpp : relevees a chaque VBL) : A = feu, B = saut, C = saut puis coup de pied ; titre : touches 1-3 du joypad ;
   ecrans (chargement, crane, fin, intro) : A. `PAD=1 scripts/run.sh` : joypad A emule au clavier (`--joy2 keys`,
   `[Joystick2]` de hatari.cfg : fleches, Ctrl droit = A, B, C ; les fleches vont alors au joypad). Sans joypad : rien lu.
-- Version : `V0.6.2` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
-  meme numero que beast-falcon (reste en 0.4), 0.5 : les deux versions STE (2026-10-17), 0.6 : 2 + 2 plans, BEAST2P, plaine 4 plans plus rapide (2026-11-26), 0.6.1 : horizon bleu, mur de la foret apres Echap (2026-11-27), 0.6.2 : horizon bleu de BEAST2P (2026-11-27). `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
+- Version : `V0.7.1` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
+  meme numero que beast-falcon (reste en 0.4), 0.5 : les deux versions STE (2026-10-17), 0.6 : 2 + 2 plans, BEAST2P, plaine 4 plans plus rapide (2026-11-26), 0.6.1 : horizon bleu, mur de la foret apres Echap (2026-11-27), 0.6.2 : horizon bleu de BEAST2P (2026-11-27), 0.7.0 : mixeur prepare de la plaine (2026-11-27), 0.7.1 : titre : musique preparee, dirigeable mobile (2026-11-28). `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.

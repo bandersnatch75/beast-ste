@@ -865,3 +865,72 @@ fb_ligne:
 fb_fin:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
+
+; --------------------------------------------------------------
+; void dirigeable_2p(const dirig_t *p) : T2_MOBILE (src/ecrans.inl) : le gros dirigeable mobile dans le bandeau d'un
+;   tampon, apres les nuages. Pour chaque groupe : A = plans 2-3 du dirigeable (decale au pixel), L = plans 2-3 du logo
+;   seul ; m = pixels du dirigeable hors du logo ; plans 2-3 = L | (A & m), plans 0-1 (nuages) &= ~m. Les plans 2-3
+;   valent deja L partout (rectangle precedent remis par l'appelant) : groupes sans pixel visible sautes.
+;   dirig_t : dst.l (bandeau, premier groupe), logo.l (L, meme groupe), src.l (A), h.w, n.w (groupes par ligne),
+;   dsaut.w, lsaut.w, ssaut.w (octets a ajouter en fin de ligne)
+; --------------------------------------------------------------
+DG_DST		=	0
+DG_LOGO		=	4
+DG_SRC		=	8
+DG_H		=	12
+DG_N		=	14
+DG_DSAUT	=	16
+DG_LSAUT	=	18
+DG_SSAUT	=	20
+	.globl	_dirigeable_2p
+_dirigeable_2p:
+	movem.l	d2-d7/a2-a4,-(sp)
+	move.l	40(sp),a4
+	move.l	DG_DST(a4),a0
+	move.l	DG_LOGO(a4),a2
+	move.l	DG_SRC(a4),a1
+	move.w	DG_H(a4),d6
+	subq.w	#1,d6
+	bmi	dg_fin
+	move.w	DG_N(a4),d7
+	subq.w	#1,d7
+	bmi	dg_fin
+dg_ligne:
+	move.w	d7,d5
+dg_groupe:
+	move.l	(a1)+,d0			; A
+	beq.s	dg_vide
+	move.l	(a2)+,d1			; L
+	move.l	d0,d2
+	swap	d2
+	or.w	d0,d2				; pixels du dirigeable
+	move.l	d1,d3
+	swap	d3
+	or.w	d1,d3
+	not.w	d3				; hors du logo
+	and.w	d3,d2				; m
+	beq.s	dg_cache
+	move.w	d2,d3
+	swap	d3
+	move.w	d2,d3				; m:m
+	and.l	d3,d0
+	or.l	d1,d0
+	move.l	d0,4(a0)			; plans 2-3
+	not.l	d3
+	and.l	d3,(a0)				; plans 0-1
+dg_cache:
+	addq.l	#8,a0
+	dbra	d5,dg_groupe
+	bra.s	dg_finl
+dg_vide:
+	addq.l	#4,a2
+	addq.l	#8,a0
+	dbra	d5,dg_groupe
+dg_finl:
+	add.w	DG_DSAUT(a4),a0
+	add.w	DG_LSAUT(a4),a2
+	add.w	DG_SSAUT(a4),a1
+	dbra	d6,dg_ligne
+dg_fin:
+	movem.l	(sp)+,d2-d7/a2-a4
+	rts

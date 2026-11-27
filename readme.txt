@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                             version 0.7.0
+                             version 0.7.1
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
@@ -53,8 +53,8 @@ Atari itself (INSTALL.PRG, further below, about 30 minutes).
      (Init, Disk.1, Disk.2). The US (NTSC) and the European (PAL, SPS 1357)
      releases are recognised; any other files are refused. Recommended: the
      package machine68k too (pip install machine68k), for the faster music
-     mixer of the plains (SONPREP.BIN); without it, the game uses the
-     slower one.
+     mixer of the plains and of the title screen (SONPREP.BIN,
+     SONPREP1.BIN); without it, the game uses the slower one.
   2. Run, from the folder of the conversion tool:
        python3 tools-py/install_ste.py <your disks> <folder of the game>
      Optional third argument: your own picture of the painting of the
@@ -103,8 +103,10 @@ press.
   OBJETS.BIN, OBJFIN.BIN   hero, enemies and objects (plains, final plains)
   PP2P.BIN, OBJ2P.BIN,
   OBJF2P.BIN               trees and objects of BEAST2P.PRG
+  SONPREP.BIN, SONPREP1.BIN music prepared for the faster mixer (plains,
+                           title screen)
   BEAST.RND                written by the game at each start (the airship
-                           of the title screen takes another place)
+                           of the title screen starts at another place)
   SOUTERR6.BIN             the tree, the well and the caverns
   CHATEAU.BIN              the castle
   JETPACK.BIN              the jetpack flight
@@ -219,6 +221,13 @@ Third-party code the port directly relies on
   - ByteKiller: decompression of the original files is a transcription of
     the routine in the game's bootblock (conversion tool only, not in the
     program).
+
+Inspiration
+  - LSPlayerSTE (shazz, https://github.com/shazz/LSPlayerSTE): the idea of
+    the faster music mixer (the notes resampled in advance, on a PC or a
+    Mac or by INSTALL.PRG, then mixed four samples at a time) comes from
+    this player. Its format and code are not used: the music of Beast keeps
+    David Whittaker's own player, and the mixer was written for it.
 
 Tools used (not included in the program)
   - AGT tools: RMAC assembler, PhotoChrome converter and other host tools;
