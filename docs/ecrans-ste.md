@@ -313,3 +313,7 @@ Signale par le proprietaire : une bande grise tramee sous le logo du titre (lign
 la fusion de WELCOME) : demande du proprietaire, le bleu du ciel a la place, plus discret (`make_plaine.HORIZON_BLEU` : la
 place de 777 y prend 678, ses quelques pixels de nuage aussi ; le titre fait de meme sur son fond). La zone d'objets
 76-96 perd une couleur stable (777 : 7 places au lieu de 8).
+BEAST2P (0.6.2) : les lignes 76-79 restaient grises (999, pleine largeur). `make_pp2p.py` garde 3 couleurs de fond par zone ;
+la zone 22-96 gardait les places 1, 4, 8 et, sur 76-79, le bleu est a la place 6 (la place 1 y vaut 434) : il tombait sur
+999. Zones 22-75, 76-79, 80-96 (`GARDEES` : 1, 4, 8 imposees au-dessus et au-dessous, les couleurs d'avant) ; 76-79 prend
+ses 3 places les plus vues (678, 999, 888 : le bleu et les nuages).

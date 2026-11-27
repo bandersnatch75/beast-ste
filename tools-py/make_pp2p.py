@@ -34,7 +34,9 @@ import make_mur2p as mm  # noqa: E402
 import make_plaine as mp  # noqa: E402
 
 Y0, Y1 = 22, mp.AP_H
-ZONES = [(22, 97), (97, 170), (170, 175)]
+ZONES = [(22, 76), (76, 80), (80, 97), (97, 170), (170, 175)]
+GARDEES = {22: [1, 4, 8], 80: [1, 4, 8]}  # (22-96 avant le 2026-11-27 : une zone, places 1 4 8 ; 76-79 a part : le bleu du ciel
+                                           #  de l'horizon, place 6, make_plaine.HORIZON_BLEU, sinon rendu en gris 999)
 ZONES_OBJETS = [(22, 76), (76, 97), (97, 170), (170, 175)]	# (make_objets.py ZONES : places 4 et 8 par zone)
 TMAX_ARBRES = 3
 TMAX_FOND = 3
@@ -158,6 +160,7 @@ def main(argv=None):
         if z0 == 22 and 1 not in gardees:
             gardees = [1] + gardees[:2]
         gardees = sorted(gardees)
+        gardees = GARDEES.get(z0, gardees)
         print(f"fond {z0}-{z1 - 1} : places {gardees} (pixels : {n_pl})")
         for y in range(z0, z1):
             trio = [pal[y][k] for k in gardees]
