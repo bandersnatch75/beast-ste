@@ -10,7 +10,8 @@ Usage: install_ste.py <folder of your disks> <folder of the game> [picture of th
   picture               optional: your own picture of the painting of the introduction (PNG, BMP...), instead of the
                         16-colour one of the disks
 
-Needs Python 3 with numpy, pillow and capstone (pip install numpy pillow capstone).
+Needs Python 3 with numpy, pillow and capstone (pip install numpy pillow capstone). Optional: machine68k (pip install
+machine68k) for the faster music mixer of the plains (SONPREP.BIN); without it, the game uses the slower one.
 
 Chaine (la meme que le Makefile) : disques.py -> assets/ (a cote de ce dossier, retire a la fin), generateurs make_*.py
 et make_assets.py sound -> donnees/, compression (compacte.py, lzm.py) -> dossier du jeu. Ne tourne que dans le dossier
@@ -108,12 +109,29 @@ def main():
         outil(env, o % "make_souter.py", "--chateau", donnees)
         etape("Pictures of the introduction")
         outil(env, o % "make_intro.py", donnees)
+        sonprep(env, o, donnees)
         etape("Packing the files")
         ecrire_jeu(donnees, jeu)
         print(f"Done in {time.time() - t0:.0f} s: run BEASTSTE.PRG (or BEAST2P.PRG, faster). Your disks' files are no longer needed.")
     finally:
         shutil.rmtree(assets, ignore_errors=True)
         shutil.rmtree(donnees, ignore_errors=True)
+
+
+def sonprep(env, o, donnees):
+    """Musiques de la plaine (morceaux 2-4) preparees pour le mixeur rapide (make_sonprep.py, docs/son-ste.md) : le
+    lecteur de la banque du joueur tourne dans machine68k. Sans machine68k : pas de SONPREP.BIN, le jeu prend le mixeur
+    d'origine (plus lent)."""
+    try:
+        import machine68k                    # noqa: F401
+    except ImportError:
+        print("  Music of the plains: skipped, machine68k is missing (pip install machine68k).\n"
+              "  The game still runs, with the slower sound mixer. Install machine68k and convert again to get it.")
+        return
+    etape("Music of the plains, for the faster mixer")
+    outil(env, o % "make_sonprep.py", os.path.join(donnees, "sound_plain.bin"), os.path.join(donnees, "SONPREP.BIN"),
+          "2", "3", "4")
+    BRUT.append("SONPREP.BIN")
 
 
 def ecrire_jeu(donnees, jeu):
@@ -138,6 +156,9 @@ def ecrire_jeu(donnees, jeu):
             print(f"    {nom} ({time.time() - t:.0f} s)", flush=True)
         for nom in os.listdir(tmp):
             os.replace(os.path.join(tmp, nom), os.path.join(jeu, nom))
+        ancien = os.path.join(jeu, "SONPREP.BIN")   # (pas fait cette fois : celui d'une conversion d'avant, d'une autre
+        if "SONPREP.BIN" not in BRUT and os.path.exists(ancien):   #  edition peut-etre, ne doit pas rester)
+            os.remove(ancien)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

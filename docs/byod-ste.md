@@ -23,6 +23,18 @@ Depuis le 2026-11-26 (2 + 2 plans, docs/decisions.md) : `make_mur2p.py`, `make_t
 font `MUR2P.BIN`, `TITRE2D.BIN`, `ARBRE2P.BIN` (compresses comme `TITREL.BIN`) ; verifie : identiques a ceux du Makefile
 (WHDLoad NTSC), jeu lance depuis le dossier converti. Le kit copie aussi `recipe_engine.py` de beast-falcon (importe par son
 `make_assets.py` depuis peu : le kit ne tournait plus).
+Depuis le 2026-11-27 (docs/son-ste.md, "Mixeur prepare") : `make_sonprep.py` fait `SONPREP.BIN` (morceaux 2-4 de la banque
+de la plaine du joueur, son lecteur dans machine68k, `sound_ref.py` de beast-falcon copie par le kit), copie tel quel (pas
+de LZM : echantillons, peu compressibles). machine68k est facultatif (`pip install machine68k`, paquets prets pour Mac,
+Windows et Linux) : sans lui, l'etape est sautee avec un message et le jeu prend le mixeur d'origine.
+INSTALL.PRG le fait aussi (`sonprep` de `recette_ste.py`) : en-tete, cles, table des periodes et variantes en clair (3,3 Ko
+de nos decisions : adresses et longueurs dans la banque, hauteurs de base, longueurs, retours), puis chaque variante par une
+operation nouvelle, **`reech`** (op 58) : la note rééchantillonnée depuis la banque de la plaine du joueur (source
+`fichier($385D0)` : l'image du lecteur depuis $500), trame f = octet f * CLOCK // (base * 6258), en entiers (q = CLOCK / D
+et le reste par trame : sans division ; `make_sonprep.reechantillonner` passe au meme calcul, fichier inchange). Le meme
+`SONPREP.BIN` en NTSC et en PAL : les 2 octets de la banque PAL qui different ne sont dans aucune note preparee (verifie avec
+la banque PAL de `beast-ste/build/byod/game_palw`). Verifie : `recette_ste.py check` 43 / 43 identiques ; `install_test.sh whd` : **43 fichiers sur 43
+identiques**, 29,9 min (temps de `SONPREP.BIN` negligeable). Pas d'IPF ni de PAL sur cette machine pour l'essai sur STE.
 INSTALL.PRG les fait aussi (2026-11-26, `deux_plus_deux` de `recette_ste.py`) : les images viennent des sources comme pour les
 autres fichiers (fond et mur de `chip`, logo par les operations de `TITREL.BIN`, sprites du dirigeable et du grand arbre), le
 tramage par une operation nouvelle, **`trame`** (op 55 : par ligne et par index, `va | vb << 4 | k << 8` ; le pixel devient

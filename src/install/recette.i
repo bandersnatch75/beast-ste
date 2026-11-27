@@ -112,8 +112,8 @@ rc_ops:
 	dc.l	op_tuiles,op_paires,op_ttp,op_codep,op_carter,op_remplir,op_tts,op_codes,op_pic_mur,op_libere
 	dc.l	op_double,op_blocs,op_tdp,op_ctab,op_tds,op_lmask,op_cdeb
 	dc.l	op_rvb,op_pcs,op_si_bmp,op_bmp,op_saute,op_morceau_suivant,op_reduit_o,op_pcsx
-	dc.l	op_trame,op_pp2p,op_pcsp
-RC_NOPS		equ	58
+	dc.l	op_trame,op_pp2p,op_pcsp,op_reech
+RC_NOPS		equ	59
 op_mauv:
 	lea	rc_t_op(pc),a0
 	move.l	a0,d0
@@ -2755,12 +2755,86 @@ rc_tuile_code:
 	movem.l	(sp)+,d0-d7/a0-a6
 	rts
 
+; --- op_reech (op 58) : une note de SONPREP.BIN (recette_ste.py reech, make_sonprep.py reechantillonner), depuis la
+; source (la banque de son) : trame f = octet i = f * CLOCK // D de l'attaque (deb, la octets), puis de la boucle
+; (bdeb, lb octets ; i - la modulo lb), eor $80. i avance de q (CLOCK / D) et d'un de plus quand le reste (rr par
+; trame) passe D : le calcul exact, sans division. Parametres : deb.l, la.l, bdeb.l, lb.l, q.w, rr.l, D.l, n.l
+RC_RE_T		equ	256		; octets par envoi (rc_emit)
+op_reech:
+	movem.l	d2-d7/a2-a4,-(sp)
+	move.l	(a6)+,a3
+	add.l	a5,a3			; attaque
+	move.l	(a6)+,d6		; la
+	move.l	(a6)+,a1
+	add.l	a5,a1			; boucle
+	move.l	(a6)+,d7		; lb
+	moveq	#0,d5
+	move.w	(a6)+,d5		; q
+	move.l	(a6)+,d3		; rr
+	move.l	(a6)+,d4		; D
+	move.l	(a6)+,a4		; n (trames restantes)
+	moveq	#0,d1			; i (attaque), puis la position dans la boucle
+	moveq	#0,d2			; reste
+	sf	rc_re_mode		; (0 : attaque, $ff : boucle)
+.paquet:
+	move.l	a4,d0
+	beq	.fin
+	cmp.l	#RC_RE_T,d0
+	bls	.p
+	move.l	#RC_RE_T,d0
+.p:	sub.l	d0,a4
+	move.l	d0,-(sp)
+	lea	rc_re_buf,a2
+	subq.w	#1,d0
+.t:	tst.b	rc_re_mode
+	bne	.bo
+	move.b	(a3,d1.l),(a2)
+	eor.b	#$80,(a2)+
+	add.l	d5,d1			; i += q (+ 1)
+	add.l	d3,d2
+	cmp.l	d4,d2
+	blo	.a1
+	sub.l	d4,d2
+	addq.l	#1,d1
+.a1:	cmp.l	d6,d1
+	blo	.s
+	sub.l	d6,d1			; dans la boucle : i - la
+	st	rc_re_mode
+.m1:	cmp.l	d7,d1
+	blo	.s
+	sub.l	d7,d1
+	bra	.m1
+.bo:	move.b	(a1,d1.l),(a2)
+	eor.b	#$80,(a2)+
+	add.l	d5,d1
+	add.l	d3,d2
+	cmp.l	d4,d2
+	blo	.m2
+	sub.l	d4,d2
+	addq.l	#1,d1
+.m2:	cmp.l	d7,d1
+	blo	.s
+	sub.l	d7,d1
+	bra	.m2
+.s:	dbra	d0,.t
+	move.l	(sp)+,d0
+	lea	rc_re_buf,a0
+	movem.l	d1-d7/a1/a3-a4,-(sp)	; (le crochet d'ecriture ne garde que a5-a6, d7)
+	bsr	rc_emit
+	movem.l	(sp)+,d1-d7/a1/a3-a4
+	bra	.paquet
+.fin:	movem.l	(sp)+,d2-d7/a2-a4
+	rts
+
 RC_TU		equ	$20000		; tuiles, 300 octets chacune
 RC_CODE_P	equ	$40000		; le code compile : plaine, souterrains
 RC_CODE_S	equ	$70000
 
 	section	bss
 rc_sp:		ds.l	1
+rc_re_buf:	ds.b	RC_RE_T
+rc_re_mode:	ds.b	1
+	even
 rc_opaque:	ds.w	1
 	even
 rc_rc:		ds.l	1

@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                             version 0.6.2
+                             version 0.7.0
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
@@ -51,7 +51,10 @@ Atari itself (INSTALL.PRG, further below, about 30 minutes).
      capstone, put your disks in a folder: either the 2 IPF images of the
      original disks (DISK1.IPF, DISK2.IPF), or the files of a WHDLoad install
      (Init, Disk.1, Disk.2). The US (NTSC) and the European (PAL, SPS 1357)
-     releases are recognised; any other files are refused.
+     releases are recognised; any other files are refused. Recommended: the
+     package machine68k too (pip install machine68k), for the faster music
+     mixer of the plains (SONPREP.BIN); without it, the game uses the
+     slower one.
   2. Run, from the folder of the conversion tool:
        python3 tools-py/install_ste.py <your disks> <folder of the game>
      Optional third argument: your own picture of the painting of the
@@ -165,7 +168,9 @@ Below the BEAST logo, the DIFFICULTY selector:
     frames/s, as on the Amiga.
   - Original music and sound effects: David Whittaker's player runs on the
     68000; the 4 Paula voices are mixed by the 68000 into the STE DMA sound
-    (6258 Hz stereo).
+    (6258 Hz stereo). On the plains, the notes of the music are prepared
+    in advance (SONPREP.BIN, made with the other data files): mixing them
+    costs about a third less of the 68000's time.
   - Introduction in PhotoChrome images (many colours per line), with the
     original fades.
   - Data loaded per level, like the original, to fit in 4 MB; compressed

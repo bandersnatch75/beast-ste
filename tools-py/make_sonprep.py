@@ -34,8 +34,10 @@ import struct
 import sys
 import wave
 
-BF = os.path.expanduser("~/Projets/beast-falcon")
-sys.path.insert(0, os.path.join(BF, "tools-py"))
+ICI = os.path.dirname(os.path.abspath(__file__))
+BF = os.environ.get("BEAST_FALCON", os.path.expanduser("~/Projets/beast-falcon"))
+sys.path.insert(0, os.path.join(BF, "tools-py"))   # (sound_ref.py de beast-falcon ; convertisseur : a cote, dans ICI)
+sys.path.insert(0, ICI)
 import machine68k as m68k  # noqa: E402
 import sound_ref as sr  # noqa: E402
 
@@ -351,11 +353,11 @@ def decalage(vol):
 
 def reechantillonner(chip, cle, base, n):
     deb, lon, bdeb, blon = cle
-    pas = CLOCK / base / FREQ
+    dd = base * FREQ                         # (en entiers : le meme calcul sur le STE, op_reech d'INSTALL.PRG)
     la, lb = 2 * lon, 2 * max(blon, 1)
     out = bytearray(n)
     for f in range(n):
-        i = int(f * pas)
+        i = f * CLOCK // dd
         if i < la:
             b = chip[deb + i]
         else:

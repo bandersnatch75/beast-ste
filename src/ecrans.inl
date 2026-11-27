@@ -28,7 +28,7 @@ extern "C"
 	extern volatile u16 son_fini;
 }
 
-static const char VERSION_STE[] = "V0.6.2";	// (0.3.2-0.4 : meme numero que beast-falcon ; 0.5 : le STE seul ; 0.6 : 2026-11-26 ; 0.6.1 : 2026-11-27 ; 0.6.2 : horizon de BEAST2P)
+static const char VERSION_STE[] = "V0.7.0";	// (0.3.2-0.4 : meme numero que beast-falcon ; 0.5 : le STE seul ; 0.6 : 2026-11-26 ; 0.6.1 : 2026-11-27 ; 0.6.2 : horizon de BEAST2P ; 0.7.0 : mixeur prepare de la plaine)
 
 // XBIOS 5 (Setscreen du ST ; le 4e mot ne sert qu'au Falcon avec rez = 3)
 static inline void Setscreen(void *log, void *phys, s16 rez) { VsetScreen(log, phys, rez, 0); }

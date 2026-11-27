@@ -48,6 +48,7 @@ OP_TDP, OP_CTAB, OP_TDS, OP_LMASK, OP_CDEB = 42, 43, 44, 45, 46
 OP_TRAME = 55
 OP_PP2P = 56
 OP_PCSP = 57
+OP_REECH = 58
 BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]  # (make_mur2p.BAYER4)
 
 
@@ -379,6 +380,20 @@ class Recette:
             tables.append(ty)
         self.lutr(tables)
 
+    def reech(self, deb, la, bdeb, lb, base, n):
+        """Note reechantillonnee a 6258 Hz (make_sonprep.reechantillonner) depuis la source (la banque de son) : trame f =
+        octet i = f * CLOCK // (base * 6258) de l'attaque (deb, la octets), puis de la boucle (bdeb, lb octets), + 128."""
+        dd = base * 6258
+        q, rr = divmod(3546895, dd)
+        self.code += [OP_REECH] + self._l(deb) + self._l(la) + self._l(bdeb) + self._l(lb) + [q] + self._l(rr) + \
+            self._l(dd) + self._l(n)
+        out = bytearray(n)
+        for f in range(n):
+            i = f * 3546895 // dd
+            b = self.d[deb + i] if i < la else self.d[bdeb + (i - la) % lb]
+            out[f] = b ^ 0x80
+        self.sortie += out
+
     def trame(self, x0, y0, tables):
         """Tramage ordonne (make_mur2p.choix) : tables[ligne][index] = (va, vb, k) ; le pixel d'index i en (y, x) devient vb
         si BAYER4[(y + y0) % 4][(x + x0) % 4] < k, sinon va (valeurs 0-15, k 0-16 ; une ligne de table par ligne d'image)."""
@@ -599,6 +614,31 @@ def sons(r):
         cor = open(os.path.join(fd, f"sound_{b}_patch.bin"), "rb").read()
         r.out(nom + ".COR", cor)
         r.lit(cor)
+
+
+def sonprep(r):
+    """SONPREP.BIN (make_sonprep.py, mixeur prepare de la plaine) : en-tete, cles, table des periodes et variantes en clair
+    (nos decisions : adresses et longueurs dans la banque, hauteurs de base, longueurs, retours), puis chaque variante
+    reechantillonnee depuis la banque de la plaine du joueur (op_reech). Le meme fichier en NTSC et en PAL (les 2 octets
+    qui different ne sont dans aucune note preparee)."""
+    ref = open(os.path.join(DATA, "SONPREP.BIN"), "rb").read()
+    r.out("SONPREP.BIN", ref)
+    nk, nv, nper = struct.unpack(">HHH", ref[4:10])
+    cles = [struct.unpack(">IHIHHHH", ref[12 + 18 * k:30 + 18 * k]) for k in range(nk)]
+    o_per = 12 + 18 * nk
+    o_var = o_per + 2 * nper
+    tete = o_var + 16 * nv
+    cle_de = {}                                  # (variante -> cle : celles de sa table des periodes)
+    for k, (_, _, _, _, ip, _, n) in enumerate(cles):
+        for j in range(n):
+            cle_de.setdefault(struct.unpack(">H", ref[o_per + 2 * (ip + j):o_per + 2 * (ip + j) + 2])[0], k)
+    r.lit(ref[:tete])
+    r.src(fichier(0x385D0))                      # (la banque de la plaine : l'image du lecteur depuis $500)
+    for v in range(nv):
+        don, n, _, base, _ = struct.unpack(">IIIHH", ref[o_var + 16 * v:o_var + 16 * v + 16])
+        deb, lon, bdeb, blon = cles[cle_de[v]][:4]
+        r.reech(deb, 2 * lon, bdeb, 2 * max(blon, 1), base, n)
+    r.verifier_ici("SONPREP")
 
 
 # --- ecrans (make_ecrans.py) -----------------------------------------------------------------------------------------
@@ -1303,6 +1343,7 @@ def construire(seuls=None):
     r = Recette(seuls)
     tables(r)
     sons(r)
+    sonprep(r)
     ecrans(r)
     objets(r)
     objets(r, True)
