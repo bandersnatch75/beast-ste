@@ -5,7 +5,7 @@
 //	Variantes : -DFREQ=0 (6258 Hz) / 1 (12517 Hz), -DMORCEAU=n, -DBRUITAGE=code (un bruitage toutes les 2 s),
 //	-DDUREE=n (VBL avant de quitter, defaut 600 ; 0 = Echap), -DSOLO=n (essai : la voix n seule) ; -DMORCEAU=-1 : sans
 //	musique ; -DBRUITAGES="{ codes }" : ces bruitages a tour de role, toutes les 2 s ; -DSON_DEMI : banque a mi-frequence
-//	de la version 1 Mo (SONPL1M.BIN, tools-py/son_demi.py).
+//	de la version 1 Mo (SONPL1M.BIN, tools-py/son_demi.py) ; -DPREP : mixeur prepare (SONPREP.BIN, son_prep).
 //======================================================================================================================
 
 #include <mint/sysbind.h>
@@ -42,6 +42,9 @@ AGT_MAIN;
 extern "C"
 {
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
+	void son_prep(u8 *fichier);
+	extern u32 son_prep_notes;
+	extern u8 *son_cap_arme;
 	void son_vbl();
 	void son_attente();
 	extern u16 son_avance_ms;
@@ -55,10 +58,13 @@ extern "C"
 }
 
 static const long SON_TAMPONS = 2 * 2048 + 65 * 256 + 16;	// (src/son.s : anneau DMA, tables de volume)
-static const long ETALON = 1000000;				// 12 M cycles (75 VBL)
+#ifndef ETALON_N
+#define ETALON_N 1000000
+#endif
+static const long ETALON = ETALON_N;			// 1000000 : 12 M cycles (75 VBL)
 
 static shifter_ste shift;
-static long mesure_mix, mesure_lect;
+static long mesure_mix, mesure_lect, mesure_sb, mesure_rien;
 
 static u8 *lire(const char *nom, long *taille)
 {
@@ -113,6 +119,25 @@ int AGT_EntryPoint()
 		return -1;
 	}
 	tampons = (u8 *)(((u32)tampons + 1) & ~1);
+#ifdef CAPTURE
+	static const long CAP_TAILLE = 8 + 4000 + 2L * 125 * 1200;
+	u8 *cap = (u8 *)Malloc(CAP_TAILLE);
+	if (cap)
+	{
+		((long *)cap)[0] = 0;
+		((long *)cap)[1] = CAP_TAILLE - 8 - 4000;
+	}
+#endif
+#ifdef PREP
+	long t_prep;
+	u8 *prep = lire("SONPREP.BIN", &t_prep);
+	if (!prep)
+	{
+		printf("SONPREP.BIN : lecture impossible\r\n");
+		Crawcin();
+		return -1;
+	}
+#endif
 	long sans = 0, avec = 0;
 	{
 		machinestate.save();
@@ -132,6 +157,13 @@ int AGT_EntryPoint()
 		son_avance_ms = SON_AVANCE;
 #endif
 		son_init(image, corr, t_corr / 6, tampons, FREQ);
+#ifdef PREP
+		son_prep(prep);
+#endif
+#ifdef CAPTURE									// (trames produites recopiees : SONCAP.BIN, tools-py/make_sonprep.py --cap)
+		if (cap)
+			son_cap_arme = cap;
+#endif
 		if (MORCEAU >= 0)
 			son_musique(MORCEAU);
 		son_ok = 1;
@@ -143,6 +175,12 @@ int AGT_EntryPoint()
 		long mix = etalon();
 		son_essai = 2;					// sans le mixage : lecteur seul
 		long lect = etalon();
+#ifdef PREP
+		son_essai = 5;					// sans le lecteur ni les boucles du mixeur prepare
+		mesure_sb = etalon();
+		son_essai = 3;					// ni lecteur ni mixage : la production seule (position, ticks)
+		mesure_rien = etalon();
+#endif
 		son_essai = 0;
 		printf("");
 		mesure_mix = mix;
@@ -185,6 +223,17 @@ int AGT_EntryPoint()
 		AGT_RemoveInputService();
 		machinestate.restore();
 	}
+#ifdef CAPTURE
+	if (cap)
+	{
+		long f = Fcreate("SONCAP.BIN", 0);
+		if (f >= 0)
+		{
+			Fwrite((short)f, CAP_TAILLE - ((long *)cap)[1], cap);
+			Fclose((short)f);
+		}
+	}
+#endif
 	// part du processeur prise par le son = 1 - sans / avec
 	long p10 = (avec - sans) * 1000 / avec;
 #ifdef ESSAI
@@ -193,10 +242,19 @@ int AGT_EntryPoint()
 	printf("BENCH mixage seul %ld.%ld %%, lecteur seul %ld.%ld %%\r\n", (mesure_mix - sans) * 1000 / mesure_mix / 10,
 		(mesure_mix - sans) * 1000 / mesure_mix % 10, (mesure_lect - sans) * 1000 / mesure_lect / 10,
 		(mesure_lect - sans) * 1000 / mesure_lect % 10);
+#ifdef PREP
+	printf("BENCH mixeur prepare sans ses boucles : %ld.%ld %%\r\n", (mesure_sb - sans) * 1000 / mesure_sb / 10,
+		(mesure_sb - sans) * 1000 / mesure_sb % 10);
+	printf("BENCH ni lecteur ni mixage : %ld.%ld %%\r\n", (mesure_rien - sans) * 1000 / mesure_rien / 10,
+		(mesure_rien - sans) * 1000 / mesure_rien % 10);
+#endif
 #endif
 	{
 		extern u32 son_retards;
 		printf("BENCH son : %ld retards de l'ecriture\r\n", (long)son_retards);
+#ifdef PREP
+		printf("BENCH son : %ld notes du mixeur prepare\r\n", (long)son_prep_notes);
+#endif
 	}
 	printf("BENCH son %ld Hz : etalon %ld VBL sans son, %ld avec : %ld.%ld %% du processeur\r\n",
 		FREQ ? 12517L : 6258L, sans, avec, p10 / 10, p10 % 10);

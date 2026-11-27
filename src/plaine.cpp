@@ -210,6 +210,9 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #define MUR_FORET 0
 #endif
 #endif
+#ifndef SON_PREP
+#define SON_PREP 1					// mixeur prepare des musiques de la plaine (SONPREP.BIN, docs/son-ste.md) : 0 = mixeur
+#endif								//  d'origine seul (aussi si le fichier manque ou que la memoire manque)
 #ifndef SON_FREQ
 #define SON_FREQ 0					// 0 = 6258 Hz (choix du proprietaire), 1 = 12517 Hz
 #endif
@@ -373,6 +376,8 @@ extern "C"
 	void liste_arret();
 	extern void *vbl_suite, *vbl_cmd;
 	void son_init(u8 *image, const u8 *corrections, long nb, u8 *tampons, long frequence);
+	void son_prep(u8 *fichier);
+	void son_prep_arret();
 	void son_vbl();
 	void son_attente();							// temps mort : un tick de son d'avance de plus (src/son.s)
 	extern u16 son_avance_ms;					// avance de plus visee dans les temps morts (ms ; 0 : rien)
@@ -474,6 +479,7 @@ static const long TAS_RESERVE = 4096;
 // son de la plaine : lecteur original (SONPLAIN.BIN) et ses corrections (SONPLAIN.COR), voir src/son.s
 static u8 *son_image, *son_corr, *son_tampons;
 static long son_t_corr;
+static u8 *son_prep_fichier;					// SONPREP.BIN (0 : mixeur d'origine seul)
 
 static u8 *son_tampons_allouer()
 {
@@ -3157,6 +3163,52 @@ static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes
 
 #if ECRANS
 static void finale_quitter();
+#endif
+
+// Haut du tas (au-dessus de la plaine, tas_jeu) : SONPREP.BIN en jeu, les fichiers du titre sur l'ecran de titre (ils ne
+// servent jamais ensemble : la musique du titre n'est pas preparee). zone_prep : SONPREP.BIN (actif : le son tourne,
+// son_prep tout de suite ; sinon plaine_activer le fera) ; sans lui (absent, memoire pleine) : le mixeur d'origine.
+static s32 tas_jeu;
+static s16 zone_haut;							// 0 rien, 1 le titre, 2 SONPREP.BIN
+static void zone_prep(bool actif)
+{
+#if SON && SON_PREP
+	if (zone_haut == 2)
+		return;
+	if (tas)
+		tas_pos = tas_jeu;
+	zone_haut = 0;
+	long t;
+	son_prep_fichier = lire_fichier("SONPREP.BIN", &t);
+	if (!son_prep_fichier)
+		return;
+	zone_haut = 2;
+	if (actif)
+		son_prep(son_prep_fichier);
+#else
+	(void)actif;
+#endif
+}
+#if ECRANS
+static bool titre_donnees();
+static int echec(const char *m, const char *nom);
+static bool zone_titre()						// (ecran de titre : ses fichiers a la place de SONPREP.BIN)
+{
+	if (zone_haut == 1)
+		return true;
+#if SON
+	son_prep_arret();
+#endif
+	son_prep_fichier = 0;
+	tas_pos = tas_jeu;
+	zone_haut = 0;
+	if (!titre_donnees())
+		return false;
+	zone_haut = 1;
+	return true;
+}
+#endif
+#if ECRANS
 #include "ecrans.inl"
 #else
 static void titre_dessiner() { }
@@ -3254,6 +3306,13 @@ static const char *plaine_charger(const char *ecran = 0)
 			return "memoire insuffisante";
 	}
 	MEM_TRACE("tampons alloues");
+	tas_jeu = tas_pos;							// (au-dessus : zone_prep, zone_titre)
+	zone_haut = 0;
+	son_prep_fichier = 0;
+#if !ECRANS
+	zone_prep(false);							// (sans titre : le jeu seul)
+	MEM_TRACE("son prepare");
+#endif
 	if (!ecran)
 		recopier_fond0b();
 #ifdef MEM_TAS
@@ -3279,6 +3338,8 @@ static void plaine_activer()
 #if SON
 	son_avance_ms = SON_AVANCE;
 	son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
+	if (son_prep_fichier)
+		son_prep(son_prep_fichier);
 #if !ECRANS
 #ifndef SANS_MUSIQUE								// (ecoute des bruitages seuls : PLAINEJ0 / PLAINEJX)
 	son_musique(musique);						// musique du depart (2 ; 3 : variante placee en zone 4)
@@ -3426,6 +3487,8 @@ static bool niveau_souterrain(s16 niveau)
 		echec(err);
 		Pterm0();
 	}
+	if (ecran)									// (la partie continue : pendant l'ecran de la sortie)
+		zone_prep(false);
 	bool partie = ecran ? charg_fin() : true;
 	plaine_activer();
 	energie = p.energie;
@@ -3507,6 +3570,11 @@ int AGT_EntryPoint()
 	//  ~32 Ko de moins sous Hatari)
 	printf("BENCH tas (jeu complet) : %ld octets, plaine %ld, marge %ld\r\n", (long)tas_taille, (long)tas_pos,
 		(long)(tas_taille - tas_pos));
+	zone_titre();								// (haut du tas : le titre, puis SONPREP.BIN a sa place)
+	printf("BENCH tas : avec le titre %ld (%ld)\r\n", (long)tas_pos, (long)(tas_pos - tas_jeu));
+	zone_prep(false);
+	printf("BENCH tas : avec SONPREP.BIN %ld (%ld, %s)\r\n", (long)tas_pos, (long)(tas_pos - tas_jeu),
+		son_prep_fichier ? "lu" : "pas lu");
 #endif
 #ifdef MEM_ATTENTE
 	Crawcin();									// (mesure de la memoire : le message reste a l'ecran)
@@ -3550,6 +3618,7 @@ int AGT_EntryPoint()
 			const char *err = plaine_charger();
 			if (err)
 				return echec(err);
+			zone_prep(false);
 			plaine_activer();
 			finale_entree();
 		}

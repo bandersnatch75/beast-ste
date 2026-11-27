@@ -966,6 +966,7 @@ static bool charg_fin()
 static bool ecran_chargement(const char *nom)
 {
 	charg_debut(nom, fond0b_bloc);
+	zone_prep(true);							// (la partie suit : SONPREP.BIN a la place du titre, pendant l'ecran)
 	return charg_fin();
 }
 
@@ -1097,19 +1098,28 @@ static s16 a2_prec[NB_TAMPONS][16][2];			// par tampon et par bande : premier gr
 // passe derriere le titre) ; places 4, 8, 12 du bandeau (nuages 0 : jamais affichees par eux) = ses couleurs
 struct haut_t { const u8 *src; u8 *dst; s16 n, g, s, spas; };
 extern "C" void arbre_haut(const haut_t *p);
+static s16 a2_y0, a2_n;							// (en-tete d'ARBRE2P.BIN : lignes du decor)
 static u8 *a2_logo;								// plans du bandeau sur ces lignes avant l'arbre (logo seul)
 static s16 a2_hprec[NB_TAMPONS][2];				// par tampon : premier groupe et groupes ecrits
 #endif
 
-static bool t2_charger()
+static bool t2_allouer()						// (avec la plaine : bandeaux et plans du logo, restent en jeu)
+{
+	for (s16 b = 0; b < NB_TAMPONS; b++)
+		if (!(t2_bande[b] = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2)))
+			return false;
+#if T2_ARBRE
+	if (!(a2_logo = (u8 *)alloc(16L * BANDEAU_LIGNE)))
+		return false;
+#endif
+	return true;
+}
+static bool t2_charger()						// (zone du titre : titre_donnees)
 {
 	long t;
 	t2_dat = lire_fichier(T2_DEVANT ? "TITRE2D.BIN" : "TITRE2P.BIN", &t);
 	if (!t2_dat)
 		return false;
-	for (s16 b = 0; b < NB_TAMPONS; b++)
-		if (!(t2_bande[b] = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2)))
-			return false;
 	const u16 *h = (const u16 *)t2_dat;
 	t2_h = (s16)(h[3] + h[1]);
 	s32 per = 1;								// (comme titre_periode, lignes du ciel)
@@ -1139,9 +1149,10 @@ static bool t2_charger()
 #endif
 #if T2_ARBRE
 	a2_dat = lire_fichier("ARBRE2P.BIN", &t);
-	a2_logo = (u8 *)alloc(16L * BANDEAU_LIGNE);
-	if (!a2_dat || !a2_logo)
+	if (!a2_dat)
 		return false;
+	a2_y0 = (s16)a2_mot(0);						// (a2_decor(false) en jeu : le fichier n'y est plus)
+	a2_n = (s16)a2_mot(1);
 #endif
 	return true;
 }
@@ -1215,7 +1226,7 @@ static void t2_bandeaux()
 // decor des lignes 85-174 : fond0 (copie du titre, ou celle d'origine : version 0 du fond), puis les copies fond0b
 static void a2_decor(bool titre)
 {
-	s16 y0 = (s16)a2_mot(0), n = (s16)a2_mot(1);
+	s16 y0 = a2_y0, n = a2_n;
 	for (s16 y = 0; y < n; y++)
 	{
 		u32 *d = (u32 *)(fond0 + (s32)FOND0_LIGNE * (y0 + y));
@@ -1396,25 +1407,36 @@ static void entree_objet(u8 *e8, s16 w, s16 h, u32 o_masque, u32 o_plans)
 	e[12] = e[13] = 0;							// (pas de recadrage : dx, dy)
 }
 
+// avec la plaine : ce qui reste en jeu (bandeaux, menu, palettes) ; les fichiers du titre : titre_donnees, en haut du tas,
+// a la place de SONPREP.BIN (zone_titre)
 static bool charger_titre()
 {
-	long t;
-	titre_logo = lire_fichier("TITREL.BIN", &t);
 	titre_bande = (u8 *)alloc((long)TITRE_BANDE * BANDEAU_LIGNE + 2);
 	menu_obj[0] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
 	menu_obj[1] = (u8 *)alloc((long)MENU_H * (MENU_W + 2) * 10);
 	pal_origine = (u16 *)alloc(2L * 16 * AP_H);
 	pal_jeu = (u16 *)alloc(2L * 16 * AP_H);
-	if (!titre_logo || !titre_bande || !menu_obj[0] || !menu_obj[1] || !pal_origine || !pal_jeu)
-	{
+	if (!titre_bande || !menu_obj[0] || !menu_obj[1] || !pal_origine || !pal_jeu)
 		return false;
-	}
 #if TITRE2P
-	if (!t2_charger())
+	if (!t2_allouer())
 		return false;
 #endif
 	for (s16 k = 0; k < 16 * AP_H; k++)			// (avant le bandeau du jeu)
 		pal_origine[k] = pal[k];
+	return true;
+}
+
+static bool titre_donnees()
+{
+	long t;
+	titre_logo = lire_fichier("TITREL.BIN", &t);
+	if (!titre_logo)
+		return false;
+#if TITRE2P
+	if (!t2_charger())
+		return false;
+#endif
 	// apres le logo (en-tete, palettes, ng x h x 5 mots) : le grand arbre
 	s16 ng = (s16)tl_mot(0), h = (s16)tl_mot(1);
 	u32 o = 10 + 16L * TITRE_BANDE + 10L * ng * h;
@@ -1735,6 +1757,11 @@ static void titre_entrer()
 {
 	bool deja = en_titre;						// (Echap sur l'ecran de chargement : deja au titre, titre_sortir pas appele)
 	finale_quitter();							// (zone 10 : la plaine de la zone 0 relue)
+	if (!zone_titre())							// (ses fichiers, en haut du tas)
+	{
+		echec("TITREL.BIN : lecture impossible", "");
+		Pterm0();
+	}
 	ticks_jeu = 0;
 	en_titre = true;
 	bandeau_h = TITRE_BANDE;
@@ -1777,6 +1804,7 @@ static void titre_sortir()
 #if T2_ARBRE
 	a2_decor(false);
 #endif
+	zone_prep(true);							// (deja fait pendant l'ecran de chargement, sauf SANS_TITRE)
 	bandeau_h = BANDEAU;
 	titre_ciel = 0;
 	for (s16 b = 0; b < NB_TAMPONS; b++)

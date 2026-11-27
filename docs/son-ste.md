@@ -126,3 +126,92 @@ plaine, l'ecran de titre et les souterrains (`son_attente` dans leur boucle auss
 Films pour juger le retard des bruitages : `shots/film/combat_son40.mp4`, `combat_son100.mp4` (`scripts/avi.sh`).
 Piege rencontre : les regles des variantes (`SONTEST%`, `PLAINE%`) ne dependent pas de `son.s` : effacer `build/src/son.o`
 et le `.prg` de la variante pour relier le nouveau son.
+
+## Mixeur prepare (2026-11-27)
+Idee venue de LSPlayerSTE (shazz, MIT, novembre 2026 : MOD ProTracker converti hors ligne, mixage par mots longs, ~5 %
+a 12517 Hz en mono). Son format (MOD) ne convient pas au lecteur de Whittaker ; la methode, si.
+
+**Etude** (lecteur dans un emulateur 68000, beast-falcon `sound_ref.py`) : la musique a du vibrato (periode +-2, +-0,6 %,
+sur la moitie des ticks), 70 a 400 couples echantillon x periode par morceau, jusqu'a 16 volumes (enveloppes). Plaine,
+morceaux 2-4 (le titre, morceau 1, garde le mixeur d'origine), octets reellement joues a 6258 Hz :
+
+| preparation | taille |
+|---|---|
+| hauteur de base (sans vibrato), volume a l'execution | 341 Ko (estimation ; fichier reel : 311 Ko) |
+| + volumes dans les donnees (16 / 8 / 6 / 4 niveaux) | 1100 / 782 / 651 / 549 Ko |
+| periodes exactes (vibrato garde) | 1,6 Mo |
+
+Memoire libre apres le chargement de la plaine (EmuTOS, 4 Mo, `MEM_TAS`, 2026-11-27) : BEASTSTE ~468 Ko, BEAST2P ~312 Ko ;
+le titre (TITREL, TITRE2D, ARBRE2P, bandeaux, menu, palettes) en prend 172 488 de plus, charge avec la plaine et garde
+pendant la partie. Choix du proprietaire (a l'ecoute de `shots/son/plaine2_actuel.m4a` / `plaine2_simplifie.m4a`) :
+**sans vibrato, volumes en puissances de 2 : acceptable**.
+
+**Principe** (`tools-py/make_sonprep.py` -> `SONPREP.BIN`, `src/son.s` : `son_prep`, `prep_classer`, `pm_cote`) :
+- Hors ligne : chaque note est rangee par sa cle (segment de depart, segment de boucle = registres de Paula a la fin de son
+  premier tick) ; pour chaque cle et hauteur de base (periode la plus frequente de la note), le son est reechantillonne
+  d'un seul tenant a 6258 Hz (attaque puis boucles), en octets non signes (+128). Note bouclee : attaque + un nombre
+  entier de boucles (multiple de 4 trames a 0,5 % pres), retour en arriere a la fin ; tout l'echantillon boucle : ses
+  donnees seules ; boucle = silence du lecteur : l'attaque seule. Table directe periode -> variante (pmin..pmax) : le
+  vibrato change la periode presque a chaque tick (une recherche coutait 5 % du processeur).
+- STE : trames par 4 (`son_dette` : 124 ou 128 par tick ; tick du lecteur inchange). Volume -> decalage d
+  (`vol_dec` : 64 -> 1 comme la table d'origine / 2, 32 -> 2...). 4 trames par mot long : `lsr.l d`, masque
+  ($ff >> d par octet), somme des deux voix d'un cote + (128 - biais), `eor.l #$80808080`, `movep.l` (un octet sur deux
+  de l'anneau stereo) : 120 cycles pour 4 trames a deux voix. Changement de hauteur de base en cours de note : position
+  x base nouvelle / ancienne.
+- Notes absentes du fichier (bruitages, titre) : mixeur d'origine ; un cote mixte : le mixeur d'origine ecrit sa voix,
+  la voix preparee est ajoutee par dessus (`bouclepa`). Sans `son_prep` (autres niveaux) : le code d'origine seul.
+
+**Mesures** (`SONTESTZ` / `SONTESTQ` / `SONTESTY` : boucle etalon de 300 VBL, morceau 2, 6258 Hz) :
+
+| | mixeur d'origine | mixeur prepare |
+|---|---|---|
+| son complet | 17,0 % | **11,2 %** |
+| mixage seul (sans le lecteur) | 12,5 % | 8,5 % |
+| lecteur de Whittaker | 3,5 % | 3,5 % |
+
+Verifie : enregistrement du STE (`SONTESTW`, `scripts/son.sh`) contre le rendu Python du meme mixeur (`make_sonprep.py
+... --wav ref.wav 2 60`) : enveloppes correlees a 0,958 ; avec les bruitages de la plaine (cote mixte) : son normal
+(0,914 contre le mixeur d'origine, qui garde le vibrato). Ecoute : `shots/son/sontest_ste_orig6.m4a` / `sontest_ste_prep.m4a`.
+
+**Frottement** (entendu par le proprietaire, une voix de gauche, absent du rendu "simplifie" de l'ecoute) : deux defauts.
+1. *La vraie cause* : la boucle d'une note etait relevee a la fin de son premier tick ; le lecteur ne met le silence en
+   boucle qu'au tick suivant (comme sur l'Amiga). La percussion de la voix 3 (`$12404`, 760 mots) bouclait donc sur
+   tout son echantillon au lieu de s'eteindre : un bruit continu. La boucle est maintenant celle des registres au tick
+   ou l'attaque finit (comme Paula) ; une cle par debut de note ; a la fin de l'attaque (`VA_ATT`), le STE verifie que
+   les registres sont la boucle preparee, sinon la note s'arrete (`pm_avance`). Au passage, la note `$1d72` a une vraie
+   boucle a part (`$3a6c`).
+2. Hauteurs de base voisines (225 / 226, 358 / 359... : le vibrato deplace la periode la plus frequente d'une note) :
+   deux variantes, et le vibrato passait de l'une a l'autre a chaque tick (un saut de position a chaque fois). Bases a
+   2 % pres regroupees (`regrouper`, `GROUPE`).
+Fichier : 66 variantes, 297 Ko de donnees (308 Ko). Son complet : **10,6 %** (17,0 % avec le mixeur d'origine).
+Outils : `SONTESTC` (`-DCAPTURE` : trames produites recopiees dans `SONCAP.BIN`) contre le rendu Python (`Mixeur` de
+make_sonprep.py, memes tailles de tick) : identiques (1 octet sur 150 000 trames, au tick 879, non explique) ; rendu par voix
+(`Mixeur.jouer(rendu="voix")`) contre un reechantillonnage direct de chaque note : morceaux 2-4, enveloppes de chaque voix
+correlees a 0,98-1,0. L'enregistrement de Hatari ne se compare pas a l'echantillon pres (meme avec le mixeur d'origine :
+correlation de l'onde ~0,25) : comparer les octets. Ecoute : `shots/son/sontest_ste_prep3.m4a`.
+
+Reste a faire : le brancher dans la plaine (`charger_son` : `SONPREP.BIN`, 308 Ko ; BEAST2P : ne tient qu'avec le titre
+charge a part), et le faire produire par le convertisseur PC/Mac et INSTALL.PRG (il faut faire tourner le lecteur :
+machine68k cote PC/Mac, le 68000 lui-meme cote STE).
+
+### Branche dans la plaine (2026-11-27)
+
+- `plaine.cpp` : `SON_PREP` (1 par defaut). Haut du tas partage (`tas_jeu`, `zone_prep` / `zone_titre`) : `SONPREP.BIN`
+  en jeu, les fichiers du titre (TITREL.BIN, TITRE2D.BIN, ARBRE2P.BIN : `titre_donnees`) sur l'ecran de titre. Le titre
+  part pendant l'ecran de chargement CHMARAIS (`ecran_chargement`) ; au retour des souterrains, pendant l'ecran de la
+  sortie ; `titre_entrer` coupe le mixeur prepare (`son_prep_arret` : notes preparees en cours coupees) et relit le
+  titre. Sans `SONPREP.BIN` (absent, memoire pleine) : mixeur d'origine, sans erreur.
+- Pourquoi pas sur l'ecran de titre : le morceau 1 n'est pas prepare, mais ses notes qui commencent comme une note
+  preparee (meme debut, meme longueur) etaient jouees par le mixeur prepare, avec la boucle et les hauteurs des
+  morceaux 2-4 : notes fausses (entendu par le proprietaire). Le titre est deja a 2 VBL.
+- Combat, plaine entiere (meme seance Hatari) :
+
+| | `PLAINEOR` (origine) | `PLAINE2S` (prepare) |
+|---|---|---|
+| images a 2 VBL | 83.5 % | **88.6 %** |
+| images de 4 VBL et plus | 150 | **67** |
+| moyenne | 2.11 VBL | **2.05 VBL** |
+
+- Memoire (Hatari, EmuTOS 4 Mo ; `BEASTMM`, `BEAST2M`) : titre 92,7 Ko, `SONPREP.BIN` 308 Ko, a la meme place.
+  Marge en jeu (SONPREP lu) : `BEASTSTE` **257 Ko**, `BEAST2P` **97 Ko** (avant : 165 Ko et 5,7 Ko).
+- Reste : produire `SONPREP.BIN` dans le convertisseur BYOD et `INSTALL.PRG` ; l'ajouter au zip.
