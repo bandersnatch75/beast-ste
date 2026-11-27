@@ -33,6 +33,52 @@ niveaux") ; `NOMAKE=1 scripts/bench.sh PROG.PRG VBL` (souterrains : histogramme 
 
 (Images de 7 VBL ou plus exclues : chargement et fin du parcours.)
 
+## Version 0.7.1 (2026-11-28)
+Memes parcours, programmes de la 0.7.1 : plaine en 2 + 2 plans (herbe et mur ; BEAST2P : premier plan aussi), mixeur
+prepare (plaine, titre), dirigeable mobile sur le titre. Variantes nouvelles : `PLAINEI1`-`I4` (= `PLAINEZ1`-`Z4` comme
+BEASTSTE, `MUR2P`), `PLAINEI5`-`I8` (comme BEAST2P, `PP2P`). Souterrains : moteur commun aux deux programmes (variantes
+de `souter.cpp`, mixeur d'origine). Lancees 8 a la fois (`bench.sh`, 42 s en tout). Images de 7 VBL et plus exclues.
+
+| Niveau, parcours | Version | Variante | Images | a 2 VBL | 3 VBL | 4+ VBL | VBL / image | img/s |
+|---|---|---|---|---|---|---|---|---|
+| Plaine, depart (640-3600) | BEASTSTE | `PLAINEI1` | 1785 | 92.9 % | 6.6 % | 0.5 % | 2.08 | 24.1 |
+| idem | BEAST2P | `PLAINEI5` | 1846 | 99.3 % | 0.6 % | 0.1 % | 2.01 | 24.9 |
+| Plaine, foret dense et lac (3600-6600) | BEASTSTE | `PLAINEI2` | 1831 | 96.2 % | 3.2 % | 0.6 % | 2.04 | 24.5 |
+| idem | BEAST2P | `PLAINEI6` | 1855 | 98.2 % | 1.7 % | 0.1 % | 2.02 | 24.8 |
+| Plaine, fin de la zone 0 (6600-10100) | BEASTSTE | `PLAINEI3` | 2195 | 96.1 % | 3.6 % | 0.3 % | 2.04 | 24.5 |
+| idem | BEAST2P | `PLAINEI7` | 2208 | 96.9 % | 3.1 % | 0.0 % | 2.03 | 24.6 |
+| Plaine, zone 4 (10200 au chateau) | BEASTSTE | `PLAINEI4` | 2688 | 95.7 % | 3.8 % | 0.5 % | 2.05 | 24.4 |
+| idem | BEAST2P | `PLAINEI8` | 2708 | 96.8 % | 3.0 % | 0.2 % | 2.03 | 24.6 |
+| **Plaine entiere** en combat | BEASTSTE | `PLAINE2S` | 8568 | 95.3 % | 4.3 % | 0.4 % | 2.05 | 24.4 |
+| idem | BEAST2P | `PLAINE2T` | 8688 | 97.8 % | 2.0 % | 0.1 % | 2.02 | 24.7 |
+| Zone 10 jusqu'au boss | BEASTSTE | `BEASTPX` | 3941 | 95.9 % | 3.9 % | 0.3 % | 2.04 | 24.5 |
+| idem | BEAST2P | `BEAST2X` | 3927 | 95.0 % | 4.8 % | 0.2 % | 2.05 | 24.4 |
+| Ecran de titre (dirigeable mobile) | BEASTSTE | `BEASTT2` | 998 | 100 % | 0 % | 0 % | 2.00 | 25.0 |
+| idem | BEAST2P | `BEAST2T` | 998 | 100 % | 0 % | 0 % | 2.00 | 25.0 |
+| Arbre : echelle, sortie | les deux | `SOUTERL1` | 383 | 81.2 % | 18.3 % | 0.5 % | 2.19 | 22.8 |
+| Arbre : couloir des guerriers | les deux | `SOUTERG1` | 537 | 96.5 % | 3.4 % | 0.2 % | 2.04 | 24.5 |
+| Arbre : gouttes | les deux | `SOUTERD1` | 493 | 79.7 % | 18.5 % | 1.8 % | 2.23 | 22.5 |
+| Arbre : boule du griffon | les deux | `SOUTERE1` | 524 | 94.3 % | 2.7 % | 3.1 % | 2.09 | 23.9 |
+| Arbre : teleporteur | les deux | `SOUTERJ1` | 241 | 98.8 % | 0.4 % | 0.8 % | 2.04 | 24.5 |
+| Zone 2 : a droite | les deux | `SOUTERZ5` | 280 | 88.9 % | 9.6 % | 1.4 % | 2.14 | 23.4 |
+| Zone 2 : monstre | les deux | `SOUTERM1` | 117 | 65.8 % | 23.9 % | 10.3 % | 2.48 | 20.2 |
+| Zone 3 : a droite | les deux | `SOUTERX1` | 279 | 88.9 % | 9.0 % | 2.2 % | 2.14 | 23.4 |
+| Zone 3 : gardien (20 coups, explosion) | les deux | `SOUTERR1` | 496 | 64.3 % | 12.3 % | 23.4 % | 2.64 | 19.0 |
+| Zone 3 : porte du bas, bas du puits | les deux | `SOUTERU1` | 481 | 99.0 % | 0.2 % | 0.8 % | 2.03 | 24.6 |
+| Puits : descente, remontee | les deux | `SOUTERMP` | 645 | 100 % | 0 % | 0 % | 2.00 | 25.0 |
+| Chateau zone 5 (torche) | les deux | `SOUTERMC` | 449 | 79.7 % | 20.0 % | 0.2 % | 2.20 | 22.7 |
+| Chateau zone 6 | les deux | `SOUTERCU` | 259 | 72.2 % | 27.4 % | 0.4 % | 2.28 | 21.9 |
+| Chateau zone 7 : hydre (16 tirs, explosion) | les deux | `SOUTERCY` | 902 | 72.5 % | 22.0 % | 5.5 % | 2.34 | 21.4 |
+| Jetpack zone 8 : vol, tirs | les deux | `SOUTERJE` | 544 | 53.5 % | 37.3 % | 9.2 % | 2.56 | 19.5 |
+| Jetpack zone 9 : boss | les deux | `SOUTERJF` | 499 | 79.4 % | 14.4 % | 6.2 % | 2.30 | 21.8 |
+
+Depuis le 2026-10-16 : la plaine est passee de 84 % (`PLAINEMS`, 4 plans) a 95,3 % (BEASTSTE) et 97,8 % (BEAST2P) ;
+zone 10 : 88 -> 96 / 95 %. Les plus loin de la cible : jetpack zone 8 (53,5 %, la camera avance toujours), gardien de la
+zone 3 (23 % d'images de 4 VBL et plus : l'explosion), monstre de la zone 2, hydre, chateau zones 5-6, arbre (echelle,
+gouttes) : 65 a 80 %. Quelques parcours des souterrains un peu en dessous des mesures d'octobre (chateau zone 6 :
+77 -> 72 %, zone 5 : 84 -> 80 %, echelle : 87 -> 81 %, boss de la zone 9 : 83 -> 79 %), alors que leur moteur n'a pas
+change de facon visible : a expliquer (son ? liste d'affichage refaite le 2026-11-26 ?).
+
 ## Ou l'on diverge de la cible
 **Corrige le 2026-10-16** : le puits (et le bas du puits) a **100 % a 2 VBL** (`SOUTERMP` : 645 images a 2 VBL ;
 `SOUTERU1` : 477), voir docs/souterrains-ste.md ("Puits"). Analyse d'avant :
