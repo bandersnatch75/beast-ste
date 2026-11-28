@@ -38,7 +38,9 @@ identiques**, 29,9 min (temps de `SONPREP.BIN` negligeable). Pas d'IPF ni de PAL
 Depuis le 2026-11-28 : aussi `SONPREP1.BIN` (morceau 1, ecran de titre ; `make_sonprep.py ... 1`), par le convertisseur
 (`sonprep` d'`install_ste.py`) et INSTALL.PRG (`sonprep(r, "SONPREP1")`) ; meme fichier en NTSC et en PAL (ses notes
 n'utilisent pas non plus les 2 octets qui different). Convertisseur (kit, `beast-falcon/orig/ShadowOfTheBeastNTSC`) :
-`SONPREP.BIN` et `SONPREP1.BIN` identiques a ceux du Makefile, 31 s en tout. `install_test.sh whd` : **44 fichiers sur 44 identiques**, 30,0 min (3613 Ko libres au depart).
+`SONPREP.BIN` et `SONPREP1.BIN` identiques a ceux du Makefile, 31 s en tout. Depuis la 0.7.2 : aussi `SONPREPC.BIN` et `SONPREPJ.BIN` (chateau,
+jetpack ; docs/son-ste.md) : identiques au Makefile, conversion en 39 s ; `install_test.sh whd` : **46 fichiers sur
+46 identiques**, 30,1 min. `install_test.sh whd` : **44 fichiers sur 44 identiques**, 30,0 min (3613 Ko libres au depart).
 INSTALL.PRG les fait aussi (2026-11-26, `deux_plus_deux` de `recette_ste.py`) : les images viennent des sources comme pour les
 autres fichiers (fond et mur de `chip`, logo par les operations de `TITREL.BIN`, sprites du dirigeable et du grand arbre), le
 tramage par une operation nouvelle, **`trame`** (op 55 : par ligne et par index, `va | vb << 4 | k << 8` ; le pixel devient

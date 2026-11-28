@@ -40,7 +40,8 @@ PROJECT_INC_LIST = \
 include $(AGTROOT)/makedefs
 
 # optimisation du C++ : -O2 (AGT : -Ofast, dont l'inlining triple presque la taille du code : 72 Ko de plus pour le jeu
-# complet, qui ne tiendrait plus en 4 Mo ; vitesse presque la meme) ; OPT=-Ofast pour comparer
+# complet, qui ne tiendrait plus en 4 Mo ; vitesse presque la meme dans la plaine) ; OPT=-Ofast pour comparer ;
+# souterrains : -Ofast (plus bas)
 OPT ?= -O2
 # en-tetes et .inl locaux : toute modification recompile les objets C++ (avant : joypad.h, commandes.h...
 #  absents ; le kit du 2026-10-31 n'avait pas le correctif du joypad)
@@ -74,7 +75,7 @@ PLAINE_VAR := PLAINEI1 PLAINEI2 PLAINEI3 PLAINEI4 PLAINEI5 PLAINEI6 PLAINEI7 PLA
 	PLAINEOA PLAINEOB PLAINEOC PLAINEOD PLAINEOE PLAINEOF PLAINEOG PLAINEQW PLAINEXF PLAINEXL PLAINERA PLAINERB \
 	PLAINERC PLAINERD PLAINERE PLAINERF PLAINERG PLAINERH PLAINERI
 # prototype des souterrains (docs/souterrains-ste.md) et ses variantes (src/var/SOUTER*.cpp)
-SOUTER_VAR := SOUTERZD SOUTERZE SOUTERZG SOUTERXO SOUTERXP SOUTERXQ SOUTERXR SOUTERXM SOUTERXN SOUTERXB SOUTERXC SOUTERXD SOUTERXE SOUTERXF SOUTERXG \
+SOUTER_VAR := SOUTERSC SOUTERSU SOUTERSY SOUTERSE SOUTERSF SOUTERTE SOUTERTF SOUTERZD SOUTERZE SOUTERZG SOUTERXO SOUTERXP SOUTERXQ SOUTERXR SOUTERXM SOUTERXN SOUTERXB SOUTERXC SOUTERXD SOUTERXE SOUTERXF SOUTERXG \
 	SOUTERXH SOUTERXI SOUTERXJ SOUTERXK SOUTERXL SOUTERWH SOUTERWI SOUTERWJ SOUTERWD SOUTERWE SOUTERWF SOUTERWG \
 	SOUTERWA SOUTERWB SOUTERWC SOUTERDF SOUTERDN SOUTERNM SOUTERNF SOUTERXA SOUTERVA SOUTERQA SOUTERVB SOUTERQB \
 	SOUTERVD SOUTERQD SOUTERV3 SOUTERQ3 SOUTERV4 SOUTERQ4 SOUTERV5 SOUTERQ5 SOUTERV6 SOUTERQ6 SOUTERV7 SOUTERQ7 \
@@ -100,7 +101,7 @@ BEAST_VAR := BEAST2P BEAST2M BEASTF8 BEASTF8J BEAST2U BEAST2J BEAST2X BEAST2T BE
 # ecrans de chargement (make_ecrans.py CHARG_ECRANS)
 CHARG_BIN := CHMARAIS.BIN CHPUITE.BIN CHPUITC.BIN CHPUITS.BIN CHARBRE.BIN CHARBRS.BIN CHCHATE.BIN CHCHATT.BIN CHCHATS.BIN CHJETS.BIN
 INTRO_PCS := PSY.PCS REFL.PCS TITRE.PCS TABLEAU.PCS
-PROGS := $(HD)/BEASTSTE.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/TABLES.BIN $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(CHARG_BIN:%=$(HD)/%) $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTA.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONTESTB.PRG $(HD)/SONTESTP.PRG $(HD)/SONTESTR.PRG $(HD)/SONTESTU.PRG $(HD)/SONTESTQ.PRG $(HD)/SONTESTW.PRG $(HD)/SONTESTY.PRG $(HD)/SONTESTZ.PRG $(HD)/SONTESTC.PRG $(HD)/SONPREP.BIN $(HD)/SONPREP1.BIN $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/PLAINQ8.BIN $(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/FELIC.BIN \
+PROGS := $(HD)/BEASTSTE.PRG $(BEAST_VAR:%=$(HD)/%.PRG) $(INTRO_PCS:%=$(HD)/%) $(HD)/TABLES.BIN $(HD)/CRANE.BIN $(HD)/TITREL.BIN $(CHARG_BIN:%=$(HD)/%) $(HD)/SONINTRO.BIN $(HD)/SONINTRO.COR $(HD)/SONFIN.BIN $(HD)/SONFIN.COR $(HD)/PCSCAL.PRG $(HD)/PCSCALM.PRG $(HD)/BENCHC.PRG $(HD)/PLAINE.PRG $(PLAINE_VAR:%=$(HD)/%.PRG) $(HD)/PLAINE.BIN $(HD)/PLAINE4.BIN $(HD)/PLAINE6.BIN $(HD)/PLAINF6.BIN $(HD)/PLAINF8.BIN $(HD)/SONTEST.PRG $(HD)/SONTEST6.PRG $(HD)/SONTESTL.PRG $(HD)/SONTESTA.PRG $(HD)/SONTESTM.PRG $(HD)/SONTESTX.PRG $(HD)/SONTESTB.PRG $(HD)/SONTESTP.PRG $(HD)/SONTESTR.PRG $(HD)/SONTESTU.PRG $(HD)/SONTESTQ.PRG $(HD)/SONTESTW.PRG $(HD)/SONTESTY.PRG $(HD)/SONTESTZ.PRG $(HD)/SONTESTC.PRG $(HD)/SONPREP.BIN $(HD)/SONPREP1.BIN $(HD)/SONPREPC.BIN $(HD)/SONPREPJ.BIN $(HD)/SONPLAIN.BIN $(HD)/SONPLAIN.COR $(HD)/PLAINV8.BIN $(HD)/PLAINV12.BIN $(HD)/PLAINM8.BIN $(HD)/PLAINQ8.BIN $(HD)/OBJETS.BIN $(HD)/OBJFIN.BIN $(HD)/FELIC.BIN \
 	$(HD)/SOUTER.PRG $(SOUTER_VAR:%=$(HD)/%.PRG) $(HD)/SOUTER.BIN $(HD)/SOUTER6.BIN $(HD)/SOUTERR6.BIN $(HD)/CHATEAU.BIN $(HD)/JETPACK.BIN $(HD)/SOUTNR6.BIN $(HD)/SONPUITS.BIN $(HD)/SONPUITS.COR $(HD)/SONCHAT.BIN $(HD)/SONCHAT.COR $(HD)/SONJET.BIN $(HD)/SONJET.COR
 
 all: $(PROGS)
@@ -130,7 +131,7 @@ build/data/recette_data.i: tools-py/recette_ste.py tools-py/make_objets.py tools
 	build/data/CHATEAU.BIN build/data/JETPACK.BIN build/data/TITREL.BIN build/data/TABLES.BIN \
 	tools-py/make_mur2p.py tools-py/make_titre2p.py tools-py/make_arbre2p.py build/data/MUR2P.BIN build/data/TITRE2D.BIN \
 	build/data/ARBRE2P.BIN tools-py/make_pp2p.py build/data/PP2P.BIN build/data/OBJ2P.BIN build/data/OBJF2P.BIN \
-	build/data/SONPREP.BIN build/data/SONPREP1.BIN tools-py/make_sonprep.py
+	build/data/SONPREP.BIN build/data/SONPREP1.BIN build/data/SONPREPC.BIN build/data/SONPREPJ.BIN tools-py/make_sonprep.py
 	$(PY) tools-py/recette_ste.py asm $@
 build/CONVT.PRG: $(INSTALL_SRC)
 	$(VASM) -m68000 -nowarn=2048 -Ftos -nosym -quiet -Isrc/install -Ibuild/data -I$(FALCON_DATA) -o $@ src/install/convt.s
@@ -306,6 +307,11 @@ build/data/SOUTERR%.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 # trous figes de n pixels au plus
 build/data/SOUTER%.BIN: tools-py/make_souter.py tools-py/make_plaine.py
 	$(PY) tools-py/make_souter.py build/data $*
+# moteur des souterrains en -Ofast (2026-11-28, docs/mesures-niveaux.md : 72 -> 79 % d'images a l'heure au chateau zone 6 ;
+# + 21 Ko de code pour souter_mod.o) ; la plaine reste en -O2
+$(BUILD_DIR)/src/souter.o $(BUILD_DIR)/src/souter_mod.o $(SOUTER_VAR:%=$(BUILD_DIR)/src/var/%.o) $(BUILD_DIR)/src/var/SOUTMODP.o \
+	$(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o $(BUILD_DIR)/src/var/SOUTMODJ.o \
+	$(BUILD_DIR)/src/var/SOUTMODF.o: OPT := -Ofast
 $(BUILD_DIR)/src/souter.o $(SOUTER_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 
 # objets (heros, ennemis, creatures...) : images pour le Blitter et tables (make_objets.py)
@@ -340,6 +346,15 @@ $(HD)/SONPREP.BIN: build/data/SONPREP.BIN
 build/data/SONPREP1.BIN: tools-py/make_sonprep.py $(FALCON_DATA)/sound_plain.bin
 	$(PY) tools-py/make_sonprep.py $(FALCON_DATA)/sound_plain.bin $@ 1
 $(HD)/SONPREP1.BIN: build/data/SONPREP1.BIN
+	cp $< $@
+# idem au chateau (banque SONCHAT, morceaux 1-3) et au jetpack (SONJET, morceaux 1-3), lus avec le souterrain
+build/data/SONPREPC.BIN: tools-py/make_sonprep.py $(FALCON_DATA)/sound_castle.bin
+	$(PY) tools-py/make_sonprep.py $(FALCON_DATA)/sound_castle.bin $@ 1 2 3
+build/data/SONPREPJ.BIN: tools-py/make_sonprep.py $(FALCON_DATA)/sound_jetpack.bin
+	$(PY) tools-py/make_sonprep.py $(FALCON_DATA)/sound_jetpack.bin $@ 1 2 3
+$(HD)/SONPREPC.BIN: build/data/SONPREPC.BIN
+	cp $< $@
+$(HD)/SONPREPJ.BIN: build/data/SONPREPJ.BIN
 	cp $< $@
 
 # banque son des souterrains (beast-falcon : son_puits, morceaux 1-4)

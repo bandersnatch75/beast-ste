@@ -616,11 +616,11 @@ def sons(r):
         r.lit(cor)
 
 
-def sonprep(r, nom="SONPREP"):
+def sonprep(r, nom="SONPREP", banque=0x385D0):
     """SONPREP.BIN (make_sonprep.py, mixeur prepare de la plaine : morceaux 2-4), SONPREP1.BIN (ecran de titre : morceau
     1) : en-tete, cles, table des periodes et variantes en clair (nos decisions : adresses et longueurs dans la banque,
-    hauteurs de base, longueurs, retours), puis chaque variante reechantillonnee depuis la banque de la plaine du joueur
-    (op_reech). Le meme fichier en NTSC et en PAL (les 2 octets qui different ne sont dans aucune note preparee)."""
+    hauteurs de base, longueurs, retours), puis chaque variante reechantillonnee depuis la banque du joueur (op_reech) ;
+    SONPREPC.BIN / SONPREPJ.BIN : chateau et jetpack (banques SONCHAT, SONJET, morceaux 1-3). Le meme fichier en NTSC et en PAL (les 2 octets qui different ne sont dans aucune note preparee)."""
     ref = open(os.path.join(DATA, nom + ".BIN"), "rb").read()
     r.out(nom + ".BIN", ref)
     nk, nv, nper = struct.unpack(">HHH", ref[4:10])
@@ -633,7 +633,7 @@ def sonprep(r, nom="SONPREP"):
         for j in range(n):
             cle_de.setdefault(struct.unpack(">H", ref[o_per + 2 * (ip + j):o_per + 2 * (ip + j) + 2])[0], k)
     r.lit(ref[:tete])
-    r.src(fichier(0x385D0))                      # (la banque de la plaine : l'image du lecteur depuis $500)
+    r.src(fichier(banque))                       # (la banque : l'image du lecteur depuis $500)
     for v in range(nv):
         don, n, _, base, _ = struct.unpack(">IIIHH", ref[o_var + 16 * v:o_var + 16 * v + 16])
         deb, lon, bdeb, blon = cles[cle_de[v]][:4]
@@ -1345,6 +1345,8 @@ def construire(seuls=None):
     sons(r)
     sonprep(r)
     sonprep(r, "SONPREP1")
+    sonprep(r, "SONPREPC", 0x38698)
+    sonprep(r, "SONPREPJ", 0x386F8)
     ecrans(r)
     objets(r)
     objets(r, True)

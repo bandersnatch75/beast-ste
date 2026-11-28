@@ -76,8 +76,57 @@ Depuis le 2026-10-16 : la plaine est passee de 84 % (`PLAINEMS`, 4 plans) a 95,3
 zone 10 : 88 -> 96 / 95 %. Les plus loin de la cible : jetpack zone 8 (53,5 %, la camera avance toujours), gardien de la
 zone 3 (23 % d'images de 4 VBL et plus : l'explosion), monstre de la zone 2, hydre, chateau zones 5-6, arbre (echelle,
 gouttes) : 65 a 80 %. Quelques parcours des souterrains un peu en dessous des mesures d'octobre (chateau zone 6 :
-77 -> 72 %, zone 5 : 84 -> 80 %, echelle : 87 -> 81 %, boss de la zone 9 : 83 -> 79 %), alors que leur moteur n'a pas
-change de facon visible : a expliquer (son ? liste d'affichage refaite le 2026-11-26 ?).
+77 -> 72 %, zone 5 : 84 -> 80 %, echelle : 87 -> 81 %, boss de la zone 9 : 83 -> 79 %).
+
+**Cause de la baisse des souterrains (2026-11-28) : `-O2` au lieu de `-Ofast`** (`OPT` du Makefile, passe a `-O2` les
+15-16 octobre pour que le jeu complet tienne en 4 Mo). Les programmes du 7 novembre (`~/Projets/beast-ste/emu/hd`, avec
+leurs donnees) donnent deja les chiffres d'aujourd'hui (chateau zone 6 : 190 images a l'heure contre 187 ; echelle : 311
+et 311) : rien depuis (liste refaite, mixeur prepare...). Les memes variantes recompilees avec `make OPT=-Ofast` :
+
+| parcours | `-O2` (0.7.1) | `-Ofast` | octobre |
+|---|---|---|---|
+| Chateau zone 6 (`SOUTERCU`) | 72.2 % | 78.6 % | 77 % |
+| Chateau zone 5 (`SOUTERMC`) | 79.7 % | 85.0 % | 84 % |
+| Arbre : echelle (`SOUTERL1`) | 81.2 % | 84.9 % | 87 % |
+| Arbre : gouttes (`SOUTERD1`) | 79.7 % | 83.6 % | 69 % (avant le saut de composition) |
+| Jetpack zone 9 : boss (`SOUTERJF`) | 79.4 % | 84.3 % | 83 % |
+| Chateau zone 7 : hydre (`SOUTERCY`) | 72.5 % | 76.3 % | 71 % |
+| Jetpack zone 8 (`SOUTERJE`) | 53.5 % | 62.6 % | 56 % |
+| Zone 3 : gardien (`SOUTERR1`) | 64.3 % | 65.1 % | 65 % |
+
+Le moteur des souterrains seul (`souter_mod.o`, lie au jeu complet) : code 46 384 octets en `-O2`, 67 304 en `-Ofast`
+(+ 21 Ko : la marge de BEAST2P sur le titre passerait de 75 a ~54 Ko).
+
+**Fait le 2026-11-28 : souterrains en `-Ofast`** (Makefile : `OPT := -Ofast` pour `souter.o`, `souter_mod.o`, les
+variantes `SOUTER*` et les modules `SOUTMOD*` ; la plaine reste en `-O2`). Programmes : BEASTSTE 252 -> 279 Ko, BEAST2P
+256 -> 283 Ko. Memoire (`BEAST2M`, `BEASTMM`) : marge sur le titre BEAST2P **55 Ko** (en jeu : 76 Ko), BEASTSTE 216 Ko.
+Allers-retours verifies par captures : puits (`BEASTPM`, `BEAST2U` pour BEAST2P), arbre (`BEASTAM`), chateau
+(`BEASTCM`), chateau -> jetpack (`BEASTJM`).
+
+| Parcours | Variante | avant (`-O2`) | Images | a 2 VBL | 3 VBL | 4+ VBL | VBL / image | img/s |
+|---|---|---|---|---|---|---|---|---|
+| Arbre : echelle, sortie | `SOUTERL1` | 81.2 %, 2.19 | 390 | **84.4 %** | 15.4 % | 0.3 % | 2.16 | 23.2 |
+| Arbre : couloir des guerriers | `SOUTERG1` | 96.5 %, 2.04 | 540 | **97.6 %** | 2.2 % | 0.2 % | 2.03 | 24.6 |
+| Arbre : gouttes | `SOUTERD1` | 79.7 %, 2.23 | 503 | **83.3 %** | 15.7 % | 1.0 % | 2.18 | 22.9 |
+| Arbre : boule du griffon | `SOUTERE1` | 94.3 %, 2.09 | 528 | **95.3 %** | 2.3 % | 2.5 % | 2.08 | 24.1 |
+| Arbre : teleporteur | `SOUTERJ1` | 98.8 %, 2.04 | 241 | **99.2 %** | 0.0 % | 0.8 % | 2.03 | 24.6 |
+| Zone 2 : a droite | `SOUTERZ5` | 88.9 %, 2.14 | 285 | **93.0 %** | 5.6 % | 1.4 % | 2.10 | 23.8 |
+| Zone 2 : monstre | `SOUTERM1` | 65.8 %, 2.48 | 118 | **67.8 %** | 23.7 % | 8.5 % | 2.43 | 20.6 |
+| Zone 3 : a droite | `SOUTERX1` | 88.9 %, 2.14 | 280 | **89.3 %** | 9.3 % | 1.4 % | 2.13 | 23.5 |
+| Zone 3 : gardien (20 coups, explosion) | `SOUTERR1` | 64.3 %, 2.64 | 502 | **65.3 %** | 13.1 % | 21.5 % | 2.59 | 19.3 |
+| Zone 3 : porte du bas, bas du puits | `SOUTERU1` | 99.0 %, 2.03 | 483 | **98.8 %** | 0.0 % | 1.2 % | 2.05 | 24.4 |
+| Puits : descente, remontee | `SOUTERMP` | 100 %, 2.00 | 645 | **100 %** | 0 % | 0 % | 2.00 | 25.0 |
+| Chateau zone 5 (torche) | `SOUTERMC` | 79.7 %, 2.20 | 461 | **85.0 %** | 15.0 % | 0.0 % | 2.15 | 23.3 |
+| Chateau zone 6 | `SOUTERCU` | 72.2 %, 2.28 | 266 | **78.6 %** | 21.1 % | 0.4 % | 2.22 | 22.5 |
+| Chateau zone 7 : hydre | `SOUTERCY` | 72.5 %, 2.34 | 922 | **76.1 %** | 19.1 % | 4.8 % | 2.30 | 21.8 |
+| Jetpack zone 8 : vol, tirs | `SOUTERJE` | 53.5 %, 2.56 | 573 | **62.8 %** | 31.8 % | 5.4 % | 2.43 | 20.6 |
+| Jetpack zone 9 : boss | `SOUTERJF` | 79.4 %, 2.30 | 510 | **83.7 %** | 10.6 % | 5.7 % | 2.24 | 22.3 |
+
+Restent loin de la cible : le jetpack de la zone 8 (63 %), le gardien de la zone 3 (explosion : 21,5 % d'images de 4 VBL
+et plus), le monstre de la zone 2 (68 %), l'hydre (76 %), le chateau zone 6 (79 %).
+
+Puis (0.7.2, docs/son-ste.md) : mixeur prepare au chateau et au jetpack, tirs du jetpack sans bruitage : chateau zone 5
+**96.7 %**, zone 6 **93.4 %**, hydre **85.1 %**, jetpack zone 8 **82.7 %**, boss de la zone 9 **89.8 %**.
 
 ## Ou l'on diverge de la cible
 **Corrige le 2026-10-16** : le puits (et le bas du puits) a **100 % a 2 VBL** (`SOUTERMP` : 645 images a 2 VBL ;

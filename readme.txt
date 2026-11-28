@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                             version 0.7.1
+                             version 0.7.2
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
@@ -53,8 +53,8 @@ Atari itself (INSTALL.PRG, further below, about 30 minutes).
      (Init, Disk.1, Disk.2). The US (NTSC) and the European (PAL, SPS 1357)
      releases are recognised; any other files are refused. Recommended: the
      package machine68k too (pip install machine68k), for the faster music
-     mixer of the plains and of the title screen (SONPREP.BIN,
-     SONPREP1.BIN); without it, the game uses the slower one.
+     mixer of the plains, the title screen, the castle and the jetpack
+     (SONPREP*.BIN); without it, the game uses the slower one.
   2. Run, from the folder of the conversion tool:
        python3 tools-py/install_ste.py <your disks> <folder of the game>
      Optional third argument: your own picture of the painting of the
@@ -103,8 +103,9 @@ press.
   OBJETS.BIN, OBJFIN.BIN   hero, enemies and objects (plains, final plains)
   PP2P.BIN, OBJ2P.BIN,
   OBJF2P.BIN               trees and objects of BEAST2P.PRG
-  SONPREP.BIN, SONPREP1.BIN music prepared for the faster mixer (plains,
-                           title screen)
+  SONPREP.BIN, SONPREP1.BIN,
+  SONPREPC.BIN, SONPREPJ.BIN music prepared for the faster mixer (plains,
+                           title screen, castle, jetpack)
   BEAST.RND                written by the game at each start (the airship
                            of the title screen starts at another place)
   SOUTERR6.BIN             the tree, the well and the caverns
@@ -170,9 +171,11 @@ Below the BEAST logo, the DIFFICULTY selector:
     frames/s, as on the Amiga.
   - Original music and sound effects: David Whittaker's player runs on the
     68000; the 4 Paula voices are mixed by the 68000 into the STE DMA sound
-    (6258 Hz stereo). On the plains, the notes of the music are prepared
-    in advance (SONPREP.BIN, made with the other data files): mixing them
-    costs about a third less of the 68000's time.
+    (6258 Hz stereo). On the plains, the title screen, in the castle and
+    during the jetpack flight, the notes of the music are prepared in
+    advance (SONPREP*.BIN, made with the other data files): mixing them
+    costs about a third less of the 68000's time. The jetpack's shots
+    make no sound (it slowed the flight down too much).
   - Introduction in PhotoChrome images (many colours per line), with the
     original fades.
   - Data loaded per level, like the original, to fit in 4 MB; compressed

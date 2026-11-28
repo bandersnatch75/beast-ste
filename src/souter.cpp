@@ -47,6 +47,13 @@ S_SUPER_SSP(AGT_CONFIG_STACK);
 AGT_MAIN;
 #endif
 
+#ifndef SOUT_PREP
+#define SOUT_PREP 1								// mixeur prepare (docs/son-ste.md) au chateau (SONPREPC.BIN) et au jetpack
+#endif											//  (SONPREPJ.BIN) ; 0 : mixeur d'origine (absent : aussi)
+#ifndef JET_TIR_MUET
+#define JET_TIR_MUET 1							// tirs du jetpack (zones 8-9) sans bruitage ($185) : son mixeur d'origine
+												//  coutait 9 points d'images a l'heure en zone 8 (choix du proprietaire)
+#endif
 #ifndef SON										// son des souterrains (banque SONPUITS : morceaux 1-4, bruitages ; docs/son-ste.md) :
 #define SON LOGIQUE								//  avec la logique de l'arbre, sauf -DSON=0
 #endif
@@ -214,6 +221,8 @@ extern "C"
 	void son_bruitage(long code);
 	void son_fin();
 	void son_fondu();
+	void son_prep(u8 *fichier);
+	void son_prep_arret();
 }
 // allocations : dans le jeu complet (SOUTER_MODULE), le tas a marque du jeu (mem_alloc : la plaine y est liberee
 // sous terre) ; seul, Malloc
@@ -1675,12 +1684,18 @@ static void son_vbl_mesure()
 // son des souterrains : lecteur original (SONPUITS.BIN) et ses corrections (SONPUITS.COR), voir src/son.s
 static u8 *son_image, *son_corr, *son_tampons;
 static long son_t_corr;
+static u8 *son_prep_f;							// SONPREPC.BIN / SONPREPJ.BIN (0 : mixeur d'origine)
 
 static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banque SONCHAT ; J jetpack, SONJET)
 {
 	long t;
 	son_image = lire_fichier(f == 'C' ? "SONCHAT.BIN" : f == 'J' ? "SONJET.BIN" : "SONPUITS.BIN", &t);
 	son_corr = lire_fichier(f == 'C' ? "SONCHAT.COR" : f == 'J' ? "SONJET.COR" : "SONPUITS.COR", &son_t_corr);
+	son_prep_f = 0;
+#if SOUT_PREP
+	if (f == 'C' || f == 'J')
+		son_prep_f = lire_fichier(f == 'C' ? "SONPREPC.BIN" : "SONPREPJ.BIN", &t);	// (absent : mixeur d'origine)
+#endif
 	u8 *m = (u8 *)alloc(2 * 2048 + 65 * 256 + 16);	// (src/son.s : anneau DMA, tables de volume)
 	son_tampons = m ? (u8 *)(((u32)m + 1) & ~1) : 0;
 	return son_image && son_corr && son_tampons;
@@ -1853,6 +1868,8 @@ static int souter_principal()
 #if SON
 		son_avance_ms = SON_AVANCE;
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
+		if (son_prep_f)
+			son_prep(son_prep_f);
 #ifdef SON_ESSAI								// (mesure : 1 = sans le lecteur, 2 = sans le mixage)
 		{
 			extern u16 son_essai __asm__("_son_essai");
@@ -2088,6 +2105,7 @@ static int souter_principal()
 #if SON
 		if (souter_sortie == SORTIE_MORT)		// jingle de mort ($2a1a4), dans l'ecran de jeu (comme ecran_fin de la
 		{										//  plaine : morceau 0 de la banque, 175 VBL)
+			son_prep_arret();					// (morceau 0 pas prepare : ses notes ne doivent pas etre prises pour d'autres)
 			son_musique(0);
 			for (s16 n = 0; n < 175; n++)
 			{
@@ -2108,6 +2126,7 @@ static int souter_principal()
 		vbl_cmd = 0;							// (le module va etre libere)
 #if SON
 		vbl_suite = 0;
+		son_prep_arret();
 		son_fin();
 #endif
 		so_param->sortie = souter_sortie != SORTIE_AUCUNE ? souter_sortie : SORTIE_ECHAP;
@@ -2119,6 +2138,7 @@ static int souter_principal()
 		vbl_cmd = 0;							// (le module va etre libere)
 #if SON
 		vbl_suite = 0;
+		son_prep_arret();
 		son_fin();
 #endif
 		liste_arret();

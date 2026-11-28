@@ -32,7 +32,7 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
   `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
-  `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon ; mixeur prepare : `SONPREP.BIN` (plaine), `SONPREP1.BIN` (titre, `TITRE_PREP`). Tests sur vraie machine : `docs/tests-materiel.md`.
+  `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon ; mixeur prepare : `SONPREP.BIN` (plaine), `SONPREP1.BIN` (titre, `TITRE_PREP`), `SONPREPC.BIN` / `SONPREPJ.BIN` (chateau, jetpack : `SOUT_PREP` de souter.cpp). Tests sur vraie machine : `docs/tests-materiel.md`.
 - **2 + 2 plans** (defaut du jeu complet depuis le 2026-11-26, `ECRANS` ; docs/plaine-ste.md, docs/ecrans-ste.md) : herbe
   et mur des lignes 175-199 (`MUR2P`, `MUR2P.BIN` de `tools-py/make_mur2p.py` : herbe plans 0-1, mur plans 2-3, 3 couleurs
   tramees ; zone 10 : sa palette) ; ecran de titre (`TITRE2P`, `T2_DEVANT`, `T2_ARBRE` ; `TITRE2D.BIN` de `DEVANT=1
@@ -51,7 +51,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   interface `src/souter_mod.h`), lie aux seuls programmes BEAST ; memoire : tas a marque (`mem_alloc`, plaine.cpp) :
   la plaine est liberee en entrant (arbre, puits), le souterrain prend sa place, puis la plaine est relue
   (`niveau_souterrain`, `plaine_charger`, `plaine_activer`). C++ compile en `-O2` (`OPT`, Makefile) : le `-Ofast`
-  d'AGT triple presque la taille du code et le jeu ne tiendrait plus en 4 Mo.
+  d'AGT triple presque la taille du code et le jeu ne tiendrait plus en 4 Mo ; sauf le moteur des souterrains, en `-Ofast`
+  (2026-11-28 : + 21 Ko, chateau zone 6 72 -> 79 % d'images a l'heure ; docs/mesures-niveaux.md).
 - **Fichiers compresses, chargement pendant les ecrans** (`docs/fichiers-ste.md`) : jeu 11,8 -> 3,4 Mo. Les gros
   `.BIN` et les `.PCS` de `emu/hd` sont compresses (`tools-c/lzm.c` -> `build/lzm`, lzb en mots ; `tools-py/compacte.py
   plaine|souter|brut` retire d'abord les versions decalees 1-15 du fond) ; `lire_fichier` (`src/fichier.h`) lit les
@@ -96,8 +97,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   souter.cpp : relevees a chaque VBL) : A = feu, B = saut, C = saut puis coup de pied ; titre : touches 1-3 du joypad ;
   ecrans (chargement, crane, fin, intro) : A. `PAD=1 scripts/run.sh` : joypad A emule au clavier (`--joy2 keys`,
   `[Joystick2]` de hatari.cfg : fleches, Ctrl droit = A, B, C ; les fleches vont alors au joypad). Sans joypad : rien lu.
-- Version : `V0.7.1` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
-  meme numero que beast-falcon (reste en 0.4), 0.5 : les deux versions STE (2026-10-17), 0.6 : 2 + 2 plans, BEAST2P, plaine 4 plans plus rapide (2026-11-26), 0.6.1 : horizon bleu, mur de la foret apres Echap (2026-11-27), 0.6.2 : horizon bleu de BEAST2P (2026-11-27), 0.7.0 : mixeur prepare de la plaine (2026-11-27), 0.7.1 : titre : musique preparee, dirigeable mobile (2026-11-28). `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
+- Version : `V0.7.2` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
+  meme numero que beast-falcon (reste en 0.4), 0.5 : les deux versions STE (2026-10-17), 0.6 : 2 + 2 plans, BEAST2P, plaine 4 plans plus rapide (2026-11-26), 0.6.1 : horizon bleu, mur de la foret apres Echap (2026-11-27), 0.6.2 : horizon bleu de BEAST2P (2026-11-27), 0.7.0 : mixeur prepare de la plaine (2026-11-27), 0.7.1 : titre : musique preparee, dirigeable mobile (2026-11-28), 0.7.2 : souterrains en `-Ofast`, mixeur prepare au chateau et au jetpack (`SONPREPC.BIN`, `SONPREPJ.BIN`, `SOUT_PREP`), tirs du jetpack sans bruitage (`JET_TIR_MUET`) (2026-11-28). `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
 - `scripts/run.sh [PROG.PRG]` : Hatari en fenetre ; `JOYPAD=1` : joystick 1 au clavier.

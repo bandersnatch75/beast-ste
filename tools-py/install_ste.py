@@ -11,8 +11,8 @@ Usage: install_ste.py <folder of your disks> <folder of the game> [picture of th
                         16-colour one of the disks
 
 Needs Python 3 with numpy, pillow and capstone (pip install numpy pillow capstone). Optional: machine68k (pip install
-machine68k) for the faster music mixer of the plains and the title (SONPREP.BIN, SONPREP1.BIN); without it, the game
-uses the slower one.
+machine68k) for the faster music mixer of the plains, the title, the castle and the jetpack (SONPREP*.BIN); without it,
+the game uses the slower one.
 
 Chaine (la meme que le Makefile) : disques.py -> assets/ (a cote de ce dossier, retire a la fin), generateurs make_*.py
 et make_assets.py sound -> donnees/, compression (compacte.py, lzm.py) -> dossier du jeu. Ne tourne que dans le dossier
@@ -129,13 +129,16 @@ def sonprep(env, o, donnees):
         print("  Music of the plains: skipped, machine68k is missing (pip install machine68k).\n"
               "  The game still runs, with the slower sound mixer. Install machine68k and convert again to get it.")
         return
-    etape("Music of the plains and of the title, for the faster mixer")
+    etape("Music of the plains, the title, the castle and the jetpack, for the faster mixer")
     outil(env, o % "make_sonprep.py", os.path.join(donnees, "sound_plain.bin"), os.path.join(donnees, "SONPREP.BIN"),
           "2", "3", "4")
     BRUT.append("SONPREP.BIN")
     outil(env, o % "make_sonprep.py", os.path.join(donnees, "sound_plain.bin"), os.path.join(donnees, "SONPREP1.BIN"),
           "1")
     BRUT.append("SONPREP1.BIN")
+    for nom, b in (("SONPREPC.BIN", "castle"), ("SONPREPJ.BIN", "jetpack")):   # (chateau, jetpack : morceaux 1-3)
+        outil(env, o % "make_sonprep.py", os.path.join(donnees, f"sound_{b}.bin"), os.path.join(donnees, nom), "1", "2", "3")
+        BRUT.append(nom)
 
 
 def ecrire_jeu(donnees, jeu):
@@ -160,7 +163,7 @@ def ecrire_jeu(donnees, jeu):
             print(f"    {nom} ({time.time() - t:.0f} s)", flush=True)
         for nom in os.listdir(tmp):
             os.replace(os.path.join(tmp, nom), os.path.join(jeu, nom))
-        for n in ("SONPREP.BIN", "SONPREP1.BIN"):   # (pas fait cette fois : celui d'une conversion d'avant, d'une autre
+        for n in ("SONPREP.BIN", "SONPREP1.BIN", "SONPREPC.BIN", "SONPREPJ.BIN"):   # (pas fait cette fois : celui d'une conversion d'avant, d'une autre
             ancien = os.path.join(jeu, n)           #  edition peut-etre, ne doit pas rester)
             if n not in BRUT and os.path.exists(ancien):
                 os.remove(ancien)

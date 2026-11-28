@@ -230,3 +230,28 @@ machine68k cote PC/Mac, le 68000 lui-meme cote STE).
 - Memoire (Hatari, EmuTOS 4 Mo ; `BEASTMM`, `BEAST2M`) : titre 92,7 Ko, `SONPREP.BIN` 308 Ko, a la meme place.
   Marge en jeu (SONPREP lu) : `BEASTSTE` **257 Ko**, `BEAST2P` **97 Ko** (avant : 165 Ko et 5,7 Ko).
 - `SONPREP1.BIN` fait aussi par le convertisseur PC/Mac et `INSTALL.PRG` (2026-11-28, docs/byod-ste.md).
+
+### Chateau et jetpack (2026-11-28, version 0.7.2)
+`SONPREPC.BIN` (banque SONCHAT, morceaux 1-3 : 7 cles, 57 variantes, 183 152 octets) et `SONPREPJ.BIN` (SONJET,
+morceaux 1-3 : 9 cles, 54 variantes, 247 444 octets), lus avec le souterrain (`charger_son`, souter.cpp ; `SOUT_PREP`, 1
+par defaut ; absents : mixeur d'origine), `son_prep` apres `son_init`, `son_prep_arret` avant le jingle de mort (morceau
+0, pas prepare) et `son_fin`. L'arbre et le puits (SONPUITS, morceaux 1-4 : 362 Ko) ne tiendraient pas d'un seul fichier
+(317 Ko libres au plus haut du tas). Memoire du jeu complet (`MEM_TAS`, `BEASTCM`, `BEASTJM`) : plus haut du tas au
+chateau 3 105 120 (629 Ko libres), au jetpack 3 433 132 (309 Ko libres). Essai : `JET_TIR_MUET` (tirs des zones 8-9 sans
+bruitage `$185`) : 1 par defaut depuis le meme jour (choix du proprietaire, zones 8 et 9 par coherence ; `SOUTERTE` /
+`SOUTERTF` : avec le bruitage).
+
+| parcours (images a 2 VBL, VBL / image) | mixeur d'origine | mixeur prepare | + tirs muets |
+|---|---|---|---|
+| Chateau zone 5 (`SOUTERSC` / `SOUTERMC`) | 85.0 %, 2.15 | **96.7 %, 2.03** | |
+| Chateau zone 6 (`SOUTERSU` / `SOUTERCU`) | 78.6 %, 2.22 | **93.4 %, 2.07** | |
+| Chateau zone 7 : hydre (`SOUTERSY` / `SOUTERCY`) | 76.2 %, 2.30 | **85.1 %, 2.19** | |
+| Jetpack zone 8 (`SOUTERSE` / `SOUTERJE` / `SOUTERTE`) | 62.8 %, 2.43 | **73.6 %, 2.29** | **82.7 %, 2.19** |
+| Jetpack zone 9 : boss (`SOUTERSF` / `SOUTERJF` / `SOUTERTF`) | 83.7 %, 2.24 | **89.0 %, 2.17** | 89.8 %, 2.16 |
+
+Son enregistre (Hatari, 48 s) contre le mixeur d'origine : enveloppes correlees a 0,984 / 0,993 (chateau zone 5) et
+0,978 / 0,946 (jetpack zone 8). Ecoute : `shots/son/chateau_orig.m4a`, `chateau_prep.m4a`, `jetpack_orig.m4a`,
+`jetpack_prep.m4a`, `jetpack_prep_sans_tir.m4a`. Le convertisseur PC/Mac et INSTALL.PRG les font (`sonprep(r, nom,
+banque)` de recette_ste.py : source SONCHAT `$38698`, SONJET `$386F8`) ; memes fichiers en NTSC et en PAL (SONCHAT
+identique, SONJET : 2 octets a `$1D2B2`, dans aucune note preparee). Valeurs par defaut (`SOUTERMC`, `CU`, `CY`, `JE`,
+`JF`) : 96.7 %, 93.4 %, 85.1 %, 82.7 %, 89.8 % d'images a 2 VBL.
