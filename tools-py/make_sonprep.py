@@ -9,7 +9,7 @@ de la note est reechantillonne a 6258 Hz d'un seul tenant (attaque puis boucle d
 (echantillon + 128) : le mixeur n'a plus qu'a lire 4 trames par mot long, decaler (volume en puissance de 2) et
 additionner.
 
-Usage : make_sonprep.py banque.bin sortie.bin morceau... [--wav ref.wav morceau secondes]
+Usage : make_sonprep.py banque.bin sortie.bin morceau... [--wav ref.wav morceau secondes] [--sauf ADR]...
   (python de beast-falcon : ~/Projets/beast-falcon/tools/venv/bin/python)
 
 Une note bouclee : l'attaque, puis assez de boucles pour un retour en arriere d'un nombre entier de boucles
@@ -164,7 +164,7 @@ def regrouper(compte):
     return set(r)
 
 
-def construire(banque, morceaux):
+def construire(banque, morceaux, sauf=()):
     """Notes des morceaux -> cles, variantes (cle, hauteur de base), periodes -> variante.
     Cle d'une note : son debut (adresse, longueur) et sa boucle, c'est-a-dire les registres de Paula au tick ou
     l'attaque se termine (comme Paula, qui les reprend a la fin du segment ; le lecteur ne met souvent le silence en
@@ -182,7 +182,7 @@ def construire(banque, morceaux):
                 v = vx[k]
                 if v.dep:
                     v.dep = False
-                    if v.act:
+                    if v.act and v.deb - 0x500 not in sauf:
                         cour[k] = [(v.deb, v.lon), [], [], []]
                         notes.append(cour[k])
                     else:
@@ -373,8 +373,13 @@ def main():
         i = a.index("--wav")
         wav = (a[i + 1], int(a[i + 2]), float(a[i + 3]))
         a = a[:i] + a[i + 4:]
+    sauf = set()
+    while "--sauf" in a:                     # (--sauf ADR : notes qui commencent a ADR, hexadecimal depuis l'image du lecteur,
+        i = a.index("--sauf")                #  laissees au mixeur d'origine : un fichier plus petit)
+        sauf.add(int(a[i + 1], 16))
+        a = a[:i] + a[i + 2:]
     banque, sortie, morceaux = a[0], a[1], [int(x) for x in a[2:]]
-    image, chip, cles, variantes, table_per, notes = construire(banque, morceaux)
+    image, chip, cles, variantes, table_per, notes = construire(banque, morceaux, sauf)
     lg = longueurs(chip, variantes)
     retours = [0 if s else retour_boucle(b) for (_, b, s) in lg]
     attaques = [4 * math.ceil(att / 4) for (att, _, _) in lg]

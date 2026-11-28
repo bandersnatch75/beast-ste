@@ -50,6 +50,10 @@ AGT_MAIN;
 #ifndef SOUT_PREP
 #define SOUT_PREP 1								// mixeur prepare (docs/son-ste.md) au chateau (SONPREPC.BIN) et au jetpack
 #endif											//  (SONPREPJ.BIN) ; 0 : mixeur d'origine (absent : aussi)
+#ifndef PREPA_FICHIER
+#define PREPA_FICHIER "SONPREPA.BIN"			// arbre et puits : morceaux prepares (bit n : morceau n) ; sans l'instrument
+#define PREPA_MORCEAUX ((1 << 1) | (1 << 2) | (1 << 3) | (1 << 4))	//  $9d9a (mixeur d'origine pour lui)
+#endif
 #ifndef JET_TIR_MUET
 #define JET_TIR_MUET 1							// tirs du jetpack (zones 8-9) sans bruitage ($185) : son mixeur d'origine
 												//  coutait 9 points d'images a l'heure en zone 8 (choix du proprietaire)
@@ -248,6 +252,22 @@ static u32 prof_l[8];
 #define PROF_L(k, x) x
 #endif
 #include "tables.h"
+#if SON
+// mixeur prepare (docs/son-ste.md) : SONPREPC.BIN (chateau), SONPREPJ.BIN (jetpack), SONPREPA.BIN (arbre et puits :
+// morceaux 1-4 sans le gros instrument $9d9a, 153 Ko ; avec lui 362 Ko, pour 317 Ko libres) ; actif seulement pendant un
+// morceau prepare (une note d'un autre morceau qui commence comme une des siennes serait jouee fausse)
+static u8 *son_prep_f;							// (0 : mixeur d'origine)
+static u16 son_prep_morceaux;					// morceaux du fichier (bit n : morceau n)
+static void prep_suivre(s16 n)					// (avant son_musique(n))
+{
+	if (!son_prep_f)
+		return;
+	if ((son_prep_morceaux >> n) & 1)
+		son_prep(son_prep_f);
+	else
+		son_prep_arret();
+}
+#endif
 #include "arbre.inl"
 
 static shifter_ste shift;
@@ -1684,7 +1704,6 @@ static void son_vbl_mesure()
 // son des souterrains : lecteur original (SONPUITS.BIN) et ses corrections (SONPUITS.COR), voir src/son.s
 static u8 *son_image, *son_corr, *son_tampons;
 static long son_t_corr;
-static u8 *son_prep_f;							// SONPREPC.BIN / SONPREPJ.BIN (0 : mixeur d'origine)
 
 static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banque SONCHAT ; J jetpack, SONJET)
 {
@@ -1693,6 +1712,7 @@ static bool charger_son(char f)					// (initiale du fichier : C chateau, sa banq
 	son_corr = lire_fichier(f == 'C' ? "SONCHAT.COR" : f == 'J' ? "SONJET.COR" : "SONPUITS.COR", &son_t_corr);
 	son_prep_f = 0;
 #if SOUT_PREP
+	son_prep_morceaux = (1 << 1) | (1 << 2) | (1 << 3);
 	if (f == 'C' || f == 'J')
 		son_prep_f = lire_fichier(f == 'C' ? "SONPREPC.BIN" : "SONPREPJ.BIN", &t);	// (absent : mixeur d'origine)
 #endif
@@ -1806,6 +1826,14 @@ static int souter_principal()
 #endif
 	if (!tampons_allouer())
 		return echec("memoire insuffisante");
+#if SON && SOUT_PREP
+	if (!son_prep_f && fichier[0] != 'C' && fichier[0] != 'J')	// (arbre et puits : en dernier, dans ce qui reste ;
+	{															//  memoire pleine : mixeur d'origine)
+		long t;
+		son_prep_morceaux = PREPA_MORCEAUX;
+		son_prep_f = lire_fichier(PREPA_FICHIER, &t);
+	}
+#endif
 #ifndef SOUTER_MODULE
 	printf("memoire libre : %ld octets\r\n", (long)Malloc(-1));
 #endif
@@ -1868,14 +1896,13 @@ static int souter_principal()
 #if SON
 		son_avance_ms = SON_AVANCE;
 		son_init(son_image, son_corr, son_t_corr / 6, son_tampons, SON_FREQ);
-		if (son_prep_f)
-			son_prep(son_prep_f);
 #ifdef SON_ESSAI								// (mesure : 1 = sans le lecteur, 2 = sans le mixage)
 		{
 			extern u16 son_essai __asm__("_son_essai");
 			son_essai = SON_ESSAI;
 		}
 #endif
+		prep_suivre(a_musique);
 		son_musique(a_musique);					// (morceau du depart : 1 dans l'arbre)
 #ifdef PROFIL
 		vbl_suite = (void *)son_vbl_mesure;		// (profil : son_vbl chronometre)

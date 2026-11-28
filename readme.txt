@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                             version 0.7.2
+                             version 0.7.3
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
@@ -103,9 +103,8 @@ press.
   OBJETS.BIN, OBJFIN.BIN   hero, enemies and objects (plains, final plains)
   PP2P.BIN, OBJ2P.BIN,
   OBJF2P.BIN               trees and objects of BEAST2P.PRG
-  SONPREP.BIN, SONPREP1.BIN,
-  SONPREPC.BIN, SONPREPJ.BIN music prepared for the faster mixer (plains,
-                           title screen, castle, jetpack)
+  SONPREP*.BIN             music prepared for the faster mixer (plains,
+                           title screen, caverns, castle, jetpack)
   BEAST.RND                written by the game at each start (the airship
                            of the title screen starts at another place)
   SOUTERR6.BIN             the tree, the well and the caverns
@@ -171,10 +170,10 @@ Below the BEAST logo, the DIFFICULTY selector:
     frames/s, as on the Amiga.
   - Original music and sound effects: David Whittaker's player runs on the
     68000; the 4 Paula voices are mixed by the 68000 into the STE DMA sound
-    (6258 Hz stereo). On the plains, the title screen, in the castle and
-    during the jetpack flight, the notes of the music are prepared in
-    advance (SONPREP*.BIN, made with the other data files): mixing them
-    costs about a third less of the 68000's time. The jetpack's shots
+    (6258 Hz stereo). In every level and on the title screen, the notes of
+    the music are prepared in advance (SONPREP*.BIN, made with the other
+    data files): mixing them costs about a third less of the 68000's
+    time. The jetpack's shots
     make no sound (it slowed the flight down too much).
   - Introduction in PhotoChrome images (many colours per line), with the
     original fades.

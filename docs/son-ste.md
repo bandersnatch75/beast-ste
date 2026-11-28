@@ -255,3 +255,30 @@ Son enregistre (Hatari, 48 s) contre le mixeur d'origine : enveloppes correlees 
 banque)` de recette_ste.py : source SONCHAT `$38698`, SONJET `$386F8`) ; memes fichiers en NTSC et en PAL (SONCHAT
 identique, SONJET : 2 octets a `$1D2B2`, dans aucune note preparee). Valeurs par defaut (`SOUTERMC`, `CU`, `CY`, `JE`,
 `JF`) : 96.7 %, 93.4 %, 85.1 %, 82.7 %, 89.8 % d'images a 2 VBL.
+
+### Arbre et puits (2026-11-28)
+Banque SONPUITS, morceaux 1-4 (1 l'arbre, 3 la zone 2 jusqu'au monstre, 2 la zone 3 et apres les combats, 4 le puits) :
+362 Ko prepares, pour 317 Ko libres au plus haut du tas. Un instrument (`$9d9a` : tout l'echantillon de 20 Ko boucle, 21
+hauteurs) prend 202 Ko a lui seul. `make_sonprep.py --sauf ADR` : ses notes laissees au mixeur d'origine (le cote ou il
+joue passe par le chemin mixte). Essais (images a 2 VBL, `-Ofast`, variantes d'essai retirees ensuite) :
+
+| fichier (taille) | L1 | D1 | G1 | E1 | Z5 | M1 | X1 | R1 | gain total |
+|---|---|---|---|---|---|---|---|---|---|
+| mixeur d'origine | 84.4 | 83.3 | 97.6 | 95.3 | 93.0 | 67.8 | 89.3 | 65.3 | |
+| morceaux 1, 2, 4 (282 Ko) | 90.3 | 90.2 | 99.4 | 95.8 | 93.0 | 66.9 | 90.5 | 66.7 | + 17.0 |
+| morceaux 3, 4 (208 Ko) | 84.4 | 83.3 | 97.6 | 95.1 | 97.9 | 74.2 | 89.3 | 64.9 | + 10.8 |
+| 1-3 sans `$162e` (274 Ko) | 88.5 | 83.9 | 98.3 | 95.6 | 96.6 | 70.8 | 90.5 | 65.9 | + 14.2 |
+| 1-3, 3 cles seulement (273 Ko) | 82.4 | 82.4 | 97.0 | 95.3 | 97.6 | 70.5 | 88.9 | 64.6 | + 2.8 |
+| **1-4 sans `$9d9a` (153 Ko)** | **90.3** | **90.2** | **99.4** | **95.8** | **96.6** | **69.2** | **90.5** | **66.9** | **+ 23.0** |
+
+Retenu : `SONPREPA.BIN` = morceaux 1-4 sans `$9d9a` (8 cles moins une, 153 308 octets), lu en dernier au chargement du
+souterrain, dans ce qui reste (memoire pleine : mixeur d'origine ; `PREPA_FICHIER`, `PREPA_MORCEAUX`). Le mixeur prepare
+ne tourne que pendant un morceau du fichier (`prep_suivre`, appele par `musique()` : bit n de `son_prep_morceaux`).
+Ailleurs dans l'arbre et le puits : teleporteur (`SOUTERJ1`) 99.2 -> 98.4 %, bas du puits (`SOUTERU1`) 98.8 -> 97.9 %,
+puits (`SOUTERMP`) 100 -> 99.8 % (chemin mixte un peu plus cher quand `$9d9a` joue). Memoire du jeu complet (`BEASTAM`,
+`BEASTPM`, `BEAST2U`) : plus haut du tas 3 578 672, 167 Ko libres ; allers-retours verifies par captures. Son
+(`SOUTERSL` / `SOUTERSM` : mixeur d'origine) : enveloppes correlees a 0,976 / 0,990 (arbre), 0,874 / 0,972 (zone 2 :
+l'ecart est pendant le combat, 9-13 s, niveaux egaux) ; ecoute : `shots/son/arbre_orig.m4a`, `arbre_prep.m4a`,
+`zone2_orig.m4a`, `zone2_prep.m4a`. SONPUITS identique en NTSC et en PAL. Convertisseur PC/Mac et INSTALL.PRG
+(`sonprep(r, "SONPREPA", 0x38630)`) : `SONPREPA.BIN` identique au Makefile ; `install_test.sh whd` : 47 fichiers sur
+47 identiques, 30,2 min.

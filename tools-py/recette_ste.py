@@ -620,7 +620,8 @@ def sonprep(r, nom="SONPREP", banque=0x385D0):
     """SONPREP.BIN (make_sonprep.py, mixeur prepare de la plaine : morceaux 2-4), SONPREP1.BIN (ecran de titre : morceau
     1) : en-tete, cles, table des periodes et variantes en clair (nos decisions : adresses et longueurs dans la banque,
     hauteurs de base, longueurs, retours), puis chaque variante reechantillonnee depuis la banque du joueur (op_reech) ;
-    SONPREPC.BIN / SONPREPJ.BIN : chateau et jetpack (banques SONCHAT, SONJET, morceaux 1-3). Le meme fichier en NTSC et en PAL (les 2 octets qui different ne sont dans aucune note preparee)."""
+    SONPREPC.BIN / SONPREPJ.BIN : chateau et jetpack (banques SONCHAT, SONJET, morceaux 1-3) ; SONPREPA.BIN : arbre et
+    puits (SONPUITS, morceaux 1-4 sans l'instrument $9d9a). Le meme fichier en NTSC et en PAL (les 2 octets qui different ne sont dans aucune note preparee)."""
     ref = open(os.path.join(DATA, nom + ".BIN"), "rb").read()
     r.out(nom + ".BIN", ref)
     nk, nv, nper = struct.unpack(">HHH", ref[4:10])
@@ -1347,6 +1348,7 @@ def construire(seuls=None):
     sonprep(r, "SONPREP1")
     sonprep(r, "SONPREPC", 0x38698)
     sonprep(r, "SONPREPJ", 0x386F8)
+    sonprep(r, "SONPREPA", 0x38630)
     ecrans(r)
     objets(r)
     objets(r, True)
