@@ -160,6 +160,14 @@ zone 4 (tuiles pas portees) et l'au-dela du niveau.
   `MEMSIZE=8` (outils de verification seulement).
 - Variantes : `PLAINEK5` (combat de la zone 4 depuis 10200, invincible), `PLAINEKT` (torche : `AUTOTEST=6`, droite
   jusqu'a `AUTOTEST_CIBLE` puis sauts).
+- **Creature frappee qui changeait de couleurs** (2026-11-28, signale par le proprietaire sur la video 0.7.3) : frappee,
+  une creature est projetee : elle monte d'abord (`$29c24`, M_CHUTE8 : -5 -4 -3... jusqu'a 24 lignes) puis tombe. Les
+  zones de palette de ses images ne comptaient que la chute (jusqu'en bas) ; frappee assez haut, elle passait dans la zone
+  du dessus, ou faute de variante l'image prenait les indices de la zone la plus proche (`ajouter_couleurs`) : couleurs
+  fausses, seulement pour certaines (selon la hauteur au moment du coup). `make_objets.py` : `CHUTE_HAUT` = 24 lignes de
+  plus vers le haut pour les creatures qu'on peut frapper (`COUP_HAUT` : limite des coups, sans effet ici : elles sont
+  toujours a portee). OBJETS.BIN 448 -> 475 Ko, OBJ2P.BIN 466 -> 496 Ko, OBJFIN.BIN 250 -> 264 Ko, OBJF2P.BIN 256 -> 258 Ko.
+  Pas verifie sur une capture (le coup exact est difficile a reproduire).
 
 - Torche accrochee au mur (lignes 69-109 ; flamme 600/a00/950/a94 : grise dans les places stables du ciel) : flamme
   en rouge et jaune devant le chateau (demande du proprietaire). Places : rouge = celle de WELCOME (comme LIGHT!), jaune

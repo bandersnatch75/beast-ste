@@ -803,9 +803,15 @@ static inline s16 nb_bits(u32 m)
 // (preparations au chargement : boucles par pointeurs, sans multiplication ni indice 32 bits par element ; 68000)
 static bool preparer()
 {
+#if PP2P										// (2 + 2 : plus de tuiles compilees ni de composer_bord : sans enregistrements,
+	recs = 0;									//  248 Ko ; seules les lignes d'arbre de chaque tuile servent, 2026-11-28)
+#else
 	recs = (u8 *)alloc((s32)PL_NTUILES * 25 * REC);
+	if (!recs)
+		return false;
+#endif
 	fond0 = (u8 *)alloc((s32)H * FOND0_LIGNE);
-	if (!recs || !fond0)
+	if (!fond0)
 		return false;
 	{
 	const u8 *ty = ttypes;
@@ -822,13 +828,15 @@ static bool preparer()
 				a0 |= m;
 			if (t1)
 				a1 |= m;
+#if !PP2P
 			*(u16 *)r = (u16)((t0 * 4 + t1) * 4);
 			r[2] = t0 * 4;
 			r[3] = t1 * 4;
 			u32 *d = (u32 *)(r + 4);
 			d[0] = td[0]; d[1] = td[1]; d[2] = td[2]; d[3] = td[3]; d[4] = td[4]; d[5] = td[5];
-			td += 6;
 			r += REC;
+#endif
+			td += 6;
 		}
 		lignes_arbre[t][0] = a0;
 		lignes_arbre[t][1] = a1;
@@ -1028,6 +1036,9 @@ static void __attribute__((noinline)) entrees_colonne(curseur_t *cur, u32 nv, u3
 // ly), seules les lignes qui commencent une entree sont visitees (14 400 entrees pour 134 400 couples ligne, colonne).
 static bool __attribute__((unused)) preparer_lignes()
 {
+#if PP2P
+	return true;								// (2 + 2 : composer_lignes et retoucher_lignes ne servent plus : 150 Ko)
+#endif
 	const u8 *ty = ttypes;
 	for (s16 t = 0; t < PL_NTUILES; t++)
 	{

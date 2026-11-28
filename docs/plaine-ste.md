@@ -678,3 +678,15 @@ Variantes : `BEAST2A` (sans intro), `BEAST2T` (titre), `BEAST2U` (puits : entree
 `SOUTMODP`), `PLAINE2K` / `PLAINE4K` (zone 4 en combat), images figees `PLAINE51`-`54` / `PLAINE71`-`74` (2 + 2 / 4 plans :
 puits 3300, 12544, statue 13300, chateau 14560), `PLAINE55`-`58` (autour de `SEUIL_B`) ; apercu sans le jeu :
 `tools-py/apercu_pp2p.py sortie.png cameras...` (premier plan seul, palette de chaque position, 4 plans au-dessus).
+
+## BEAST2P : 400 Ko rendus (2026-11-28)
+Avec les arbres en 2 + 2 plans (`PP2P`), ni les tuiles compilees ni `composer_bord` ne servent plus (`if (false)` de
+`composer`) ; pourtant `preparer` allouait encore les enregistrements des tuiles (`recs`, 354 x 25 x 28 = 247 800 octets)
+et `preparer_lignes` les plans des lignes (149 616 octets). PP2P : `recs` non alloue (seules les lignes d'arbre de chaque
+tuile, `lignes_arbre`, servent encore), `preparer_lignes` ne fait rien. Memoire de BEAST2P (`BEAST2M`, EmuTOS, 4 Mo,
+avec les objets agrandis du meme jour) : sur le titre 25 -> **422 Ko** libres, en jeu 45 -> 452 Ko. Mesures inchangees a
+une ou deux images pres (`PLAINEI5`-`I8`, `PLAINE2T`, `BEAST2X`, `BEAST2T`) ; captures de la plaine, de la zone 10 et
+d'un aller-retour au puits (`BEAST2U`) normales.
+Essai ecarte le meme jour : alleger `SONPREP.BIN` / `SONPREP1.BIN` (`--sauf` d'un instrument) : 137 a 179 Ko de gagnes,
+mais 2 a 5 points d'images a l'heure perdus dans la plaine et le titre sous 100 % (le cote d'un instrument absent passe
+par le chemin mixte).

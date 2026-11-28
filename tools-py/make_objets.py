@@ -449,6 +449,10 @@ def lignes_creature(m, f, maxt=4000, debut=0):
 M_VSTART = 44           # y VSTART de l'original -> ligne de l'ecran
 TORCHE_FICHE, TORCHE_PLACE, TORCHE_JAUNE = 14, 2, 0xA94  # torche de la zone 4 : fiche, place et couleur du jaune
 LIGNES_MARGE = 4        # zones des creatures : marge autour des lignes simulees
+CHUTE_HAUT = 24         # creature frappee : montee de sa trajectoire ($29c24, M_CHUTE8 : -5 -4 -3... cumul -24) ; sans
+                        # elle, les couleurs d'une zone plus basse dans la palette de la zone du dessus (2026-11-28)
+COUP_HAUT = 80 + 15     # ligne la plus haute que touche un coup (haut du heros au sommet du saut 80, + coup_k 15 de
+                        # jeu.inl monstre_touche) : une creature n'est frappee que si son image descend jusque-la
 # Zone 10, la plaine finale (beast-falcon finale.i, FINALE.DAT ; etat pf1) : OBJFIN.BIN, meme format et memes rangs pour
 # le heros, l'energie, les messages et les pieges ; images dans la palette de la zone 10 (make_plaine.py palettes_pf) ;
 # systemes B et A, creatures de la zone 10 ; premier plan selon la position de la zone 10 ; squelettes (images des
@@ -484,8 +488,9 @@ def creatures(imgs, cst):
     lignes = {}  # (zone, adresse de l'etape) -> (ligne min, ligne max) : zones de palette des images
     def noter(z, vues, frappe):
         for a, (y0, y1) in vues.items():
-            if frappe:  # projetee, elle tombe jusqu'au bas de l'ecran
-                y1 = AP_H
+            if frappe:  # projetee : elle monte d'abord (M_CHUTE8 : 24 lignes au plus) depuis le plus haut ou le coup
+                h = mems[z][a + 7]  #  peut l'atteindre (bas de l'image sous COUP_HAUT), puis tombe jusqu'en bas
+                y0, y1 = min(y0, max(y0, COUP_HAUT - h) - CHUTE_HAUT), AP_H
             p_ = lignes.get((z, a), (y0, y1))
             lignes[(z, a)] = (min(p_[0], y0), max(p_[1], y1))
     for k_f, (z, f) in enumerate(fiches):

@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                             version 0.7.3
+                             version 0.7.4
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
