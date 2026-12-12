@@ -30,7 +30,7 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
   `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits), `BEASTPM` / `BEASTAM` / `BEASTCM` (puits / porte de l'arbre / porte du chateau : entree, sortie par un module a joystick scripte `src/var/SOUTMODP.cpp` / `SOUTMODA.cpp` / `SOUTMODC.cpp`, retour ; mesures du tas en `$210`, `MEM_TAS`), `BEASTM` (boucle titre/chargement/partie/mort
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
-  `BEASTQ` (sortie). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
+  `BEASTQ` (sortie), `BEASTFC` / `BEAST2FC` (BEASTSTE / BEAST2P, versions du fond par le 68000 et non le Blitter : `FOND_CPU`, `fond_versions_68k` de src/lzm.s ; retour du 2026-12-01, docs/tests-materiel.md), `BEASTAF` (BEASTAM avec FOND_CPU : memes images), `FVTEST.PRG` (src/fvtest.cpp : Blitter contre 68000, mots faux comptes). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
   `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon ; mixeur prepare : `SONPREP.BIN` (plaine), `SONPREP1.BIN` (titre, `TITRE_PREP`), `SONPREPC.BIN` / `SONPREPJ.BIN` / `SONPREPA.BIN` (chateau, jetpack, arbre et puits : `SOUT_PREP`, `prep_suivre` de souter.cpp). Tests sur vraie machine : `docs/tests-materiel.md`.
 - **2 + 2 plans** (defaut du jeu complet depuis le 2026-11-26, `ECRANS` ; docs/plaine-ste.md, docs/ecrans-ste.md) : herbe

@@ -9,6 +9,8 @@ void lzm_depack(const u8 *flux, u8 *dest, u32 taille);
 void fond_versions(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
 void fond_versions_pas(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version, u32 pas);
 void fond_version_une(u8 *fond, u32 lignes, u32 pas_ligne, u32 ecart, u32 s);
+extern u8 fond_par_cpu;							// (src/lzm.s, 0 par defaut ; 1 : versions par le 68000)
+void fond_versions_68k(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
 }
 
 #ifdef CHRONO_LECTURE
@@ -87,7 +89,14 @@ static void __attribute__((unused)) fond_regenerer(u8 *fond, u32 lignes, u32 pas
 	for (const u32 *p = v; p < fin; p++)
 		avant += *p;
 #endif
-	CHRONO(fond_versions(fond, lignes, pas_ligne, pas_version), 2);
+	if (fond_par_cpu)							// (variante BEASTFC : sans le Blitter, test sur vraie machine)
+	{
+		CHRONO(fond_versions_68k(fond, lignes, pas_ligne, pas_version), 2);
+	}
+	else
+	{
+		CHRONO(fond_versions(fond, lignes, pas_ligne, pas_version), 2);
+	}
 #ifdef VERIF_LECTURE
 	for (const u32 *p = v; p < fin; p++)
 		apres += *p;

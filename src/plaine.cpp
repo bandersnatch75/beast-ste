@@ -3563,6 +3563,9 @@ int AGT_EntryPoint()
 	g_tracked_allocation_ += (int)(&end);
 
 	machinestate.configure();
+#ifdef FOND_CPU
+	fond_par_cpu = 1;							// (versions du fond par le 68000 : src/fichier.h, variantes BEASTFC / BEAST2FC)
+#endif
 #if MSTE16
 	liste_mste();								// Mega STE : 16 MHz et cache (AGT l'a mis a 8 MHz)
 #endif

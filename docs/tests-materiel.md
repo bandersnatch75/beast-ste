@@ -1,5 +1,17 @@
 # Tests sur vrai materiel (a faire ; Hatari ne garantit pas tout)
 
+## Fond des souterrains decale (retour du 2026-12-01 ; kit du 2026-12-12)
+Beta-testeur, vrai STE 4 Mo, TOS 1.62 : dans les souterrains, le fond est decale entre les plans et scintille ; rien
+sous Hatari. Le fond est recalcule en 15 versions decalees au Blitter a l'entree (`fond_versions`, src/lzm.s). Trois
+programmes pour trouver le coupable (dans le meme dossier que BEASTSTE.PRG et ses donnees) :
+- **FVTEST.PRG** : calcule les versions du fond au Blitter (3 passes) puis au 68000 (1 passe) sur un motif au hasard
+  et compte les mots faux (~1 minute). Sous Hatari : 0 partout, "RESULT: OK". Photographier l'ecran ; a faire sur le
+  STE et sur le Mega STE (8 MHz, puis 16 MHz avec le cache si possible).
+- **BEASTFC.PRG** / **BEAST2FC.PRG** : BEASTSTE / BEAST2P avec les versions du fond calculees par le 68000 (~3,3 s
+  de plus a l'entree d'un souterrain). Sous Hatari : images identiques au pixel a celles du Blitter. Entrer dans
+  l'arbre avec BEASTSTE.PRG puis avec BEASTFC.PRG : si le fond est juste avec BEASTFC seulement, c'est le Blitter
+  (ou son reglage) ; s'il est faux avec les deux, la cause est ailleurs (affichage, pas le calcul).
+
 ## INSTALL.PRG (le joueur apporte ses disques, docs/byod-ste.md)
 Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.PRG`, les disques (`DISK1.IPF`, `DISK2.IPF` ou `INIT`,
 `DISK.1`, `DISK.2`).

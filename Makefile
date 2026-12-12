@@ -97,7 +97,7 @@ SOUTER_VAR := SOUTERSL SOUTERSM SOUTERSC SOUTERSU SOUTERSY SOUTERSE SOUTERSF SOU
 BEAST_VAR := BEAST2P BEAST2M BEASTF8 BEASTF8J BEAST2U BEAST2J BEAST2X BEAST2T BEAST2A BEASTT2V BEASTTK BEASTL BEASTVX BEASTZM BEAST4G BEASTN4 BEASTZRI BEASTZRG BEASTZRH BEASTZRA BEASTZRB BEASTZRC BEASTZRD BEASTZRE \
 	BEASTZRF BEASTPM BEASTAM BEASTCM BEASTJM BEASTFM BEASTPF BEASTPT BEASTPB BEASTPS BEASTPX BEASTMM \
 	BEASTPU BEASTT BEASTTE BEASTC1 BEASTC2 BEASTC3 BEASTT2 BEASTTP BEASTT0 BEASTT2O BEASTTKO BEASTTM2 BEASTTM3 BEASTTM4 BEASTTO3 BEASTTO4 BEASTTM5 BEASTTM6 BEASTTM7 BEASTTO5 BEASTTO6 BEASTTO7 BEASTTD BEASTTDM BEASTTDK BEASTTDL BEASTTDO BEASTI BEASTWL BEASTX BEASTS0 BEASTM \
-	BEASTA BEASTMJ BEASTQ BEASTW
+	BEASTA BEASTMJ BEASTQ BEASTW BEASTFC BEAST2FC BEASTAF
 # ecrans de chargement (make_ecrans.py CHARG_ECRANS)
 CHARG_BIN := CHMARAIS.BIN CHPUITE.BIN CHPUITC.BIN CHPUITS.BIN CHARBRE.BIN CHARBRS.BIN CHCHATE.BIN CHCHATT.BIN CHCHATS.BIN CHJETS.BIN
 INTRO_PCS := PSY.PCS REFL.PCS TITRE.PCS TABLEAU.PCS
@@ -180,6 +180,11 @@ $(HD)/PCSCALM.PRG: $(BUILD_DIR)/src/var/PCSCALM.prg
 
 $(BUILD_DIR)/src/var/PCSCALM.o: $(SRC_H) src/pcscal.cpp
 
+# test du Blitter sur vraie machine : versions du fond des souterrains (src/fvtest.cpp, retour du 2026-12-01)
+$(HD)/FVTEST.PRG: $(BUILD_DIR)/src/fvtest.prg
+	@mkdir -p $(HD)
+	cp $< $@
+
 $(HD)/BENCHC.PRG: $(BUILD_DIR)/src/benchc.prg
 	@mkdir -p $(HD)
 	cp $< $@
@@ -261,14 +266,14 @@ $(BUILD_DIR)/src/plaine.o $(PLAINE_VAR:%=$(BUILD_DIR)/src/var/%.o): $(SRC_H) src
 
 $(BUILD_DIR)/src/souter_mod.o: $(SRC_H) src/souter_mod.cpp src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 # (BEASTPM, BEASTAM, BEASTCM : module a joystick scripte, src/var/SOUTMODP.cpp, SOUTMODA.cpp, SOUTMODC.cpp)
-BEAST_MOD := $(filter-out BEASTPM BEAST2U BEASTAM BEASTCM BEASTJM BEASTFM,$(BEAST_VAR))
+BEAST_MOD := $(filter-out BEASTPM BEAST2U BEASTAM BEASTAF BEASTCM BEASTJM BEASTFM,$(BEAST_VAR))
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): $(BUILD_DIR)/src/souter_mod.o
 $(BUILD_DIR)/src/beast.tos $(BEAST_MOD:%=$(BUILD_DIR)/src/var/%.tos): PROJECT_OBJ += $(BUILD_DIR)/src/souter_mod.o
 $(BUILD_DIR)/src/var/SOUTMODP.o $(BUILD_DIR)/src/var/SOUTMODA.o $(BUILD_DIR)/src/var/SOUTMODC.o $(BUILD_DIR)/src/var/SOUTMODJ.o $(BUILD_DIR)/src/var/SOUTMODF.o: $(SRC_H) src/souter.cpp src/arbre.inl src/chateau.inl src/jetpack.inl src/souter_mod.h build/data/souter.h build/data/chateau.h build/data/souter_tour.h
 $(BUILD_DIR)/src/var/BEASTPM.tos $(BUILD_DIR)/src/var/BEAST2U.tos: $(BUILD_DIR)/src/var/SOUTMODP.o
 $(BUILD_DIR)/src/var/BEASTPM.tos $(BUILD_DIR)/src/var/BEAST2U.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODP.o
-$(BUILD_DIR)/src/var/BEASTAM.tos: $(BUILD_DIR)/src/var/SOUTMODA.o
-$(BUILD_DIR)/src/var/BEASTAM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODA.o
+$(BUILD_DIR)/src/var/BEASTAM.tos $(BUILD_DIR)/src/var/BEASTAF.tos: $(BUILD_DIR)/src/var/SOUTMODA.o
+$(BUILD_DIR)/src/var/BEASTAM.tos $(BUILD_DIR)/src/var/BEASTAF.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODA.o
 $(BUILD_DIR)/src/var/BEASTCM.tos: $(BUILD_DIR)/src/var/SOUTMODC.o
 $(BUILD_DIR)/src/var/BEASTCM.tos: PROJECT_OBJ += $(BUILD_DIR)/src/var/SOUTMODC.o
 $(BUILD_DIR)/src/var/BEASTJM.tos: $(BUILD_DIR)/src/var/SOUTMODJ.o

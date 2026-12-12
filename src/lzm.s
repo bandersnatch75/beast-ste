@@ -12,6 +12,8 @@
 	.globl	_lzm_depack
 	.globl	_fond_versions
 	.globl	_fond_versions_pas
+	.globl	_fond_par_cpu
+	.globl	_fond_versions_68k
 	.globl	_fond_version_une
 
 	.text
@@ -302,6 +304,55 @@ fv_debut:
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
 
+; --------------------------------------------------------------
+; void fond_versions_68k(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version) : comme fond_versions, par le 68000
+; (retour du 2026-12-01 : fond des souterrains decale entre les plans sur un vrai STE ; variantes BEASTFC / BEAST2FC,
+; src/fichier.h). Ligne de 160 mots entrelaces : mot k de la version s = (w[k] << s) | (w[k + 4] >> (16 - s)), w[160 + p]
+; = w[p]. ~60 cycles par mot (~3,3 s pour les souterrains).
+; --------------------------------------------------------------
+_fond_versions_68k:
+	movem.l	d2-d7/a2-a3,-(sp)
+	move.l	36(sp),a0			; version 0
+	move.l	40(sp),d5			; lignes
+	move.l	44(sp),d6			; pas d'une ligne
+	move.l	48(sp),d7			; pas d'une version
+	moveq	#1,d4				; s
+	move.l	a0,a3
+.v68:	add.l	d7,a3				; version s
+	move.l	a0,a1
+	move.l	a3,a2
+	move.w	d5,d3
+	subq.w	#1,d3
+.l68:	move.l	a1,-(sp)
+	move.l	a2,-(sp)
+	.rept	156
+	move.w	(a1)+,d0
+	swap	d0
+	move.w	6(a1),d0
+	lsl.l	d4,d0
+	swap	d0
+	move.w	d0,(a2)+
+	.endr
+	.rept	4
+	move.w	(a1)+,d0
+	swap	d0
+	move.w	-314(a1),d0
+	lsl.l	d4,d0
+	swap	d0
+	move.w	d0,(a2)+
+	.endr
+	move.l	(sp)+,a2
+	move.l	(sp)+,a1
+	add.l	d6,a1
+	add.l	d6,a2
+	dbra	d3,.l68
+	addq.w	#1,d4
+	cmp.w	#16,d4
+	blo	.v68
+	movem.l	(sp)+,d2-d7/a2-a3
+	rts
+
 	.bss
 fv_pas:	ds.w	1
 fv_une:	ds.w	1
+_fond_par_cpu:	ds.w	1			; (octet ; src/fichier.h : versions par le 68000)
