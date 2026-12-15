@@ -1630,8 +1630,10 @@ static inline s16 fond_col(s16 cam)
 
 // commandes : joystick (port 1), joypad du port A (src/joypad.h) ou clavier (fleches, Espace = feu)
 #include "joypad.h"
+extern "C" { void clavier_installer(); void clavier_suivi(); extern volatile u8 clavier_perdu; }	// (src/clavier.s)
 static u8 __attribute__((unused)) commandes()
 {
+	clavier_suivi();								// (octet du clavier perdu : etat des joysticks redemande)
 	u8 j = joy1;
 	if (key_states[0x48])
 		j |= J_HAUT;
@@ -1878,6 +1880,7 @@ static int souter_principal()
 		shift.save();
 		machinestate.claim();
 		AGT_InstallInputService();
+		clavier_installer();						// (src/clavier.s, a la place de l'interruption d'AGT)
 		shift.set_fieldmode(false);
 		shift.init(STLow200);
 		for (s16 bb = 0; bb < 2; bb++)

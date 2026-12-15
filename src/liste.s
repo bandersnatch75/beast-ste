@@ -39,7 +39,9 @@
 	.globl	_vbl_texte
 	.globl	_vbl_cmd
 	.globl	_liste_delai
+	.globl	_liste_tours
 	.globl	_liste_mste
+	.globl	_mste_vitesse
 	.globl	_bMegaSTE			; (AGT, sys.s : cookie _MCH = $00010010)
 
 tbcr	=	$fffffa1b
@@ -119,16 +121,17 @@ _liste_rien:
 	bclr	#0,$fffffa0f.w
 	rte
 
-; Mega STE (appelee apres SYS_Configure d'AGT, qui le met a 8 MHz) : 16 MHz et cache ; l'attente des entrees de
-; liste se termine alors trop tot (moitie droite de la ligne precedente aux nouvelles couleurs) : chaque entree attend
-; ensuite LISTE_DELAI_MSTE tours de dbra (_liste_delai : immediat du moveq, 0 = pas d'attente).
-; Images figees identiques au STE pour 36 a 50 tours sous Hatari (Mega STE 16 MHz) : 43 au milieu.
-LISTE_DELAI_MSTE	=	43
+; Mega STE (appelee apres SYS_Configure d'AGT, qui le met a 8 MHz) : 16 MHz et cache (_mste_vitesse). L'attente des
+; entrees de liste lit le compteur video : elle ne depend pas de la vitesse ; seulement plus de tours au plus (ils
+; passent plus vite). Sous Hatari (2.6.1), a 16 MHz, la position dans la ligne est lue en cycles a 16 MHz sans etre
+; convertie (video.c, Video_CalculateAddress) : fin de ligne vue a la moitie de la ligne. Le delai de 43 tours mis le
+; 2026-10-16 corrigeait ce defaut de l'emulateur et dereglait la vraie machine (retour du 2026-10-30) ; pour des
+; captures sous Hatari a 16 MHz : -DLISTE_DELAI=43 (plaine.cpp ; 36 a 50 justes).
 _liste_mste:
 	tst.b	_bMegaSTE
 	beq.s	.f
-	move.b	#3,$ffff8e21.w			; bit 0 : 16 MHz, bit 1 : cache
-	move.w	#LISTE_DELAI_MSTE,_liste_delai
+	move.b	_mste_vitesse,$ffff8e21.w	; bit 1 : 16 MHz, bit 0 : cache
+	move.w	#80,_liste_tours
 .f:	rts
 
 ; arret (avant de rendre la machine)
@@ -139,6 +142,8 @@ _liste_arret:
 	rts
 
 	.data
+_mste_vitesse:	dc.b	3,0
+_liste_tours:	dc.w	40			; attente d'une entree : tours au plus (moveq : 127 au plus)
 _liste_rythme:	dc.w	2			; VBL au moins par image (Quality : 2)
 
 	.bss

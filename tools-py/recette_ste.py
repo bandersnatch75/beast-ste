@@ -1321,6 +1321,9 @@ def tables_pcs(sortie):
     lg = [f"PCS_NV\tequ\t{nv}", "\tsection\tdata", "pcs_a:"]
     for x in range(mc.LARGEUR):
         lg.append("\tdc.b\t" + ",".join(str(int(v)) for v in mc.A[x]))
+    lg.append("pcs_ax:\t\t; idem, PCS_NV : indice interdit (convertir_exact, AX)")
+    for x in range(mc.LARGEUR):
+        lg.append("\tdc.b\t" + ",".join(str(int(v)) for v in mc.AX[x]))
     lg.append("pcs_vc:\t\t; couleur de chaque variable")
     lg.append("\tdc.b\t" + ",".join(str(v[-1]) for v in mc.VARS))
     lg.append("\teven")

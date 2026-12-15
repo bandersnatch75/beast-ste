@@ -238,7 +238,7 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #define BENCH_TOUR 0
 #endif
 #ifndef MSTE16
-#define MSTE16 0								// Mega STE a 8 MHz, comme AGT le laisse (1 : 16 MHz et cache ; echec sur vrai Mega STE, 2026-10-30)
+#define MSTE16 0								// Mega STE a 8 MHz, comme AGT le laisse (3 : 16 MHz et cache, 2 : sans le cache ; src/liste.s)
 #endif
 #ifndef LISTE_DUMP
 #define LISTE_DUMP 0
@@ -394,8 +394,9 @@ extern "C"
 	extern u32 liste_hist[8];
 	extern const u16 *liste_pal0;
 	extern u8 * volatile liste_armee;
-	extern u16 liste_delai;
+	extern u16 liste_delai, liste_tours;
 	void liste_mste();
+	extern u8 mste_vitesse;
 }
 static const int REC = 28;						// enregistrement d'une ligne de tuile (composer_bord)
 static u8 *recs;								// [tuile][ligne 25] enregistrements
@@ -1150,8 +1151,17 @@ static inline s16 zone_libre(s16 y)
 	return !LIBRE ? -1 : y == 76 ? 1 : y == 97 ? 2 : y == 170 ? 3 : -1;
 }
 static u16 *libre_imm[NB_TAMPONS][4][7];
+// panneau "IN" des portes (lignes 94-174) : son rouge n'existe qu'a partir de la ligne 97 ; au-dessus, la place PANNEAU_PLACE
+// (gris clair du ciel, sans pixel du ciel, du heros ni des creatures sur les lignes 91-96) le prend des la ligne 91 (celle
+// d'un changement de bande). Avant (2026-12-15, vu sur le Mega STE) : haut des lettres violet. (2 + 2 plans : deja rouge)
+static const s16 PANNEAU_LIGNE = 91, PANNEAU_PLACE = 2;
+static u16 *panneau_imm[NB_TAMPONS];
+static inline bool panneau_rouge() { return !PP2P && !finale; }
+static bool plans_deja;							// false : modes des lignes a refaire (bandeau change)
+static bool message_vu;							// message a l'ecran : lignes du degrade dans la liste
 static void preparer_palette()
 {
+	message_vu = false;							// (message_degrade le remet a l'image suivante)
 	pal_ver++;
 	for (s16 y = 1; y < H; y++)
 	{
@@ -1192,10 +1202,54 @@ static void preparer_palette()
 				a = LIBRE_P0;
 			z = 15;
 		}
+		if (y == PANNEAU_LIGNE && panneau_rouge())
+		{
+			if (a > PANNEAU_PLACE)
+				a = PANNEAU_PLACE;
+			if (z < PANNEAU_PLACE)
+				z = PANNEAU_PLACE;
+		}
 		pal_a[y] = (s8)a;
 		pal_z[y] = (s8)z;
 		bande_debut[y] = bande_de[y] != bande_de[y - 1];
 	}
+}
+
+// WELCOME et IT OPENS (lignes 70-79) : le degrade de rouges de l'original (une couleur par ligne : 522 733 944 b55 d66 b55
+// 944 733 522 311), une couleur toutes les deux lignes (la liste ne change pas a deux lignes consecutives) dans la place
+// du rouge, seulement tant que le message est affiche (avant, 2026-12-15 : rouge a00 et noir)
+#define STE_(c) (u16)((((c) >> 1) & 0x777) | (((c) << 3) & 0x888))
+static const s16 MESSAGE_Y0 = 70, MESSAGE_Y1 = 80;
+static const u16 message_rouges[5] = { STE_(0x622), STE_(0xA44), STE_(0xD66), STE_(0x944), STE_(0x411) };
+static s16 message_refaire;						// images ou tout recomposer apres un changement (une par tampon)
+static s8 message_a[6], message_z[6];			// (pal_a, pal_z sans message)
+static void message_degrade(bool vu)
+{
+	if (vu == message_vu)
+		return;
+	message_vu = vu;
+	for (s16 k = 0; k < 6; k++)					// (ligne 80 : couleur normale remise)
+	{
+		s16 y = MESSAGE_Y0 + 2 * k;
+		if (vu)
+		{
+			message_a[k] = pal_a[y];
+			message_z[k] = pal_z[y];
+			if (pal_a[y] > LIGHT_PLACE)
+				pal_a[y] = LIGHT_PLACE;
+			if (pal_z[y] < LIGHT_PLACE)
+				pal_z[y] = LIGHT_PLACE;
+		}
+		else
+		{
+			pal_a[y] = message_a[k];
+			pal_z[y] = message_z[k];
+		}
+	}
+	pal_ver++;
+	structure_ver++;
+	plans_deja = false;							// (modes des lignes : espacement refait)
+	message_refaire = NB_TAMPONS;
 }
 
 static void mode_a(s16 y)						// ligne y composee (mode A)
@@ -1248,7 +1302,6 @@ static const int MUR_TROUS_MAX = 32;
 static s16 mur_trous[MUR_TROUS_MAX][2], nb_mur_trous;	// [G1, G2[ en groupes du monde du mur
 static s16 plan_mur_w0 = -1000;
 
-static bool plans_deja;							// false : modes des lignes a refaire (bandeau change)
 
 static void preparer_plans(s16 w0)
 {
@@ -1591,7 +1644,7 @@ static inline __attribute__((always_inline)) void entree(code_t &c, u16 *liste, 
 	e.n++;
 	c.mot(0x48E7); c.mot(0xC080);				// movem.l d0-d1/a0,-(sp)
 	c.mot(0x41F8); c.mot(0x8207);				// lea $ffff8207.w,a0
-	c.mot(0x7228);								// moveq #40,d1 (au plus ~3 lignes d'attente)
+	c.mot(0x7200 | liste_tours);				// moveq #40,d1 (au plus ~3 lignes d'attente)
 	c.mot(0x0108); c.mot(0x0000);				// .w: movep.w 0(a0),d0
 	c.mot(0x0C40); c.cible = c.p; c.mot(cible);	// cmp.w #cible,d0
 	c.mot(0x57C9); c.mot(0xFFF6);				// dbeq d1,.w
@@ -1628,7 +1681,7 @@ static inline __attribute__((always_inline)) void fin_entree(code_t &c, etat_lis
 // tampon
 static u16 *flash_imm[NB_TAMPONS];
 
-// "LIGHT!" (torche de la zone 4, lignes 82-92) en rouge et noir comme WELCOME : la place de WELCOME (LIGHT_PLACE),
+// "LIGHT!" (torche de la zone 4, lignes 82-92) en rouge et noir : la place de WELCOME (LIGHT_PLACE),
 // remise au gris des nuages a la ligne LIGHT_LIGNE, garde son rouge jusqu'a la ligne 96 a partir de la camera
 // LIGHT_CAMERA (le mur du chateau couvre alors toute la largeur des lignes 76-96 : pas de nuages visibles)
 static const s16 LIGHT_LIGNE = 80;
@@ -1866,6 +1919,7 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 	flash_imm[b] = 0;
 	light_imm[b] = 0;
 	torche_imm[b] = 0;
+	panneau_imm[b] = 0;
 	for (s16 k = 0; k < 16 - ARB_P0; k++)
 		arbres_imm[b][k] = 0;
 	for (s16 k = 0; k < 4 * 6; k++)
@@ -1927,6 +1981,14 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 		s16 z = pal_z[y];
 		bool pre = BANDEAU && y == bandeau_h - 2 && !en_titre && !video && z < 0 && pal_z[bandeau_h] >= 0;
 		const u16 *p = &pal[y * 16];
+		u16 p_message[16];
+		if (message_vu && y >= MESSAGE_Y0 && y < MESSAGE_Y1 && !(y & 1))
+		{
+			for (s16 k = 0; k < 16; k++)
+				p_message[k] = p[k];
+			p_message[LIGHT_PLACE] = message_rouges[(y - MESSAGE_Y0) >> 1];
+			p = p_message;
+		}
 		s16 a = pal_a[y];
 		if (c.p > l + LISTE_MOTS - 80 || n == RETOUCHES)
 			break;
@@ -2006,9 +2068,10 @@ static void preparer_liste(s16 b, s16 w0, s32 camera, const s16 *p0)
 #endif
 		else if (z >= 0)
 			couleurs(c, p, a, z,
-					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b] : 0,
+					 y == FLASH_LIGNE ? &flash_imm[b] : y == LIGHT_LIGNE ? &light_imm[b] : y == TORCHE_LIGNE ? &torche_imm[b]
+					 : y == PANNEAU_LIGNE && panneau_rouge() ? &panneau_imm[b] : 0,
 					 bandeau_h && y == bandeau_h && !en_titre ? arbres_imm[b] : 0,
-					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : FLASH_PLACE,
+					 y == LIGHT_LIGNE ? LIGHT_PLACE : y == TORCHE_LIGNE ? TORCHE_PLACE : y == PANNEAU_LIGNE ? PANNEAU_PLACE : FLASH_PLACE,
 					 PP2P && bandeau_h && y > bandeau_h && y < AP_H && !en_titre,
 					 LIBRE && bandeau_h && !en_titre && zone_libre(y) > 0 ? libre_imm[b][zone_libre(y)] : 0);
 		fin_entree(c, e);
@@ -2601,6 +2664,7 @@ static void composer(s16 b, s32 camera_jeu)
 {
 	if (zone == 10)
 		camera_jeu -= PF_VUE;					// (zone 10 : vue decalee, src/finale.inl)
+	message_degrade(welcome && !en_titre && zone != 10);
 	s32 camera = camera_jeu;
 #ifdef ANCRES
 	const s16 tf = zone == 10;					// (table des intervalles : la plaine, ou la zone 10)
@@ -2626,7 +2690,9 @@ static void composer(s16 b, s32 camera_jeu)
 #ifdef SANS_SAUT
 	bool meme = false;
 #else
-	bool meme = cam_prec[b] == camera && pw0 == w0 && plans_deja && !mur_bascule && !en_titre;
+	bool meme = cam_prec[b] == camera && pw0 == w0 && plans_deja && !mur_bascule && !en_titre && !message_refaire;
+	if (message_refaire)
+		message_refaire--;
 #endif
 
 #if PROFIL
@@ -3037,6 +3103,8 @@ static void composer(s16 b, s32 camera_jeu)
 		*light_imm[b] = camera_jeu >= LIGHT_CAMERA ? LIGHT_ROUGE : pal[LIGHT_LIGNE * 16 + LIGHT_PLACE];
 	if (torche_imm[b])
 		*torche_imm[b] = camera_jeu >= LIGHT_CAMERA ? TORCHE_JAUNE : pal[TORCHE_LIGNE * 16 + TORCHE_PLACE];
+	if (panneau_imm[b])							// (au chateau : le jaune de la torche, la place de LIGHT! y est rouge)
+		*panneau_imm[b] = en_titre ? pal[PANNEAU_LIGNE * 16 + PANNEAU_PLACE] : camera_jeu >= LIGHT_CAMERA ? TORCHE_JAUNE : LIGHT_ROUGE;
 #if BANDEAU
 	{
 		const u16 *pa = palette_arbres();
@@ -3147,9 +3215,11 @@ static void palette_ligne0()
 // ---------------------------------------------------------------------------------------------------------------------
 //	Commandes : joystick (port 1), joypad du port A (src/joypad.h) ou clavier (fleches, Espace = feu)
 #include "joypad.h"
+extern "C" { void clavier_installer(); void clavier_suivi(); extern volatile u8 clavier_perdu; }	// (src/clavier.s)
 
 static u8 __attribute__((unused)) commandes()		// (inutilisee dans les variantes AUTOTEST)
 {
+	clavier_suivi();								// (octet du clavier perdu : etat des joysticks redemande)
 	u8 j = joy1;
 	if (key_states[0x48])
 		j |= J_HAUT;
@@ -3563,11 +3633,15 @@ int AGT_EntryPoint()
 	g_tracked_allocation_ += (int)(&end);
 
 	machinestate.configure();
-#ifdef FOND_CPU
-	fond_par_cpu = 1;							// (versions du fond par le 68000 : src/fichier.h, variantes BEASTFC / BEAST2FC)
+#ifdef FOND_BLITTER
+	fond_par_cpu = 0;							// (versions du fond par le Blitter : src/fichier.h, variante BEASTAF)
 #endif
 #if MSTE16
+	mste_vitesse = MSTE16;						// (2 : 16 MHz sans cache ; 3 : avec)
 	liste_mste();								// Mega STE : 16 MHz et cache (AGT l'a mis a 8 MHz)
+#ifdef LISTE_DELAI								// (captures sous Hatari a 16 MHz : 43, voir liste.s)
+	liste_delai = LISTE_DELAI;
+#endif
 #endif
 #if ECRANS
 	// ecran du materiel (et chargement de l'intro), puis l'intro ; materiel incompatible : retour au bureau
@@ -3635,6 +3709,7 @@ int AGT_EntryPoint()
 		shift.save();
 		machinestate.claim();
 		AGT_InstallInputService();
+		clavier_installer();						// (src/clavier.s, a la place de l'interruption d'AGT)
 
 		shift.set_fieldmode(false);
 		shift.init(STLow200);

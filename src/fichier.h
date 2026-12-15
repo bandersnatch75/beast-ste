@@ -9,7 +9,7 @@ void lzm_depack(const u8 *flux, u8 *dest, u32 taille);
 void fond_versions(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
 void fond_versions_pas(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version, u32 pas);
 void fond_version_une(u8 *fond, u32 lignes, u32 pas_ligne, u32 ecart, u32 s);
-extern u8 fond_par_cpu;							// (src/lzm.s, 0 par defaut ; 1 : versions par le 68000)
+extern u8 fond_par_cpu;							// (src/lzm.s ; 1 par defaut : versions par le 68000)
 void fond_versions_68k(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
 }
 
@@ -89,7 +89,7 @@ static void __attribute__((unused)) fond_regenerer(u8 *fond, u32 lignes, u32 pas
 	for (const u32 *p = v; p < fin; p++)
 		avant += *p;
 #endif
-	if (fond_par_cpu)							// (variante BEASTFC : sans le Blitter, test sur vraie machine)
+	if (fond_par_cpu)							// (le defaut ; -DFOND_BLITTER : Blitter, variante BEASTAF)
 	{
 		CHRONO(fond_versions_68k(fond, lignes, pas_ligne, pas_version), 2);
 	}

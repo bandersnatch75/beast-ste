@@ -2,8 +2,8 @@
 //	FVTEST.PRG : test du Blitter sur vraie machine (retour du 2026-12-01 : fond des souterrains decale entre les plans,
 //	scintillant, sur un vrai STE 4 Mo TOS 1.62 ; rien sous Hatari). fond_versions (src/lzm.s, Blitter sans HOG) calcule
 //	les versions 1-15 du fond a l'entree d'un souterrain ; ici avec les memes dimensions (40 groupes, 184 lignes, pas
-//	de ligne 320, souter.cpp), sur un motif au hasard, compare au calcul du 68000. Plusieurs passes : 0 = machine
-//	tranquille, 1-2 = idem (repetabilite) ; 3 = fond_versions_68k (variantes BEASTFC / BEAST2FC).
+//	de ligne 320, souter.cpp), sur un motif au hasard, compare au calcul du 68000. Passes : 0-1 = l'ancien transfert (bus
+//	partage, relance par bset) ; 2-3 = bus garde (HOG), ligne par ligne (version 1 Mo) ; 4 = 68000 (le jeu).
 //======================================================================================================================
 
 #include <mint/sysbind.h>
@@ -26,7 +26,9 @@ extern "C" void fond_versions(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_versi
 extern "C" void fond_versions_68k(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version);
 
 static const long G = 40, L = 184, PAS_LIGNE = G * 8, PAS_VERSION = PAS_LIGNE * L;
-static const int PASSES = 4;					// (0-2 : Blitter ; 3 : 68000, le calcul des variantes BEASTFC / BEAST2FC)
+extern "C" u16 fv_partage;
+static const int PASSES = 5;
+static const char *NOMS[PASSES] = { "Blitter shared", "Blitter shared", "Blitter HOG", "Blitter HOG", "68000" };
 
 static u32 alea = 12345;
 static u16 hasard() { alea = alea * 1103515245 + 12345; return (u16)(alea >> 16); }
@@ -49,7 +51,8 @@ int AGT_EntryPoint()
 			fond[k] = hasard();
 		for (long k = PAS_VERSION / 2; k < 16 * PAS_VERSION / 2; k++)
 			fond[k] = 0x5555;
-		if (passe < 3)
+		fv_partage = passe < 2;
+		if (passe < 4)
 			fond_versions((u8 *)fond, L, PAS_LIGNE, PAS_VERSION);
 		else
 			fond_versions_68k((u8 *)fond, L, PAS_LIGNE, PAS_VERSION);
@@ -73,7 +76,7 @@ int AGT_EntryPoint()
 							err_p[p]++;
 							if (j == G - 1)
 								err_g39++;
-							if (montres < 6)
+							if (montres < 2)
 							{
 								printf(" v%d y%ld g%d p%d: %04x instead of %04x\r\n", s, y, j, p, lu, att);
 								montres++;
@@ -81,7 +84,7 @@ int AGT_EntryPoint()
 						}
 					}
 			}
-		printf("pass %d (%s): %ld wrong words", passe, passe < 3 ? "Blitter" : "68000", n);
+		printf("pass %d (%s): %ld wrong words", passe, NOMS[passe], n);
 		if (n)
 		{
 			printf(" (planes %ld %ld %ld %ld; group 39: %ld)\r\n versions:", err_p[0], err_p[1], err_p[2], err_p[3],
@@ -90,9 +93,10 @@ int AGT_EntryPoint()
 				printf(" %ld", err_v[s]);
 		}
 		printf("\r\n");
-		total += n;
+		if (passe >= 2)							// (l'ancien transfert : faux attendu sur de vraies machines)
+			total += n;
 	}
-	printf(total ? "\r\nRESULT: ERRORS\r\n" : "\r\nRESULT: OK\r\n");
+	printf(total ? "\r\nRESULT: ERRORS\r\n" : "\r\nRESULT: OK (shared mode not counted)\r\n");
 	printf("Please take a photo of this screen, then press a key.\r\n");
 	Crawcin();
 	Mfree(fond);

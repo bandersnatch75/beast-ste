@@ -3351,6 +3351,8 @@ pc_ligne_p:
 pc_ligne_x:
 	bsr	pc_lire_src
 	bsr	pc_vars
+	lea	pcs_vp+14,a0		; couleur 0 noire dans les 3 palettes (convertir_exact)
+	bsr	pc_fixe_noir
 	lea	pc_src,a0		; pc_xc : couleur de chaque pixel, 12 bits
 	lea	pc_xc,a1
 	move.w	#PCS_L-1,d7
@@ -3385,8 +3387,9 @@ pc_ligne_x:
 	dbra	d2,.v3
 	move.w	d1,(a2)+
 .vs:	dbra	d7,.v
+	move.w	#$4000,(a2)		; indice interdit (pcs_ax) : jamais egal ni libre, le plus lointain
 	lea	pc_xc,a1
-	lea	pcs_a,a2
+	lea	pcs_ax,a2
 	lea	pc_idx,a3
 	lea	pc_xv,a4
 	moveq	#0,d7
@@ -4086,7 +4089,7 @@ pc_g8:		ds.b	16
 	even
 pc_sq:		ds.l	3*803
 pc_xc:		ds.w	PCS_L
-pc_xv:		ds.w	PCS_NV
+pc_xv:		ds.w	PCS_NV+1
 pc_pp:		ds.l	1
 pc_exact:	ds.w	1
 pc_xbf:		ds.w	1

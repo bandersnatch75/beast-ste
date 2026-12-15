@@ -30,7 +30,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   de la difficulte), ecran de chargement (marais, texte en moyenne resolution : `CHMARAIS.BIN`), partie, crane de fin, retour au titre. Variantes `src/var/BEAST*.cpp` (`BEAST_VAR`) :
   `BEASTA` (sans intro), `BEASTL` (chargement : bouton au titre), `BEASTPU` (entree du puits), `BEASTPM` / `BEASTAM` / `BEASTCM` (puits / porte de l'arbre / porte du chateau : entree, sortie par un module a joystick scripte `src/var/SOUTMODP.cpp` / `SOUTMODA.cpp` / `SOUTMODC.cpp`, retour ; mesures du tas en `$210`, `MEM_TAS`), `BEASTM` (boucle titre/chargement/partie/mort
   automatique ; `-DCHARG_AUTO=n`), `BEASTS0`, `BEASTMJ` (memoire),
-  `BEASTQ` (sortie), `BEASTFC` / `BEAST2FC` (BEASTSTE / BEAST2P, versions du fond par le 68000 et non le Blitter : `FOND_CPU`, `fond_versions_68k` de src/lzm.s ; retour du 2026-12-01, docs/tests-materiel.md), `BEASTAF` (BEASTAM avec FOND_CPU : memes images), `FVTEST.PRG` (src/fvtest.cpp : Blitter contre 68000, mots faux comptes). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
+  `BEASTQ` (sortie), `BEASTAJ` (devant l'arbre, joystick), `BEASTAF` (BEASTAM, versions du fond par le Blitter : `FOND_BLITTER` ; par defaut le 68000, `fond_versions_68k` de src/lzm.s : sans HOG, le Blitter decalait les plans sur de vraies machines, 2026-12-15), `FVTEST.PRG` (src/fvtest.cpp : Blitter contre 68000, mots faux comptes), `BEASTPZ` (registres des joypads lus a 0 : le Mega STE n'a pas ces ports ; le titre doit marcher au clavier), `BEASTPY` (idem sans les gardes : le defaut du 2026-12-15).
+  Clavier : src/clavier.s (interruption de l'ACIA a nous, installee apres celle d'AGT : octets perdus, `$16`). Captures de l'intro (overscan) : `HATARI_EXTRA="--borders on --crop off"`.
   Donnees : `tools-py/make_intro.py` (`*.PCS`), `tools-py/make_ecrans.py` (police, logo `TITREL.BIN`,
   `CRANE.BIN`), musiques `SONINTRO`/`SONFIN` de beast-falcon ; mixeur prepare : `SONPREP.BIN` (plaine), `SONPREP1.BIN` (titre, `TITRE_PREP`), `SONPREPC.BIN` / `SONPREPJ.BIN` / `SONPREPA.BIN` (chateau, jetpack, arbre et puits : `SOUT_PREP`, `prep_suivre` de souter.cpp). Tests sur vraie machine : `docs/tests-materiel.md`.
 - **2 + 2 plans** (defaut du jeu complet depuis le 2026-11-26, `ECRANS` ; docs/plaine-ste.md, docs/ecrans-ste.md) : herbe
@@ -89,9 +90,8 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   `SOUTERTA` (`-DTRACE_EA`), `SOUTERTJ` (joystick) ; voir `docs/ecarts-falcon.md`.
 - **Mega STE** : intro PhotoChrome par une routine a part (`pc6_timera_mste`, src/pcs.s, a 8 MHz) ; le jeu reste a
   8 MHz sans cache, comme AGT le laisse (`MSTE16` = 0 par defaut depuis le 2026-10-30 : echec sur un vrai Mega STE,
-  docs/tests-materiel.md) ; `-DMSTE16=1` : 16 MHz avec le cache (`liste_mste`, src/liste.s) et les entrees de liste
-  attendent `LISTE_DELAI_MSTE` tours de plus ; tests : `MACHINE=megaste TOS=206` (+ `HATARI_EXTRA="--cpuclock 16"`
-  pour 16 MHz ; docs/mesures-niveaux.md).
+  docs/tests-materiel.md) ; `-DMSTE16=3` : 16 MHz avec le cache (`liste_mste`, src/liste.s ; variantes `BEAST16`, `BEAST162`, `BEAST16N` ; test `MSTEST.PRG`) ;
+  sous Hatari a 16 MHz, compteur video faux : traits a mi-ligne (`-DLISTE_DELAI=43` pour des captures) ; tests : `MACHINE=megaste TOS=206` (docs/mesures-niveaux.md).
 - Joypad STE / Jaguar du port A (2026-10-17, comme beast-falcon) : `src/joypad.h` (`pad_lire`, interruptions masquees
   sauf pendant l'intro PhotoChrome ; `pad_dir`, `pad_boutons`, `pad_touches`) ; dans `commandes()` (plaine.cpp,
   souter.cpp : relevees a chaque VBL) : A = feu, B = saut, C = saut puis coup de pied ; titre : touches 1-3 du joypad ;

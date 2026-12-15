@@ -14,6 +14,7 @@
 	.globl	_fond_versions_pas
 	.globl	_fond_par_cpu
 	.globl	_fond_versions_68k
+	.globl	_fv_partage
 	.globl	_fond_version_une
 
 	.text
@@ -261,7 +262,6 @@ fv_debut:
 .ver:	add.l	d7,a2				; a2 = version s
 	moveq	#0,d3				; d3 = 2 x plan
 .plan:	move.w	#39,22(a6)			; $8a36 : mots par ligne
-	move.w	d5,24(a6)			; $8a38 : lignes
 	lea	(a0,d3.w),a3
 	move.l	a3,4(a6)			; $8a24 : source
 	lea	(a2,d3.w),a3
@@ -270,10 +270,23 @@ fv_debut:
 	sub.w	d4,d0
 	or.w	#$80,d0				; lecture d'avance (FXSR) + decalage 16 - s
 	move.b	d0,29(a6)			; $8a3d
-	move.b	#$80,28(a6)			; $8a3c : depart (sans HOG)
-.att:	bset.b	#7,28(a6)			; relance (le bus revient au Blitter) jusqu'a la fin
+	tst.w	fv_partage
+	bne.s	.part
+	move.w	d5,d2				; ligne par ligne, bus garde (HOG ; ~320 cycles : les interruptions passent
+	subq.w	#1,d2				;  entre deux) ; les adresses continuent. Avant le 2026-12-15 : tout le plan
+	lea	24(a6),a4			;  sans HOG, relance par bset : plans decales sur de vrais STE et Mega STE
+	moveq	#1,d0
+.lig:	move.w	d0,(a4)				; $8a38 : une ligne
+	move.b	#$c0,4(a4)			; $8a3c : depart
+	nop
+	dbra	d2,.lig
+	bra.s	.fait
+.part:	move.w	d5,24(a6)			; (FVTEST : l'ancien transfert, bus partage)
+	move.b	#$80,28(a6)
+.att:	bset.b	#7,28(a6)
 	nop
 	bne.s	.att
+.fait:
 	addq.w	#2,d3
 	cmp.w	#8,d3
 	bne.s	.plan
@@ -306,9 +319,9 @@ fv_debut:
 
 ; --------------------------------------------------------------
 ; void fond_versions_68k(u8 *fond, u32 lignes, u32 pas_ligne, u32 pas_version) : comme fond_versions, par le 68000
-; (retour du 2026-12-01 : fond des souterrains decale entre les plans sur un vrai STE ; variantes BEASTFC / BEAST2FC,
+; (par defaut depuis le 2026-12-15 : seul calcul juste sur le vrai Mega STE, fond des souterrains et herbe du titre ;
 ; src/fichier.h). Ligne de 160 mots entrelaces : mot k de la version s = (w[k] << s) | (w[k + 4] >> (16 - s)), w[160 + p]
-; = w[p]. ~60 cycles par mot (~3,3 s pour les souterrains).
+; = w[p]. ~50 cycles par mot.
 ; --------------------------------------------------------------
 _fond_versions_68k:
 	movem.l	d2-d7/a2-a3,-(sp)
@@ -323,7 +336,9 @@ _fond_versions_68k:
 	move.l	a3,a2
 	move.w	d5,d3
 	subq.w	#1,d3
-.l68:	move.l	a1,-(sp)
+	cmp.w	#8,d4
+	bhs	.droite
+.l68:	move.l	a1,-(sp)			; s < 8 : a gauche de s, le mot de poids fort
 	move.l	a2,-(sp)
 	.rept	156
 	move.w	(a1)+,d0
@@ -346,7 +361,32 @@ _fond_versions_68k:
 	add.l	d6,a1
 	add.l	d6,a2
 	dbra	d3,.l68
-	addq.w	#1,d4
+	bra	.suiv
+.droite:
+	moveq	#16,d1				; s >= 8 : a droite de 16 - s (decalage plus court), le mot de poids faible
+	sub.w	d4,d1
+.d68:	move.l	a1,-(sp)
+	move.l	a2,-(sp)
+	.rept	156
+	move.w	(a1)+,d0
+	swap	d0
+	move.w	6(a1),d0
+	lsr.l	d1,d0
+	move.w	d0,(a2)+
+	.endr
+	.rept	4
+	move.w	(a1)+,d0
+	swap	d0
+	move.w	-314(a1),d0
+	lsr.l	d1,d0
+	move.w	d0,(a2)+
+	.endr
+	move.l	(sp)+,a2
+	move.l	(sp)+,a1
+	add.l	d6,a1
+	add.l	d6,a2
+	dbra	d3,.d68
+.suiv:	addq.w	#1,d4
 	cmp.w	#16,d4
 	blo	.v68
 	movem.l	(sp)+,d2-d7/a2-a3
@@ -355,4 +395,8 @@ _fond_versions_68k:
 	.bss
 fv_pas:	ds.w	1
 fv_une:	ds.w	1
-_fond_par_cpu:	ds.w	1			; (octet ; src/fichier.h : versions par le 68000)
+_fv_partage:
+fv_partage:	ds.w	1			; (FVTEST : 1 = bus partage, l'ancien transfert)
+
+	.data
+_fond_par_cpu:	dc.w	$0100			; (octet ; src/fichier.h : 1 = versions par le 68000)

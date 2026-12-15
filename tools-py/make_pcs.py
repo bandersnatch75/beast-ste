@@ -51,6 +51,18 @@ VID = {v: i for i, v in enumerate(VARS)}
 A = np.array([[VID[variable(c, x)] for c in range(16)] for x in range(XMIN, XMAX)])
 
 
+# convertir_exact : autour d'un changement, la couleur qui change ne sert pas (position des changements sur un vrai Mega STE :
+# ~2 pixels plus tot que sous Hatari, vu le 2026-12-15). AX = A, ou GARDE : indice interdit a ce x. La couleur 0 (noire
+# partout) et les autres changements vers la meme variable n'en ont pas besoin.
+GARDE = len(VARS)
+GARDE_AVANT, GARDE_APRES = 4, 2          # pixels avant le changement mesure sous Hatari, pixels a partir de lui
+AX = A.copy()
+for _c in range(1, 16):
+    for _x in range(1, LARGEUR):
+        if A[_x, _c] != A[_x - 1, _c]:
+            AX[max(0, _x - GARDE_AVANT):_x + GARDE_APRES, _c] = GARDE
+
+
 # Tout est en entiers (valeurs en 1/16 de niveau 0-255) : meme resultat ici et sur le STE (INSTALL.PRG, docs/byod-ste.md)
 UN = 16                                  # unites par niveau 0-255
 NIV = 17 * UN                            # entre deux niveaux du STE
@@ -193,7 +205,7 @@ def convertir_exact(img):
     niv = img.astype(np.int32) // 17
     code = (niv[..., 0] << 8) | (niv[..., 1] << 4) | niv[..., 2]
     fin = [int(d[-1]) if len(d) else -1 for d in DOM]
-    a = A.tolist()
+    a = AX.tolist()
     fixe = {('Q', c): 0 for c in range(6)}
     idx_tout = np.zeros((n, LARGEUR), np.uint8)
     bch = np.zeros((n, 3, 14), np.uint16)
@@ -203,16 +215,19 @@ def convertir_exact(img):
         return ste((((c >> 8) & 15) * NIV, ((c >> 4) & 15) * NIV, (c & 15) * NIV))
 
     def dist(u, v):
-        dr, dv, db = ((u >> 8) & 15) - ((v >> 8) & 15), ((u >> 4) & 15) - ((v >> 4) & 15), (u & 15) - (v & 15)
+        dr, dv, db = (u >> 8) - (v >> 8), ((u >> 4) & 15) - ((v >> 4) & 15), (u & 15) - (v & 15)
         return POIDS_I[0] * dr * dr + POIDS_I[1] * dv * dv + POIDS_I[2] * db * db
 
     for y in range(n):
         ligne = code[y].tolist()
         val = [-1] * len(VARS)                   # -1 : libre
-        fixe[('P', 0, 0)] = fixe[('P', 2, 0)] = 0   # (couleur 0 : noire a gauche)
+        # couleur 0 noire partout (3 palettes) : sur un vrai Mega STE, les palettes changent ~2 pixels plus tot que sous
+        # Hatari (2026-12-15) ; une autre couleur 0 au milieu faisait une colonne de points a x = 115-116 dans le noir
+        fixe[('P', 0, 0)] = fixe[('P', 1, 0)] = fixe[('P', 2, 0)] = 0
         for v, c in fixe.items():
             if v in VID:
                 val[VID[v]] = c
+        val.append(0x4000)                       # GARDE : jamais egale, jamais libre, toujours la plus lointaine
         for x, c in enumerate(ligne):
             vars_x = a[x]
             for j in range(16):

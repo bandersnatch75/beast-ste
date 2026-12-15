@@ -223,6 +223,11 @@ l'ecran de chargement aussi. Suspect principal : l'attente de 43 tours, calee so
 n'est sans doute pas fidele au cycle pres. Le Mega STE revient donc au rythme du STE (premiere colonne) ; `-DMSTE16=1`
 garde la version 16 MHz pour la recaler sur le vrai materiel.
 
+**2026-12-15 : cause probable trouvee.** Hatari 2.6.1 ne convertit pas la position dans la ligne a 16 MHz quand il calcule le
+compteur d'adresse video (`video.c`, `Video_CalculateAddress`) : fin de ligne vue a la moitie de la ligne. Le delai de 43
+tours corrigeait l'emulateur. Retire (`MSTE16=3`, variantes `BEAST16`, `BEAST162`, `BEAST16N`) ; test `MSTEST.PRG`. Le
+tableau ci-dessus (mesures sous Hatari, delai compris) reste une estimation : a relever sur la vraie machine.
+
 ## Repartition de la charge dans la plaine (2026-11-26, herbe et mur en 2 + 2 plans)
 Profil complete : postes `logique (ticks)` (les ticks de logique de l'image) et `attente` (VBL, tampon libre, `montrer`),
 `PROF(13)` / `PROF(14)` de la boucle de jeu. `PLAINE2P` (plaine entiere en combat, son), `PLAINE2Q` (idem sans le son :

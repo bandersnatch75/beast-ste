@@ -1,16 +1,18 @@
 # Tests sur vrai materiel (a faire ; Hatari ne garantit pas tout)
 
-## Fond des souterrains decale (retour du 2026-12-01 ; kit du 2026-12-12)
-Beta-testeur, vrai STE 4 Mo, TOS 1.62 : dans les souterrains, le fond est decale entre les plans et scintille ; rien
-sous Hatari. Le fond est recalcule en 15 versions decalees au Blitter a l'entree (`fond_versions`, src/lzm.s). Trois
-programmes pour trouver le coupable (dans le meme dossier que BEASTSTE.PRG et ses donnees) :
-- **FVTEST.PRG** : calcule les versions du fond au Blitter (3 passes) puis au 68000 (1 passe) sur un motif au hasard
-  et compte les mots faux (~1 minute). Sous Hatari : 0 partout, "RESULT: OK". Photographier l'ecran ; a faire sur le
-  STE et sur le Mega STE (8 MHz, puis 16 MHz avec le cache si possible).
-- **BEASTFC.PRG** / **BEAST2FC.PRG** : BEASTSTE / BEAST2P avec les versions du fond calculees par le 68000 (~3,3 s
-  de plus a l'entree d'un souterrain). Sous Hatari : images identiques au pixel a celles du Blitter. Entrer dans
-  l'arbre avec BEASTSTE.PRG puis avec BEASTFC.PRG : si le fond est juste avec BEASTFC seulement, c'est le Blitter
-  (ou son reglage) ; s'il est faux avec les deux, la cause est ailleurs (affichage, pas le calcul).
+## Mega STE du proprietaire (essais du 2026-12-15, TOS 2.06 ; copier TOUT le dossier, pas seulement les .PRG)
+- **Retour au bureau** (2026-12-15) : Mega STE au bureau a 16 MHz et cache, jouer, quitter : le bureau doit rester a 16 MHz (AGT le laissait a 8) ; souris, couleurs, resolution comme avant.
+- **Rouges des messages** (2026-12-15) : "IN" devant la porte de l'arbre et le puits tout rouge (haut des lettres violet avant) ; WELCOME et IT OPENS en degrade de rouges, sans noir, comme l'original ; pas de ligne qui tremble autour du message.
+- **Clavier au titre : corrige et confirme.** (Le Mega STE n'a pas de ports joypad, lus appuyes ; src/joypad.h, src/clavier.s.)
+  Reste a voir : taper et bouger le joystick pendant les chargements ; rien ne reste enfonce ni bloque.
+- **Fonds des souterrains, herbe du titre apres une partie : coupable trouve.** Plans decales par bandes avec BEASTSTE, juste
+  avec BEASTFC (versions du fond par le 68000). Seul transfert du jeu ou le Blitter partageait le bus (sans HOG). Le 68000 fait
+  maintenant ce calcul dans BEASTSTE et BEAST2P (BEASTFC / BEAST2FC retires). **A verifier** : l'arbre, puis Echap, le titre.
+- **FVTEST.PRG** (~2 minutes) : "shared" = l'ancien transfert (des erreurs sont attendues), "HOG" = le bus garde, ligne par ligne
+  (celui de la version 1 Mo : 0 attendu), 68000 = 0. Photographier l'ecran. Si HOG donne 0, le Blitter pourra revenir
+  (chargements plus courts de ~3 s).
+- **Intro** : colonne de points a gauche de l'image Psygnosis : elle venait de l'ancien PSY.PCS (tirets filmes = ses lignes).
+  Les images ne dependent plus de la position des changements de palette (-4 a +1 pixel, make_pcs.py AX). **A verifier**.
 
 ## INSTALL.PRG (le joueur apporte ses disques, docs/byod-ste.md)
 Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.PRG`, les disques (`DISK1.IPF`, `DISK2.IPF` ou `INIT`,
@@ -75,11 +77,13 @@ Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.
   retard qui s'accumule sur les 3 palettes de 14 mots de chaque ligne. Fait : partie a 8 MHz par defaut
   (`MSTE16` = 0). A faire : verifier la partie a 8 MHz sur le Mega STE, puis recaler l'intro (routine STE ?
   `PCSCAL.PRG` sur le vrai Mega STE).
-- **Mega STE a 16 MHz** (`-DMSTE16=1` depuis le 2026-10-30, `liste_mste`, docs/mesures-niveaux.md) : le jeu passe le Mega STE a 16 MHz avec le cache.
-  Pas de traits ni de lignes coupees aux changements de couleur (ciel de la plaine, bas de l'ecran : mur, herbe ;
-  souterrains ; texte des ecrans de chargement) ; sinon ajuster `LISTE_DELAI_MSTE` (src/liste.s : 36 a 50 sous Hatari,
-  plage etroite) ou revenir a 8 MHz (`-DMSTE16=0`). Intro PhotoChrome (repassee a 8 MHz) intacte. Fluidite (25 img/s
-  presque partout sous Hatari).
+- **Mega STE a 16 MHz, reprise du 2026-12-15** : le delai de 43 tours corrigeait un defaut de Hatari (compteur video lu deux
+  fois trop vite a 16 MHz, src/liste.s) et dereglait la vraie machine ; retire. Programmes du kit, dans cet ordre :
+  1. `MSTEST.PRG` (~1 min, photo) : attendu "border" ~38 % dans les 4 modes (Hatari : 68 % a 16 MHz) et "stale words" 0 ;
+  2. `BEAST16.PRG` (16 MHz et cache) : titre, chargement, plaine (ciel, montagnes, mur), arbre : ni trait ni clignotement ;
+     son ; fluidite comparee a BEASTSTE ;
+  3. si l'image est fausse : `BEAST16N.PRG` (16 MHz sans le cache) ; 4. `BEAST162.PRG` (BEAST2P a 16 MHz).
+  Sous Hatari, BEAST16 montre des traits a mi-ligne : normal (-DLISTE_DELAI=43 pour des captures justes).
 - **Memoire libre** (`BEASTMJ.PRG`, message a l'ecran, une touche pour continuer) : taille du tas (toute la memoire
   libre) et marge quand la plaine est chargee. Sous Hatari (EmuTOS 256 Ko, 4 Mo) : tas 3 698 120, marge 64 Ko ; les
   souterrains prennent ~32 Ko de moins que la plaine. A relever sur un STE de 4 Mo avec TOS 1.62 / 2.06, avec et sans

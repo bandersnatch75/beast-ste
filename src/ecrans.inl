@@ -134,7 +134,7 @@ static void detecter(materiel_t &m)
 	m.cpu = cookie(0x5f435055, &c) ? (u16)c : 0;	// '_CPU' (absent : 68000)
 	// frequence, par le materiel : ST, STE 8 ; Mega STE 16 si le jeu l'y a mis (liste_mste, avant cet ecran) ; TT 32 ;
 	// Falcon $ffff8007 bit 0 (16 / 8) ; 68040, 68060 : inconnue (comme beast-falcon)
-	m.mhz = m.machine <= M_STE ? 8 : m.machine == M_MEGASTE ? (liste_delai ? 16 : 8) : m.machine == M_TT ? 32 :
+	m.mhz = m.machine <= M_STE ? 8 : m.machine == M_MEGASTE ? (MSTE16 ? 16 : 8) : m.machine == M_TT ? 32 :
 		m.machine == M_FALCON ? ((*(volatile u8 *)0xffff8007 & 1) ? 16 : 8) : 0;
 	if (m.cpu >= 40)
 		m.mhz = 0;
@@ -258,6 +258,8 @@ static s16 bur_rez, bur_mode = -1;			// (bur_mode : Falcon seulement)
 static u16 bur_pal[16];
 static u32 bur_rgb[256];
 
+static s16 bur_vitesse = -1;						// Mega STE : $ffff8e21 (AGT le met a 8 MHz sans le rendre)
+
 static long bureau_noter()
 {
 	bur_log = Logbase();
@@ -265,8 +267,11 @@ static long bureau_noter()
 	bur_rez = Getrez();
 	for (s16 c = 0; c < 16; c++)
 		bur_pal[c] = (u16)Setcolor(c, -1);
-	u32 mch;
-	if (cookie(0x5f4d4348, &mch) && (mch >> 16) == 3)	// '_MCH' : Falcon
+	u32 mch = 0;
+	bool ck = cookie(0x5f4d4348, &mch);			// '_MCH'
+	if (ck && mch == 0x00010010)				// Mega STE
+		bur_vitesse = *(volatile u8 *)0xffff8e21;
+	if (ck && (mch >> 16) == 3)					// Falcon
 	{
 		bur_mode = (s16)VsetMode(-1);
 		VgetRGB(0, 256, bur_rgb);
@@ -277,8 +282,16 @@ static long bureau_noter()
 // retour au bureau dans son mode (fin du jeu, echec au chargement, materiel refuse) : AGT est passe en moyenne
 // resolution, et le Falcon ne garde pas le mode ST qu'AGT a mis. L'ecran ST
 // (32000 octets) ne depasse pas celui du bureau : VsetScreen en un temps (cf. beast-falcon falcon.i)
+static long vitesse_rendre()
+{
+	*(volatile u8 *)0xffff8e21 = (u8)bur_vitesse;
+	return 0;
+}
+
 static void bureau_rendre()
 {
+	if (bur_vitesse >= 0)
+		Supexec(vitesse_rendre);
 	if (bur_mode >= 0)
 		VsetScreen(bur_log, bur_phys, 3, bur_mode);
 	else
@@ -1883,6 +1896,7 @@ static void titre_entrer()
 	son_musique(1);								// musique de l'attract mode (sub_1ea5c)
 	titre_bouton = 0;
 	titre_echap = false;
+	clavier_perdu = 0xff;						// (etat des joysticks redemande a chaque ecran de titre)
 	titre_joy = 0xff;							// (directions deja tenues : pas de bascule)
 }
 
