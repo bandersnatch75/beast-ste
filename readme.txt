@@ -1,6 +1,6 @@
 ==============================================================================
                   SHADOW OF THE BEAST - Atari STE port
-                             version 0.7.4
+                             version 0.7.5
 ==============================================================================
 
 A personal port of Shadow of the Beast (Amiga, Psygnosis /
@@ -39,7 +39,8 @@ Between levels: loading screens with the original scrolling texts.
 2. REQUIREMENTS
 ------------------------------------------------------------------------------
 
-  - Atari STE or Mega STE (8 MHz, its cache off), with its Blitter;
+  - Atari STE or Mega STE (switched to 16 MHz with its cache by
+    the game: smoother), with its Blitter;
   - 4 MB of memory;
   - colour monitor or TV (RGB, PAL 50 Hz);
   - hard disk or memory card (about 3.5 MB of data);
@@ -180,8 +181,8 @@ Below the BEAST logo, the DIFFICULTY selector:
   - Data loaded per level, like the original, to fit in 4 MB; compressed
     files (3.4 MB instead of 11.8), read while the loading screen text
     scrolls.
-  - Mega STE: run at 8 MHz without its cache, like an STE; the PhotoChrome
-    introduction has its own Mega STE timing.
+  - Mega STE: run at 16 MHz with its cache; the PhotoChrome introduction
+    has its own Mega STE timing. The desktop's speed is given back.
   - Clean return to the desktop (video, palette, sound and keyboard
     restored).
 

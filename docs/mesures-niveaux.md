@@ -228,6 +228,9 @@ compteur d'adresse video (`video.c`, `Video_CalculateAddress`) : fin de ligne vu
 tours corrigeait l'emulateur. Retire (`MSTE16=3`, variantes `BEAST16`, `BEAST162`, `BEAST16N`) ; test `MSTEST.PRG`. Le
 tableau ci-dessus (mesures sous Hatari, delai compris) reste une estimation : a relever sur la vraie machine.
 
+**2026-12-15 : 16 MHz par defaut** (`MSTE16` = 3). `BEAST16` et `BEAST162` bons sur le vrai Mega STE (variantes retirees). `compteur_faux` (src/liste.s) mesure le compteur video au lancement : juste
+(vraie machine), pas de delai ; faux (Hatari a 16 MHz), 43 tours. Images figees du Mega STE identiques a celles du STE.
+
 ## Repartition de la charge dans la plaine (2026-11-26, herbe et mur en 2 + 2 plans)
 Profil complete : postes `logique (ticks)` (les ticks de logique de l'image) et `attente` (VBL, tampon libre, `montrer`),
 `PROF(13)` / `PROF(14)` de la boucle de jeu. `PLAINE2P` (plaine entiere en combat, son), `PLAINE2Q` (idem sans le son :

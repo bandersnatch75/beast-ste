@@ -22,8 +22,8 @@ Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.
   alleger la conversion.
 - **Duree** sur le vrai STE, avec son vrai disque (Hatari : ~30 min sans le temps du disque, 47 min sur image FAT en IDE emule, 16 min sur Mega STE ; disquette non prevue) : relever
   le temps total, et tout blocage ou erreur de disque en cours de route.
-- **Mega STE** : 16 MHz et cache pendant l'installation, 36 fichiers justes sous Hatari. Le jeu a echoue a 16 MHz sur vrai Mega STE
-  (2026-10-30, `MSTE16`), pour une autre raison sans doute (affichage) : ici, verifier que la conversion arrive au bout et que le disque
+- **Mega STE** : 16 MHz et cache pendant l'installation, 36 fichiers justes sous Hatari. Le jeu marche a 16 MHz sur vrai Mega STE
+  (2026-12-15) : ici, verifier que la conversion arrive au bout et que le disque
   se comporte ; le refus d'une somme fausse (message "not the expected ones") serait le signe d'un probleme de cache.
 - **Interruption** : Esc pendant la conversion (dossier `BEASTTMP` retire, rien d'ecrit a cote du jeu ; pas essaye sous Hatari) ;
   extinction en pleine conversion puis relance (`BEASTTMP` restant : l'installation repart-elle ?).
@@ -79,11 +79,12 @@ Dans un dossier du kit, sans les fichiers de donnees : `BEASTSTE.PRG`, `INSTALL.
   `PCSCAL.PRG` sur le vrai Mega STE).
 - **Mega STE a 16 MHz, reprise du 2026-12-15** : le delai de 43 tours corrigeait un defaut de Hatari (compteur video lu deux
   fois trop vite a 16 MHz, src/liste.s) et dereglait la vraie machine ; retire. Programmes du kit, dans cet ordre :
-  1. `MSTEST.PRG` (~1 min, photo) : attendu "border" ~38 % dans les 4 modes (Hatari : 68 % a 16 MHz) et "stale words" 0 ;
-  2. `BEAST16.PRG` (16 MHz et cache) : titre, chargement, plaine (ciel, montagnes, mur), arbre : ni trait ni clignotement ;
-     son ; fluidite comparee a BEASTSTE ;
-  3. si l'image est fausse : `BEAST16N.PRG` (16 MHz sans le cache) ; 4. `BEAST162.PRG` (BEAST2P a 16 MHz).
-  Sous Hatari, BEAST16 montre des traits a mi-ligne : normal (-DLISTE_DELAI=43 pour des captures justes).
+  1. `MSTEST.PRG` : **fait le 2026-12-15, bon** : bord 38 % dans les 4 modes (compteur video juste a 16 MHz), 0 mot perime ;
+     `$ffff8e21` : bit 1 = 16 MHz, bit 0 = cache ; tics (calcul / copie 68000 / Blitter) : 288 / 91 / 23 a 8 MHz, 185 / 91 / 22
+     a 16 MHz, 143 / 86 / 23 avec le cache ;
+  2. `BEAST16` et `BEAST162` (16 MHz et cache) : **bons le 2026-12-15 sur le vrai Mega STE** (image, jeu). 16 MHz par defaut
+     depuis, dans `BEASTSTE` et `BEAST2P` (variantes retirees) ; le lancement mesure en plus le compteur video (delai pour
+     Hatari seulement) : a revoir une fois sur la machine (ciel, montagnes, titre, texte de chargement).
 - **Memoire libre** (`BEASTMJ.PRG`, message a l'ecran, une touche pour continuer) : taille du tas (toute la memoire
   libre) et marge quand la plaine est chargee. Sous Hatari (EmuTOS 256 Ko, 4 Mo) : tas 3 698 120, marge 64 Ko ; les
   souterrains prennent ~32 Ko de moins que la plaine. A relever sur un STE de 4 Mo avec TOS 1.62 / 2.06, avec et sans

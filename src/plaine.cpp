@@ -238,7 +238,7 @@ static const s16 NA_MAX = NA_P > NA_F ? NA_P : NA_F;
 #define BENCH_TOUR 0
 #endif
 #ifndef MSTE16
-#define MSTE16 0								// Mega STE a 8 MHz, comme AGT le laisse (3 : 16 MHz et cache, 2 : sans le cache ; src/liste.s)
+#define MSTE16 3								// Mega STE : 16 MHz et cache (2 : sans le cache ; 0 : 8 MHz, comme AGT le laisse ; src/liste.s)
 #endif
 #ifndef LISTE_DUMP
 #define LISTE_DUMP 0
@@ -3639,9 +3639,6 @@ int AGT_EntryPoint()
 #if MSTE16
 	mste_vitesse = MSTE16;						// (2 : 16 MHz sans cache ; 3 : avec)
 	liste_mste();								// Mega STE : 16 MHz et cache (AGT l'a mis a 8 MHz)
-#ifdef LISTE_DELAI								// (captures sous Hatari a 16 MHz : 43, voir liste.s)
-	liste_delai = LISTE_DELAI;
-#endif
 #endif
 #if ECRANS
 	// ecran du materiel (et chargement de l'intro), puis l'intro ; materiel incompatible : retour au bureau

@@ -88,16 +88,16 @@ l'etude : `docs/version-1mo.md` (historique). Les ameliorations communes se repo
   `-DSANS_SAUT` pour tout recomposer (verification au pixel : images figees `-DFIGE=n`, avec et sans).
 - Tonneau de la zone 2 (systeme A des souterrains, `SO_EA_NB`, fiches apres celles du chateau) : `SOUTERTO` (script 39),
   `SOUTERTA` (`-DTRACE_EA`), `SOUTERTJ` (joystick) ; voir `docs/ecarts-falcon.md`.
-- **Mega STE** : intro PhotoChrome par une routine a part (`pc6_timera_mste`, src/pcs.s, a 8 MHz) ; le jeu reste a
-  8 MHz sans cache, comme AGT le laisse (`MSTE16` = 0 par defaut depuis le 2026-10-30 : echec sur un vrai Mega STE,
-  docs/tests-materiel.md) ; `-DMSTE16=3` : 16 MHz avec le cache (`liste_mste`, src/liste.s ; variantes `BEAST16`, `BEAST162`, `BEAST16N` ; test `MSTEST.PRG`) ;
-  sous Hatari a 16 MHz, compteur video faux : traits a mi-ligne (`-DLISTE_DELAI=43` pour des captures) ; tests : `MACHINE=megaste TOS=206` (docs/mesures-niveaux.md).
+- **Mega STE** : intro PhotoChrome par une routine a part (`pc6_timera_mste`, src/pcs.s, a 8 MHz) ; le jeu a
+  16 MHz avec le cache par defaut depuis le 2026-12-15 (`MSTE16` = 3 ; `-DMSTE16=0` : 8 MHz ; `liste_mste`, src/liste.s),
+  valide sur un vrai Mega STE (`MSTEST.PRG`) ; compteur video faux sous Hatari a 16 MHz : mesure au lancement (`compteur_faux`),
+  delai ajoute seulement la : captures identiques au STE ; tests : `MACHINE=megaste TOS=206` (docs/mesures-niveaux.md).
 - Joypad STE / Jaguar du port A (2026-10-17, comme beast-falcon) : `src/joypad.h` (`pad_lire`, interruptions masquees
   sauf pendant l'intro PhotoChrome ; `pad_dir`, `pad_boutons`, `pad_touches`) ; dans `commandes()` (plaine.cpp,
   souter.cpp : relevees a chaque VBL) : A = feu, B = saut, C = saut puis coup de pied ; titre : touches 1-3 du joypad ;
   ecrans (chargement, crane, fin, intro) : A. `PAD=1 scripts/run.sh` : joypad A emule au clavier (`--joy2 keys`,
   `[Joystick2]` de hatari.cfg : fleches, Ctrl droit = A, B, C ; les fleches vont alors au joypad). Sans joypad : rien lu.
-- Version : `V0.7.4` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
+- Version : `V0.7.5` (`VERSION_STE` de `src/ecrans.inl` : ecran de titre et ecran du materiel ; `readme.txt`) ; 0.3.2-0.4 :
   meme numero que beast-falcon (reste en 0.4), 0.5 : les deux versions STE (2026-10-17), 0.6 : 2 + 2 plans, BEAST2P, plaine 4 plans plus rapide (2026-11-26), 0.6.1 : horizon bleu, mur de la foret apres Echap (2026-11-27), 0.6.2 : horizon bleu de BEAST2P (2026-11-27), 0.7.0 : mixeur prepare de la plaine (2026-11-27), 0.7.1 : titre : musique preparee, dirigeable mobile (2026-11-28), 0.7.2 : souterrains en `-Ofast`, mixeur prepare au chateau et au jetpack (`SONPREPC.BIN`, `SONPREPJ.BIN`, `SOUT_PREP`), tirs du jetpack sans bruitage (`JET_TIR_MUET`) (2026-11-28), 0.7.3 : arbre et puits au mixeur prepare (`SONPREPA.BIN`, morceaux 1-4 sans l'instrument `$9d9a` : `make_sonprep.py --sauf`) (2026-11-28), 0.7.4 : couleurs des creatures frappees qui montent (`CHUTE_HAUT` de make_objets.py), BEAST2P sans les preparations du dessin en 4 plans (400 Ko rendus) (2026-11-28). `readme.txt` (en anglais) : description, configuration, commandes, credits (AGT).
 - `scripts/setup-tools.sh` : reinstalle AGT (`~/Projets/agtools`), le compilateur
   (`tools/cross-mint`) et EmuTOS 256 Ko (`emu/rom/emutos.img`).
